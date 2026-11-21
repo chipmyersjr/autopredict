@@ -25,7 +25,7 @@ def progress(client, run_id):
                            ("retrying_games", "retrying")]:
         assert value[counter] == sum(g["state"] == state for g in value["games"])
     assert 0 <= value["completed_games"] <= value["total_games"]
-    assert all(set(g) == {"game_id", "state", "attempts", "skip_reason"} for g in value["games"])
+    assert all(set(g) == {"game_id", "home_team", "away_team", "state", "attempts", "skip_reason"} for g in value["games"])
     return value
 
 

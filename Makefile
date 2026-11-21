@@ -9,7 +9,7 @@ RALPH_ARGS ?=
 help:
 	@echo 'make build  Build containers, migrate/seed, and start the full stack'
 	@echo 'make up     Alias for build'
-	@echo 'make dev    Start previously built app containers without migrations/seeds'
+	@echo 'make dev    Start the development stack with current dependencies and schema'
 	@echo 'make down   Stop all containers; preserve database data'
 	@echo 'make logs   Follow app, worker, and database logs (Ctrl+C exits logs)'
 	@echo 'make status Show container health'
@@ -27,7 +27,7 @@ build:
 	@echo 'Frontend: http://127.0.0.1:5173 | API docs: http://127.0.0.1:8000/docs'
 	@echo 'Running in the background. Use make logs or make down.'
 
-up: build
+up dev: build
 
 setup:
 	@command -v docker >/dev/null || { echo 'Docker Desktop is required. Install it and open it first.'; exit 1; }
@@ -46,8 +46,6 @@ migrate: db
 seed: db
 	$(COMPOSE) run --rm --no-deps init /bin/sh -ec 'python -m app.seed && python -m app.seed_strategy && python -m app.seed_user'
 
-dev: setup
-	$(COMPOSE) up -d --wait --wait-timeout 120 backend frontend worker
 
 down:
 	$(COMPOSE) stop frontend backend worker db

@@ -2,10 +2,20 @@ import { expect } from '@playwright/test'
 import type { APIRequestContext, Page } from '@playwright/test'
 import type { RunResult } from '../../src/api/runs'
 
-/** Navigate deliberately; default eligible selections remain untouched. */
-export async function finalize(page: Page, strategy = 'Random Strategy') {
+export const randomStrategy = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', is_active: true }
+
+export async function chooseGames(page: Page, strategy = 'Random Strategy') {
   await page.getByRole('radio', { name: strategy }).check()
   await page.getByRole('button', { name: 'Continue to Games' }).click()
+}
+
+/** Navigate deliberately; default eligible selections remain untouched. */
+export async function finalize(page: Page, strategy = 'Random Strategy') {
+  await chooseGames(page, strategy)
+  await continueToFinalize(page)
+}
+
+export async function continueToFinalize(page: Page) {
   const review = page.getByRole('button', { name: 'Review updated games' })
   if (await review.isVisible()) await review.click()
   await page.getByRole('button', { name: 'Continue to Finalize' }).click()

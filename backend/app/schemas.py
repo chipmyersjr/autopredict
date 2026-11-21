@@ -38,7 +38,16 @@ class TimestampResponse(BaseModel):
         return value.astimezone(timezone.utc).isoformat()
 
 
+class QuoteProvenance(BaseModel):
+    model_config = ConfigDict(frozen=True)
+    observation_id: UUID
+    bookmaker: str
+    source_timestamp: datetime | None
+    fetched_at: datetime
+
+
 class SelectionResponse(TimestampResponse):
+    quote_provenance: QuoteProvenance | None = None
     id: UUID
     market_id: UUID
     side: str
@@ -114,14 +123,6 @@ class DecisionRequest(BaseModel):
         return value
 
 
-class QuoteProvenance(BaseModel):
-    model_config = ConfigDict(frozen=True)
-    observation_id: UUID
-    bookmaker: str
-    source_timestamp: datetime | None
-    fetched_at: datetime
-
-
 class BetDecision(BaseModel):
     model_config = ConfigDict(frozen=True)
     game_id: UUID
@@ -153,6 +154,8 @@ class SkippedGame(BaseModel):
 
 
 class GameExecutionResponse(BaseModel):
+    home_team: str | None = None
+    away_team: str | None = None
     game_id: UUID
     state: GameExecutionState
     attempts: int = Field(ge=0, le=2)

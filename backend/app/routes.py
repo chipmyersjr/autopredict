@@ -6,11 +6,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request, Body
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_session
 from app.models import Game, Market, Strategy
-from app.schemas import GameResponse, MarketResponse
+from app.schemas import GameResponse, MarketResponse, QuoteProvenance
 from app.schemas import StrategyCreate, StrategyResponse, ExecutionResponse
 from app.strategies import utc_now
 from app.run_worker import execution_snapshot
@@ -30,7 +30,7 @@ from app.dashboard import read_dashboard
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
 DatabaseSession = Annotated[Session, Depends(get_session)]
-GAME_GRAPH = selectinload(Game.markets).selectinload(Market.selections)
+GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections), joinedload(Market.current_quote))
 
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])
@@ -64,10 +64,25 @@ def list_games(session: DatabaseSession, window: Literal["current"] | None = Non
 def game_view(game, now=None):
     """Derive availability without writing stale source state back to storage."""
     view = GameResponse.model_validate(game)
-    if game.status != "scheduled" or game.start_time <= (now if now is not None else utc_now()):
-        for market in view.markets:
-            for selection in market.selections:
+    unavailable = game.status != "scheduled" or game.start_time <= (now if now is not None else utc_now())
+    for market, stored in zip(view.markets, game.markets, strict=True):
+        quote = stored.current_quote
+        for selection in market.selections:
+            if unavailable:
                 selection.is_active = False
+            if quote is None or quote.game_id != game.id:
+                continue
+            if selection.side in {"home", game.home_team}:
+                saved_pair = (quote.home_line, quote.home_price)
+            elif selection.side in {"away", game.away_team}:
+                saved_pair = (quote.away_line, quote.away_price)
+            else:
+                continue
+            if (selection.line, selection.price) == saved_pair:
+                selection.quote_provenance = QuoteProvenance(
+                    observation_id=quote.id, bookmaker=quote.bookmaker,
+                    fetched_at=quote.fetched_at, source_timestamp=quote.source_timestamp,
+                )
     return view
 
 

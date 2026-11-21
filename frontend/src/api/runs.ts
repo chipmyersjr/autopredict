@@ -16,6 +16,7 @@ export const executionStateLabels: Record<GameExecutionState, string> = {
   bet_created: 'Bet saved', skipped: 'Skipped',
 }
 export interface GameExecution {
+  home_team?: string | null; away_team?: string | null
   game_id: string; state: GameExecutionState; attempts: number; skip_reason: SkipReason | null
 }
 export interface RunExecution {

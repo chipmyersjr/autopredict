@@ -72,11 +72,11 @@ export default function DryRunForm({ selected, strategyId, enabled, visible, rev
         <label>Run name (optional)<input value={name} maxLength={255} onChange={e => setName(e.target.value)} /></label>
       </div>
       {!valid && <p role="alert">Enter positive amounts with at most two decimal places, up to 9999999999.99.</p>}
-      <p>Maximum committed stake if every selected game produces a Bet: <strong>{maximumText}</strong></p>
+      <p className="stake-total">Maximum committed stake if every selected game produces a Bet: <strong>{maximumText}</strong></p>
       {!affordable && maximum !== null && bankrollCents !== null && <p role="alert">Maximum committed stake exceeds the starting bankroll.</p>}
       <p>{selected.length} games selected. The server rechecks eligibility and reports skipped games.</p>
-      <button type="button" className="secondary" onClick={onBack}>Back to Games</button>{' '}
-      <button disabled={!visible || !valid || !affordable || !enabled || !selected.length || busy} type="submit">Create Run</button>
+      <div className="wizard-actions"><button type="button" className="secondary" onClick={onBack}>Back to Games</button>{' '}
+      <button disabled={!visible || !valid || !affordable || !enabled || !selected.length || busy} type="submit">Create Run</button></div>
     </form>}
     {error && <p className="request-error" role="alert">{error}</p>}
     <div aria-live="polite">{busy && <p role="status">Submitting Run…</p>}</div>

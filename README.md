@@ -15,7 +15,7 @@ To use a private settings file outside the project, run `export ENV_FILE="$HOME/
 | Command | What it does |
 | --- | --- |
 | `make build` / `make up` | Build images, start PostgreSQL, migrate/seed both strategies, and start apps and the durable worker. |
-| `make dev` | Start previously built containers without running migrations or seeds. |
+| `make dev` | Start the development stack with the same cached build, migrations, and seeds as `make build`. |
 | `make down` | Stop all services and preserve database data. |
 | `make logs` | Follow service logs; Ctrl+C exits logs without stopping services. |
 | `make status` | Show container status and health. |

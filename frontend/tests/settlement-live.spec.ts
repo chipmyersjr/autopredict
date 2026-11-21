@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { finalize, completedRun } from './support/guided'
+import { chooseGames, continueToFinalize, completedRun } from './support/guided'
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdtempSync, writeFileSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -56,6 +56,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     await page.setViewportSize({ width, height: 1000 })
     const gamesLoaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/games')
     await page.goto('/')
+    await chooseGames(page)
     const browserGames = await gamesLoaded
     expect(browserGames.ok()).toBe(true)
     expect(await browserGames.json()).toEqual(await gamesResponse.json())
@@ -63,7 +64,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     for (const box of await page.getByRole('checkbox').all()) if (await box.isEnabled()) {
       await expect(box).toBeChecked()
     }
-    await finalize(page)
+    await continueToFinalize(page)
     await page.getByLabel('Run name (optional)').fill(`Resolution ${width}`)
     await page.getByLabel('Starting bankroll').fill('100.00')
     await page.getByLabel('Stake per Bet', { exact: false }).fill('10.00')

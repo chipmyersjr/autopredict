@@ -53,6 +53,10 @@ class Market(Timestamps, Base):
     status: Mapped[str] = mapped_column(String(50))
     description: Mapped[str | None] = mapped_column(Text)
     game: Mapped[Game] = relationship(back_populates="markets")
+    current_quote: Mapped["QuoteObservation | None"] = relationship(
+        primaryjoin="and_(Market.id == QuoteObservation.market_id, QuoteObservation.is_current)",
+        viewonly=True,
+    )
     selections: Mapped[list["Selection"]] = relationship(back_populates="market", order_by="Selection.id")
 
 

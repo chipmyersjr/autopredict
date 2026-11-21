@@ -210,14 +210,15 @@ def finalize(engine, claim):
 
 def execution_snapshot(session, run_id, owner):
     """One SQL snapshot; this read never claims or runs work."""
-    records = session.execute(select(Run, RunGame).outerjoin(RunGame, RunGame.run_id == Run.id)
+    records = session.execute(select(Run, RunGame, Game.home_team, Game.away_team).outerjoin(RunGame, RunGame.run_id == Run.id)
+        .outerjoin(Game, Game.id == RunGame.game_id)
         .where(Run.id == run_id, Run.user_id == owner).order_by(RunGame.position)
         .execution_options(populate_existing=True)).all()
     if not records:
         return None
     run = records[0][0]
-    games = [dict(game_id=g.game_id, state=g.state, attempts=g.attempts, skip_reason=g.skip_reason)
-             for _, g in records if g is not None]
+    games = [dict(game_id=g.game_id, home_team=home, away_team=away, state=g.state, attempts=g.attempts, skip_reason=g.skip_reason)
+             for _, g, home, away in records if g is not None]
     states = [g["state"] for g in games]
     return dict(run_id=run.id, status=run.execution_status, total_games=len(games),
                 completed_games=sum(s in {"predicted", "bet_created", "skipped"} for s in states),

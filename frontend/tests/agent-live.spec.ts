@@ -4,14 +4,14 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { createServer } from 'node:net'
-import { finalize, completedRun } from './support/guided'
+import { continueToFinalize, completedRun } from './support/guided'
 import type { RunCreate, RunExecution, RunResult, SettlementResult } from '../src/api/runs'
 import type { Game } from '../src/api/games'
 
 // These tests are discovered by the standard --live --backend-arg=--agent-worker
 // command. Only the external transports are controlled; every API response,
 // progress transition, retry, Bet and financial result is produced by the app.
-for (const width of [375, 1280]) test(`guided Agent PostgreSQL lifecycle at ${width}px`, async ({ page, request, context }) => {
+for (const width of [390, 1440]) test(`guided Agent PostgreSQL lifecycle at ${width}px`, async ({ page, request, context }) => {
   test.skip(!process.env.LIVE_API, 'Requires the opt-in disposable PostgreSQL browser invocation')
   test.setTimeout(180000)
   expect(process.env.LIVE_RUN_DB_FILE, 'Live invocation must provide database metadata').toBeTruthy()
@@ -74,11 +74,18 @@ for (const width of [375, 1280]) test(`guided Agent PostgreSQL lifecycle at ${wi
       const count = posts
       await page.goto('/#/games')
       await expect(page.getByRole('radio', { name: 'FootballAnalysisExpert' })).not.toBeChecked()
-      await finalize(page, 'FootballAnalysisExpert')
+      const capture = name.startsWith('Agent recovery')
+      await page.getByRole('radio', { name: 'FootballAnalysisExpert' }).check()
+      if (capture) await page.screenshot({ path: `test-results/strategy-${width}.png` })
+      await page.getByRole('button', { name: 'Continue to Games' }).click()
+      await expect(page.getByRole('checkbox')).toHaveCount(games.length)
+      if (capture) await page.screenshot({ path: `test-results/games-step-${width}.png`, fullPage: true })
+      await continueToFinalize(page)
       await page.getByLabel('Starting bankroll').fill('1.00')
       await page.getByLabel('Stake per Bet', { exact: false }).fill('0.11')
       await page.getByLabel('Run name (optional)').fill(name)
       await expect(page.getByRole('main')).toContainText('0.44')
+      if (capture) await page.screenshot({ path: `test-results/finalize-${width}.png`, fullPage: true })
       expect(posts).toBe(count)
     }
     const submit = async () => {
@@ -111,12 +118,15 @@ for (const width of [375, 1280]) test(`guided Agent PostgreSQL lifecycle at ${wi
     const heldProgress = await execution(id)
     expect(heldProgress.status).toBe('running')
     expect(heldProgress.total_games).toBe(4)
+    const processing = page.getByRole('region', { name: 'Execution progress' })
+    await expect(processing.getByRole('progressbar')).toBeVisible()
+    for (const game of eligible) await expect(processing).toContainText(`${game.away_team} at ${game.home_team}`)
     expect(heldProgress.completed_games).toBe(0)
     expect(heldProgress.games.map(g => g.game_id).sort()).toEqual([...ids].sort())
     expect(beforeRestart.run).toMatchObject({ status: 'open', total_profit: null, roi: null, final_bankroll: null })
     await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('Processing predictions')
     await expect(page.getByRole('button', { name: 'Settle completed games', exact: true })).toBeDisabled()
-    await page.screenshot({ path: `test-results/agent-processing-${width}.png`, fullPage: true })
+    await processing.screenshot({ path: `test-results/agent-processing-${width}.png` })
     await page.close()
     fixture('--restart-worker')
     await expect.poll(() => inspect(id).run.execution_generation, { timeout: 20000 }).toBeGreaterThan(beforeRestart.run.execution_generation)
@@ -148,6 +158,7 @@ for (const width of [375, 1280]) test(`guided Agent PostgreSQL lifecycle at ${wi
     await expect(saved.locator('summary')).toHaveCount(4)
     await saved.locator('summary').first().focus(); await page.keyboard.press('Enter')
     await expect(saved).toContainText('Controlled fictional research supports this saved spread selection.')
+    await saved.screenshot({ path: `test-results/bets-${width}.png` })
     for (const bet of completed.bets) {
       expect(bet).toMatchObject({ stake: '0.11', price: '1.9500', line: '0.00', reasoning: 'Controlled fictional research supports this saved spread selection.' })
       expect(bet.side === bet.home_team || bet.side === bet.away_team).toBe(true)

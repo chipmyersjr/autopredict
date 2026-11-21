@@ -132,11 +132,12 @@ export function RunDetail({ id }: { id: string }) {
         <h2>Execution progress</h2>
         {execution ? <>
           <p aria-live="polite">{execution.status === 'queued' || execution.status === 'running' ? 'Processing predictions' : execution.status === 'failed' ? 'Prediction execution failed' : 'Predictions completed'} · {execution.completed_games} / {execution.total_games} games completed</p>
-          <p>Queued: {execution.queued_games} · Predicted: {execution.predicted_games} · Retrying: {execution.retrying_games} · Skipped: {execution.skipped_games}</p>
+          <progress className="execution-meter" aria-label="Games completed" max={execution.total_games || 1} value={execution.completed_games} />
+          <p>Remaining: {execution.total_games - execution.completed_games} · Queued: {execution.queued_games} · Predicted: {execution.predicted_games} · Retrying: {execution.retrying_games} · Skipped: {execution.skipped_games}</p>
           <p>Predicted games are provisional until Bets are saved. Leaving this page does not cancel execution.</p>
           <ol>{execution.games.map(game => {
             const bet = data.bets.find(item => item.game_id === game.game_id)
-            return <li key={game.game_id}>{bet ? `${bet.away_team} at ${bet.home_team}` : game.game_id} — {executionStateLabels[game.state]} · Attempts: {game.attempts}{game.skip_reason && ` · ${skipReasonLabels[game.skip_reason]}`}</li>
+            return <li key={game.game_id}>{bet ? `${bet.away_team} at ${bet.home_team}` : game.home_team && game.away_team ? `${game.away_team} at ${game.home_team}` : game.game_id} — {executionStateLabels[game.state]} · Attempts: {game.attempts}{game.skip_reason && ` · ${skipReasonLabels[game.skip_reason]}`}</li>
           })}</ol>
           {(execution.status === 'completed' || execution.status === 'failed') && <p>{outcomesReady ? `${data.bets.length} saved Bets.` : 'Loading final saved outcomes…'}{execution.status === 'failed' && ' No Bets could be created. See per-game skip reasons; this is not a financial loss.'}</p>}
         </> : <p>Loading saved execution progress…</p>}
@@ -167,7 +168,8 @@ export function RunDetail({ id }: { id: string }) {
       </section>
       <section className="state-panel" aria-label="Requested games"><h2>Requested games</h2><ol>{run.game_ids.map(gameId => {
         const bet = data.bets.find(b => b.game_id === gameId), skip = run.skipped_games.find(s => s.game_id === gameId)
-        return <li key={gameId}>{bet ? `${bet.away_team} at ${bet.home_team}` : gameId}{skip && ` — ${skipReasonLabels[skip.reason]}`}</li>
+        const game = execution?.games.find(item => item.game_id === gameId)
+        return <li key={gameId}>{bet ? `${bet.away_team} at ${bet.home_team}` : game?.home_team && game.away_team ? `${game.away_team} at ${game.home_team}` : gameId}{skip && ` — ${skipReasonLabels[skip.reason]}`}</li>
       })}</ol></section>
       <section className="state-panel" aria-label="Saved Bets"><h2>Saved Bets</h2><p>Execution snapshots are retained when current games or quotes change.</p>
         {!data.bets.length ? <p>No Bets recorded.</p> : <ul className="bet-list">{data.bets.map(bet => <li key={bet.id}><article>

@@ -197,6 +197,10 @@ def test_imported_provenance_snapshots_and_clock_cutoff(migrated_database, monke
             game_id = str(session.scalar(select(Game.id)))
             quote_id = str(session.scalar(select(QuoteObservation.id)))
         with TestClient(app) as client:
+            displayed = client.get("/api/games?window=current").json()[0]["markets"][0]["selections"]
+            assert len(displayed) == 2
+            assert all(s["quote_provenance"]["observation_id"] == quote_id for s in displayed)
+            assert all(s["quote_provenance"]["bookmaker"] == "alpha" for s in displayed)
             response = client.post("/api/runs", headers={"Idempotency-Key": str(uuid4())}, json={
                 "strategy_id": str(RANDOM_STRATEGY_ID), "game_ids": [game_id],
                 "starting_bankroll": "100", "stake_per_bet": "10"})

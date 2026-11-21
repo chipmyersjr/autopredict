@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { finalize, completedRun } from './support/guided'
+import { chooseGames, continueToFinalize, completedRun } from './support/guided'
 import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import type { RunResult } from '../src/api/runs'
@@ -15,6 +15,7 @@ test.describe('isolated PostgreSQL saved-run flow', () => {
     const games: Game[] = await (await request.get(`${base}/api/games?window=current`)).json()
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/')
+    await chooseGames(page)
     const boxes = page.getByRole('checkbox')
     await expect(boxes).toHaveCount(games.length)
     const selected: string[] = []
@@ -24,7 +25,7 @@ test.describe('isolated PostgreSQL saved-run flow', () => {
     }
     expect(selected).toHaveLength(2)
     for (let i = 0; i < games.length; i++) if (!selected.includes(games[i].id) && await boxes.nth(i).isEnabled()) await boxes.nth(i).uncheck()
-    await finalize(page)
+    await continueToFinalize(page)
     await page.getByLabel('Run name (optional)').fill(`Browser Run ${width}`)
     await page.getByLabel('Starting bankroll').fill('20.00')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

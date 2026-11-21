@@ -91,3 +91,46 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .performance-table th, .performance-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dce3e8; }
 .state-panel { overflow-wrap: anywhere; }
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .main-nav { padding-left: 16px; } }
+.stepper { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; margin: 24px 0 0; gap: 8px; list-style: none; }
+.stepper li { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 2px solid #c8d4cf; text-transform: capitalize; color: #475d55; }
+.stepper b { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #e3ebe7; font-size: .8rem; }
+.stepper [aria-current] { border-color: #176451; color: #105441; font-weight: 700; }
+.stepper [aria-current] b { background: #176451; color: white; }
+.strategy-options { margin: 20px 0 8px; }
+.strategy-option { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 22px; background: #fafcfb; }
+.strategy-option input { position: absolute; right: 16px; top: 17px; accent-color: #176451; }
+.strategy-option:hover { border-color: #48866f; }
+.strategy-option:has(input:checked) { box-shadow: inset 0 0 0 1px #176451; }
+.strategy-option strong { font-size: 1.22rem; }
+.strategy-option > span { color: #475d55; }
+.strategy-type { display: flex; align-items: center; gap: 10px; font-size: .8rem; font-weight: 650; }
+.strategy-type b { display: grid; place-items: center; background: #deede6; color: #145c49; width: 38px; height: 38px; border-radius: 10px; font-size: 24px; }
+.games-list { margin-top: 18px; }
+.game-card:has(input:checked) { border-left: 4px solid #29745d; }
+.game-select input { accent-color: #176451; }
+.wizard-actions, .stake-total { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; border-top: 1px solid #dce3e8; padding-top: 12px; margin-top: 20px; }
+.wizard-actions button { margin-top: 0; }
+.stake-total { padding: 16px; background: #eff6f2; border-radius: 8px; }
+.stake-total strong { color: #145c49; font-size: 1.4rem; }
+.game-review { margin: 10px 0; }
+.game-review summary { cursor: pointer; color: #176451; }
+.game-review ul { max-height: 14rem; overflow: auto; }
+.execution-meter { width: 100%; height: 12px; accent-color: #176451; margin: 12px 0; }
+@media (max-width: 600px) {
+  .state-panel { padding: 18px; }
+  .stepper li { padding: 6px 2px; gap: 4px; }
+  .strategy-options { grid-template-columns: 1fr; }
+}
+.run-wizard .page-header { position: relative; }
+.selection-toolbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid #dce3e8; }
+.selection-toolbar strong { color: #145c49; font-size: 1.18rem; }
+.selection-toolbar button { margin: 0; }
+.selection-toolbar + .wizard-actions { position: sticky; top: 0; z-index: 1; margin: 0; padding: 12px 0; border-top: 0; border-bottom: 1px solid #dce3e8; background: white; }
+.games-list input { scroll-margin-top: 110px; }
+@media (min-width: 760px) {
+  .run-wizard .page-header button { position: absolute; right: 0; bottom: 0; }
+  .game-card { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
+  .matchup, .game-card .spreads { padding: 18px; min-width: 0; }
+  .game-card .spreads { margin: 0; border-top: 0; border-left: 1px solid #e5eaee; }
+  .selections li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
+}

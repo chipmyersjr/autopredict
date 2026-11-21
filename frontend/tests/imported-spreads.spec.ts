@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { finalize } from './support/guided'
+import { chooseGames, continueToFinalize } from './support/guided'
 
 const strategy = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', is_active: true }
 const gameId = '10000000-0000-4000-8000-000000000001'
@@ -41,6 +41,7 @@ for (const format of ['roles', 'team names']) test(`${format} support team label
   await page.route(`**/api/runs/${runId}`, r => r.fulfill({ json: run }))
   await page.route(`**/api/runs/${runId}/bets`, r => r.fulfill({ json: [] }))
   await page.goto('/')
+  await chooseGames(page)
   if (format === 'roles') {
     await expect(page.getByText('No games stored for this week.', { exact: false })).toBeVisible()
     expect(refreshes).toBe(0)
@@ -51,7 +52,7 @@ for (const format of ['roles', 'team names']) test(`${format} support team label
   }
   await expect(page.locator('.selection-team')).toHaveText(['USC', 'UCLA'])
   await expect(page.getByRole('checkbox')).toBeChecked()
-  await finalize(page)
+  await continueToFinalize(page)
   await expect(page.getByRole('button', { name: 'Preview decisions' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Create Run', exact: true }).click()
   await expect(page).toHaveURL(new RegExp(runId))
@@ -89,6 +90,7 @@ test('rejects malformed pairs and retains market, status and kickoff guards', as
   await page.route('**/api/games?window=current', r => r.fulfill({ json: games }))
   await page.route('**/api/strategies', r => r.fulfill({ json: [strategy] }))
   await page.goto('/')
+  await chooseGames(page)
   const boxes = page.getByRole('checkbox')
   await expect(boxes).toHaveCount(games.length)
   for (let i = 0; i < games.length - 2; i++) await expect(boxes.nth(i)).toBeDisabled()

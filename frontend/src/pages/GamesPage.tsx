@@ -40,6 +40,7 @@ function GameCard({ game, selected, toggle, now }: { game: Game; selected: boole
     .filter(m => m.selections.length > 0)
   return (
     <article className="game-card" aria-labelledby={`game-${game.id}`}>
+      <div className="matchup">
       <header className="game-header">
         <p className="eyebrow">{game.season} · Week {game.week}</p>
         <span className="badge">{game.status.replaceAll('_', ' ')}</span>
@@ -54,6 +55,7 @@ function GameCard({ game, selected, toggle, now }: { game: Game; selected: boole
       )}
       <label className="game-select"><input type="checkbox" checked={selected} disabled={Boolean(unavailableReason(game, now))} onChange={toggle} /> Select {game.away_team} at {game.home_team}</label>
       {unavailableReason(game, now) && <p className="unavailable">{unavailableReason(game, now)}</p>}
+      </div>
       <div className="spreads">
         {markets.length === 0 ? <p className="unavailable">Spread unavailable</p> : markets.map((market, index) => (
           <section key={market.id} aria-label={`Spread market ${index + 1}`}>
@@ -82,6 +84,12 @@ export default function GamesPage() {
   const [selected, setSelected] = useState<string[]>([])
   const [strategyId, setStrategyId] = useState<string>()
   const [step, setStep] = useState<'strategy' | 'games' | 'finalize'>('strategy')
+  const previousStep = useRef(step)
+  const heading = useRef<HTMLHeadingElement>(null)
+  useEffect(() => {
+    if (previousStep.current !== step) heading.current?.focus()
+    previousStep.current = step
+  }, [step])
   const [pending, setPending] = useState(false)
   const initialized = useRef(false)
   const [reviewChanged, setReviewChanged] = useState(false)
@@ -160,13 +168,12 @@ export default function GamesPage() {
   }, [now, state, selected])
   const eligibleSelected = state.status === 'success' ? selected.filter(id => state.games.some(game => game.id === id && !unavailableReason(game, now))) : []
   return (
-    <main>
+    <main className="run-wizard">
       <header className="page-header">
         <p className="brand">AutoPredict <span> / College football</span></p>
-        <h1>Games</h1>
-        <p className="intro">College football matchups and stored spread selections.</p>
-        <p>Odds are saved observations, not guaranteed live prices.</p>
-        <button ref={refreshButton} disabled={refreshing} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
+        <h1 ref={heading} tabIndex={-1}>Create a Run</h1>
+        <p className="intro">Build a theoretical simulation from this week’s college football spreads.</p>
+        <button className="secondary" ref={refreshButton} disabled={refreshing} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
       </header>
       <dialog ref={dialog} aria-labelledby="refresh-title" aria-describedby="refresh-message"
         onKeyDown={event => {
@@ -184,48 +191,50 @@ export default function GamesPage() {
       </dialog>
       <div role="status" aria-live="polite">
         {state.status === 'loading' && <p className="state-panel">Loading games…</p>}
-        {state.status === 'success' && <p className="results-summary">{state.games.length} {state.games.length === 1 ? 'game' : 'games'} · Kickoff times in Pacific time</p>}
+        {state.status === 'success' && <p hidden={step !== 'games'} className="results-summary">{state.games.length} {state.games.length === 1 ? 'game' : 'games'} · Kickoff times in Pacific time</p>}
       </div>
       {state.status === 'error' && <div className="state-panel error-panel" role="alert">
         <h2>Games couldn’t be loaded</h2>
         <p>Check that the backend is running, then try again.</p>
         <button onClick={() => { setState({ status: 'loading' }); setAttempt(n => n + 1) }}>Retry</button>
       </div>}
-      <p aria-label="Run creation steps">1 · Strategy → 2 · Games → 3 · Finalize</p>
+      <ol className="stepper" aria-label="Run creation steps">
+        {(['strategy', 'games', 'finalize'] as const).map((item, i) => <li key={item} aria-current={step === item ? 'step' : undefined}><b>{i + 1}</b>{item}</li>)}
+      </ol>
       <fieldset disabled={pending} className="creation-controls">
       {step === 'strategy' && <section className="state-panel strategy-panel" aria-label="Choose a strategy">
         <h2>1 · Choose a strategy</h2>
-        <p>Choose a shared Strategy. Predictions start only after final submission.</p>
         {strategyError ? <><p role="alert">Strategies couldn’t be loaded.</p><button onClick={() => setStrategyAttempt(n => n + 1)}>Retry strategies</button></> : strategies === null ? <p>Loading strategies…</p> : <>
           {!strategies.some(s => s.is_active) && <p>No active strategies available.</p>}
           <div className="strategy-options" role="radiogroup" aria-label="Strategy">
             {strategies.map(item => <label className="strategy-option" key={item.id}>
               <input type="radio" name="strategy" value={item.id} checked={strategyId === item.id} disabled={!item.is_active} onChange={() => setStrategyId(item.id)} />
+              <span className="strategy-type"><b aria-hidden="true">{item.type === 'agent' ? '✦' : '⚄'}</b>{item.type === 'agent' ? 'Research agent' : 'Random baseline'}</span>
               <strong>{item.name}</strong><span>{item.description}</span>{!item.is_active && <span>Inactive</span>}
             </label>)}
           </div>
         </>}
         <button disabled={!strategy} onClick={() => setStep('games')}>Continue to Games</button>
       </section>}
-      {step !== 'strategy' && <section className="state-panel" aria-label="Select games">
+      {step === 'games' && <section className="state-panel" aria-label="Select games">
         <h2>2 · Select games</h2>
-        <p>Strategy: {strategy?.name ?? 'Unavailable'} · {eligibleSelected.length} games selected</p>
-        <button className="secondary" onClick={() => setStep('strategy')}>Back to Strategy</button>{' '}
+        <p>Odds are saved observations, not guaranteed live prices.</p>
+        <div className="selection-toolbar"><p><strong>{eligibleSelected.length} games selected</strong><br />{strategy?.name}</p>
         <button disabled={state.status !== 'success'} onClick={() => {
           if (state.status === 'success') setSelected(state.games.filter(game => !unavailableReason(game, now)).map(game => game.id))
-        }}>Select All eligible games</button>{' '}
-        <button disabled={!strategy || !eligibleSelected.length || state.status !== 'success' || refreshing || reviewChanged} onClick={() => setStep('finalize')}>Continue to Finalize</button>
-      </section>}
-      {reviewChanged && <div className="state-panel" role="status"><p>Saved games or odds changed. Unavailable or missing games were removed from your selection. Review the current games before submitting.</p><button onClick={() => { setStep('games'); setReviewChanged(false) }}>Review updated games</button></div>}
-      </fieldset>
-      <DryRunForm selected={eligibleSelected} strategyId={strategy?.id} enabled={Boolean(strategy) && state.status === 'success' && !refreshing && !reviewChanged}
-        visible={step === 'finalize'} onPending={setPending} onBack={() => setStep('games')}
-        review={<><p>Strategy: <strong>{strategy?.name ?? 'Unavailable'}</strong></p><ul>{state.status === 'success' && state.games.filter(game => eligibleSelected.includes(game.id)).map(game => <li key={game.id}>{game.away_team} at {game.home_team} · {kickoffFormat.format(new Date(game.start_time))}</li>)}</ul></>} />
-      <fieldset disabled={pending} className="creation-controls">
+        }}>Select All eligible games</button></div>
+        <div className="wizard-actions"><button className="secondary" onClick={() => setStep('strategy')}>Back to Strategy</button>
+        <button disabled={!strategy || !eligibleSelected.length || state.status !== 'success' || refreshing || reviewChanged} onClick={() => setStep('finalize')}>Continue to Finalize</button></div>
       {state.status === 'success' && (state.games.length === 0
         ? <div className="state-panel"><h2>No games stored yet</h2><p>No games stored for this week. Use Refresh to load this week’s FBS games.</p></div>
         : <ul className="games-list">{state.games.map(game => <li key={game.id}><GameCard game={game} selected={eligibleSelected.includes(game.id)} toggle={() => toggle(game.id)} now={now} /></li>)}</ul>)}
+      </section>}
+      {reviewChanged && <div className="state-panel" role="status"><p>Saved games or odds changed. Unavailable or missing games were removed from your selection. Review the current games before submitting.</p><button onClick={() => { if (strategy) setStep('games'); setReviewChanged(false) }}>Review updated games</button></div>}
       </fieldset>
+      <DryRunForm selected={eligibleSelected} strategyId={strategy?.id} enabled={Boolean(strategy) && state.status === 'success' && !refreshing && !reviewChanged}
+        visible={step === 'finalize'} onPending={setPending} onBack={() => setStep('games')}
+        review={<><p>Strategy: <strong>{strategy?.name ?? 'Unavailable'}</strong></p><details className="game-review"><summary>Review {eligibleSelected.length} selected games</summary><ul>{state.status === 'success' && state.games.filter(game => eligibleSelected.includes(game.id)).map(game => <li key={game.id}>{game.away_team} at {game.home_team} · {kickoffFormat.format(new Date(game.start_time))}</li>)}</ul></details></>} />
+
     </main>
   )
 }
