@@ -30,23 +30,19 @@ from app.settings import Settings
 def fixture_worker(database, ready, control_path):
     """Production execution loop; only external transports are test doubles."""
     import httpx
-    from app.agent_services import DuckDuckGoSearch, local_model_client
+    from app.agent_services import BraveSearch, local_model_client
     from app.predictors import get_predictor
-    from app.run_worker import serve
+    from app.run_worker import reserve_search, serve
 
     def controls():
         return json.loads(control_path.read_text()) if control_path.exists() else {}
 
-    class Search:
-        def __init__(self, *, timeout):
-            assert timeout == 10
-
-        def text(self, query, *, backend, max_results):
-            assert backend == 'duckduckgo' and max_results == 5
-            if controls().get(query, {}).get('mode') == 'research_failed':
-                return []
-            return [dict(title='Fictional fixture evidence', href='https://example.test/football',
-                         body='Controlled fictional teams have comparable recent form.')]
+    def search_response(request):
+        query = request.url.params["q"]
+        rows = [] if controls().get(query, {}).get('mode') == 'research_failed' else [
+            dict(title='Fictional fixture evidence', url='https://example.test/football',
+                 description='Controlled fictional teams have comparable recent form.')]
+        return httpx.Response(200, json={"web": {"results": rows}})
 
     async def chat(request):
         body = json.loads(request.content)
@@ -80,19 +76,16 @@ def fixture_worker(database, ready, control_path):
 
     engine = guarded_engine_from_database(database)
     async def run():
-        settings = Settings(_env_file=None, postgres_db=database,
+        settings = Settings(_env_file=None, postgres_db=database, brave_search_api_key='fixture',
                             ollama_host='http://fixture.invalid', ollama_model='fixture-model')
-        search = DuckDuckGoSearch(factory=Search)
-        try:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(search_response)) as http:
             async with local_model_client(settings, transport=httpx.MockTransport(chat)) as client:
                 with engine.connect() as connection:
                     connection.execute(text('SELECT 1 FROM runs LIMIT 1'))
                 ready.send(True)
                 ready.close()
-                await serve(engine, lambda kind, config: get_predictor(
-                    kind, config, client=client, search=search, model=settings.ollama_model))
-        finally:
-            await search.aclose()
+                await serve(engine, lambda kind, config, claim: get_predictor(
+                    kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim)), model=settings.ollama_model))
     try:
         asyncio.run(run())
     finally:

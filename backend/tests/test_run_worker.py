@@ -218,3 +218,30 @@ def test_heartbeat_loss_cancels_prediction_without_late_result(queued, monkeypat
     progress = snapshot(engine, run_id)
     assert progress["predicted_games"] == 0
     assert progress["games"][0]["attempts"] == 1
+
+def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
+    from app.agent_services import StopRunResearch
+    from app.run_worker import reserve_search, stop_research
+    from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
+    from app.models import Strategy
+    engine, run_id = queued
+    seed_agent_strategy(engine)
+    claim = claim_next(engine)
+    with Session(engine) as session, session.begin():
+        today = session.scalar(text("SELECT CURRENT_DATE")).isoformat()
+        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today: 899}
+        session.get(Run, run_id).search_calls = 59
+    reserve_search(engine, claim)
+    expire(engine, run_id)
+    claim = claim_next(engine)
+    with pytest.raises(StopRunResearch, match="60-search"):
+        reserve_search(engine, claim)
+    with Session(engine) as session, session.begin():
+        session.get(Run, run_id).search_calls = 0
+    with pytest.raises(StopRunResearch, match="free Brave"):
+        reserve_search(engine, claim)
+    stop_research(engine, claim, "Brave Search rejected the API key or plan.")
+    assert begin_attempt(engine, claim) is None
+    result = snapshot(engine, run_id)
+    assert result["skipped_games"] == 2
+    assert result["message"] == "Brave Search rejected the API key or plan."

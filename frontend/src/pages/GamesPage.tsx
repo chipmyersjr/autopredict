@@ -223,13 +223,18 @@ export default function GamesPage() {
         <button disabled={state.status !== 'success'} onClick={() => {
           if (state.status === 'success') setSelected(state.games.filter(game => !unavailableReason(game, now)).map(game => game.id))
         }}>Select All eligible games</button></div>
+        {reviewChanged && <p role="status">Saved games or odds changed. Review your current selections before continuing.</p>}
+        {state.status === 'success' && !eligibleSelected.length && <p>Select an upcoming game with an eligible paired spread to continue.</p>}
         <div className="wizard-actions"><button className="secondary" onClick={() => setStep('strategy')}>Back to Strategy</button>
-        <button disabled={!strategy || !eligibleSelected.length || state.status !== 'success' || refreshing || reviewChanged} onClick={() => setStep('finalize')}>Continue to Finalize</button></div>
+        <button disabled={!strategy || !eligibleSelected.length || state.status !== 'success' || refreshing} onClick={() => {
+          setReviewChanged(false)
+          setStep('finalize')
+        }}>Continue to Finalize</button></div>
       {state.status === 'success' && (state.games.length === 0
         ? <div className="state-panel"><h2>No games stored yet</h2><p>No games stored for this week. Use Refresh to load this week’s FBS games.</p></div>
         : <ul className="games-list">{state.games.map(game => <li key={game.id}><GameCard game={game} selected={eligibleSelected.includes(game.id)} toggle={() => toggle(game.id)} now={now} /></li>)}</ul>)}
       </section>}
-      {reviewChanged && <div className="state-panel" role="status"><p>Saved games or odds changed. Unavailable or missing games were removed from your selection. Review the current games before submitting.</p><button onClick={() => { if (strategy) setStep('games'); setReviewChanged(false) }}>Review updated games</button></div>}
+      {reviewChanged && step === 'finalize' && <div className="state-panel" role="status"><p>Saved games or odds changed. Unavailable or missing games were removed from your selection. Review the current games before submitting.</p><button onClick={() => { setStep('games'); setReviewChanged(false) }}>Review updated games</button></div>}
       </fieldset>
       <DryRunForm selected={eligibleSelected} strategyId={strategy?.id} enabled={Boolean(strategy) && state.status === 'success' && !refreshing && !reviewChanged}
         visible={step === 'finalize'} onPending={setPending} onBack={() => setStep('games')}

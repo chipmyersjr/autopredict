@@ -1,12 +1,11 @@
 import asyncio
-import threading
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
 import pytest
 
 from app.agent_profiles import load_profile
-from app.agent_services import DuckDuckGoSearch, ResearchFailure, local_model_client
+from app.agent_services import BraveSearch, ResearchFailure, StopRunResearch, local_model_client
 from app.settings import Settings
 
 
@@ -17,97 +16,40 @@ def test_profiles_are_server_owned():
             load_profile(name)
 
 
-def test_search_normalization_and_exact_backend():
-    calls = []
-
-    class Fake:
-        def __init__(self, **kwargs):
-            calls.append(kwargs)
-
-        def text(self, query, **kwargs):
-            calls.append((query, kwargs))
-            return [None, {"title": "bad", "href": "file:///etc/passwd", "body": "bad"}] + [
-                {"title": " T " + "x" * 300, "href": "https://example.com", "body": "b" * 2000}
-            ] * 8
-
-        def close(self):
-            calls.append("closed")
-
+def test_brave_request_and_normalization():
+    reservations = []
+    def respond(request):
+        assert request.url.host == "api.search.brave.com"
+        assert request.url.params["q"] == "query" and request.url.params["count"] == "5"
+        assert request.headers["X-Subscription-Token"] == "fixture"
+        rows = [{"title": "bad", "url": "file:///tmp/private", "description": "x"}] + [
+            {"title": "T" * 250, "url": "https://example.test", "description": "b" * 1200}
+        ] * 8
+        return httpx.Response(200, json={"web": {"results": rows}})
     async def run():
-        search = DuckDuckGoSearch(factory=Fake)
-        result = await search.web_search(" query ")
-        assert len(result) == 5
-        assert len(result[0].title) == 200
-        assert len(result[0].snippet) == 1000
-        assert result[0].url == "https://example.com"
-        await search.aclose()
-
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            key = Settings(_env_file=None, brave_search_api_key="fixture").brave_search_api_key
+            search = BraveSearch(client, key, lambda: reservations.append(1))
+            results = await search.web_search(" query ")
+            assert len(results) == 5 and len(results[0].snippet) == 1000 and len(results[0].title) == 200
+            with pytest.raises(ResearchFailure):
+                await search.web_search("")
     asyncio.run(run())
-    assert calls == [{"timeout": 10}, ("query", {"backend": "duckduckgo", "max_results": 5}), "closed"]
+    assert reservations == [1]
 
 
-@pytest.mark.parametrize("rows", [[], [{}], [{"title": 3}], [{"title": "x", "href": "https://u:p@example.com", "body": "x"}], None])
-def test_unusable_search_is_typed(rows):
-    class Fake:
-        def __init__(self, **kwargs):
-            pass
-
-        def text(self, *args, **kwargs):
-            return rows
-
+@pytest.mark.parametrize("status,code,error", [
+    (401, "", StopRunResearch), (422, "SUBSCRIPTION_TOKEN_INVALID", StopRunResearch),
+    (429, "QUOTA_LIMITED", StopRunResearch), (429, "RATE_LIMITED", StopRunResearch),
+    (500, "", ResearchFailure), (200, "", ResearchFailure),
+])
+def test_brave_errors(status, code, error):
     async def run():
-        with pytest.raises(ResearchFailure, match="Research unavailable"):
-            await DuckDuckGoSearch(factory=Fake).web_search("query")
-    asyncio.run(run())
-
-
-def test_query_validation_and_provider_errors():
-    class Fake:
-        def __init__(self, **kwargs):
-            pass
-
-        def text(self, *args, **kwargs):
-            raise TimeoutError("secret blocked 429 provider details")
-
-    async def run():
-        search = DuckDuckGoSearch(factory=Fake)
-        for query in ("", "  ", "x" * 501, None):
-            with pytest.raises(ResearchFailure, match="Invalid research query"):
-                await search.web_search(query)
-        with pytest.raises(ResearchFailure) as error:
-            await search.web_search("query")
-        assert str(error.value) == "Research unavailable"
-    asyncio.run(run())
-
-
-def test_cancellation_holds_concurrency_slot_until_thread_finishes():
-    entered, release = threading.Event(), threading.Event()
-    calls = []
-
-    class Fake:
-        def __init__(self, **kwargs):
-            pass
-
-        def text(self, query, **kwargs):
-            calls.append(query)
-            entered.set()
-            assert release.wait(5)
-            return [{"title": "T", "href": "https://example.com", "body": "B"}]
-
-    async def run():
-        search = DuckDuckGoSearch(factory=Fake)
-        first = asyncio.create_task(search.web_search("first"))
-        await asyncio.to_thread(entered.wait, 5)
-        first.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await first
-        second = asyncio.create_task(search.web_search("second"))
-        await asyncio.sleep(0)
-        assert calls == ["first"]
-        release.set()
-        await second
-        await search.aclose()
-        assert calls == ["first", "second"]
+        response = httpx.Response(status, json={"error": {"code": code}})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: response)) as client:
+            key = Settings(_env_file=None, brave_search_api_key="fixture").brave_search_api_key
+            with pytest.raises(error):
+                await BraveSearch(client, key, lambda: None).web_search("football")
     asyncio.run(run())
 
 

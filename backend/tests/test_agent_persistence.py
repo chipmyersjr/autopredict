@@ -116,5 +116,5 @@ def test_downgrade_refuses_incompatible_data(api, migrated_database, statement):
     with pytest.raises(DBAPIError, match="incompatible Agent execution data"):
         command.downgrade(config, "0005")
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0006"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
     command.check(config)

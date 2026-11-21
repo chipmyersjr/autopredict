@@ -1,6 +1,5 @@
-"""Local inference and keyless research boundaries, without application retries."""
+"""Local inference and Brave research boundaries, without application retries."""
 
-import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from urllib.parse import urlsplit
@@ -49,7 +48,7 @@ def normalize_results(rows) -> list[SearchResult]:
     for row in rows:
         if not isinstance(row, dict):
             continue
-        title, url, body = (row.get(key) for key in ("title", "href", "body"))
+        title, url, body = (row.get(key) for key in ("title", "url", "description"))
         if not all(isinstance(value, str) and value.strip() for value in (title, url, body)):
             continue
         url = url.strip()
@@ -68,53 +67,40 @@ def normalize_results(rows) -> list[SearchResult]:
     return results
 
 
-class DuckDuckGoSearch:
-    """One bounded synchronous search at a time per worker adapter.
+class StopRunResearch(Exception):
+    """Only fixed, public explanations may be persisted on a Run."""
 
-    Cancellation discards the result but retains the slot until the finite
-    transport call actually finishes. It cannot launch replacement threads.
-    """
 
-    def __init__(self, *, factory=None):
-        self._factory = factory
-        self._slot = asyncio.Semaphore(1)
-        self._pending = set()
-
-    def _search(self, query):
-        factory = self._factory
-        if factory is None:
-            from ddgs import DDGS
-            factory = DDGS
-        # Explicit backend prohibits the library's multi-provider fallback.
-        client = factory(timeout=10)
-        try:
-            return normalize_results(client.text(query, backend="duckduckgo", max_results=5))
-        finally:
-            close = getattr(client, "close", None)
-            if close is not None:
-                close()
+class BraveSearch:
+    def __init__(self, client, key, reserve):
+        self.client = client
+        self.key = key
+        self.reserve = reserve
 
     async def web_search(self, query: str) -> list[SearchResult]:
-        if not isinstance(query, str) or not query.strip() or len(query) > 500:
+        if not isinstance(query, str) or not query.strip() or len(query) > 500 or len(query.split()) > 75:
             raise ResearchFailure("Invalid research query")
-        await self._slot.acquire()
-        task = asyncio.create_task(asyncio.to_thread(self._search, query.strip()))
-        self._pending.add(task)
-
-        def finished(done):
-            self._pending.discard(done)
-            self._slot.release()
-            if not done.cancelled():
-                done.exception()  # Retrieve errors even after caller cancellation.
-
-        task.add_done_callback(finished)
+        if not self.key.get_secret_value().strip():
+            raise StopRunResearch("Brave Search API key is missing.")
+        self.reserve()
         try:
-            return await asyncio.shield(task)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
+            response = await self.client.get(
+                "https://api.search.brave.com/res/v1/web/search",
+                headers={"X-Subscription-Token": self.key.get_secret_value()},
+                params={"q": query.strip(), "count": 5, "text_decorations": "false"},
+            )
+            if response.is_error:
+                try:
+                    code = response.json()["error"]["code"]
+                except (ValueError, KeyError, TypeError):
+                    code = None
+                if code == "QUOTA_LIMITED" or response.status_code == 402:
+                    raise StopRunResearch("Brave Search quota is exhausted.")
+                if response.status_code in (401, 403) or code in ("SUBSCRIPTION_TOKEN_INVALID", "SUBSCRIPTION_TOKEN_NOT_FOUND"):
+                    raise StopRunResearch("Brave Search rejected the API key or plan.")
+                if response.status_code == 429:
+                    raise StopRunResearch("Brave Search rate limit reached.")
+            response.raise_for_status()
+            return normalize_results(response.json()["web"]["results"])
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
             raise ResearchFailure("Research unavailable") from None
-
-    async def aclose(self):
-        if self._pending:
-            await asyncio.gather(*self._pending, return_exceptions=True)

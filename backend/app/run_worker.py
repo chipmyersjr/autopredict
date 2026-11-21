@@ -7,23 +7,27 @@ import asyncio
 import argparse
 import signal
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
+from app.agent_services import BraveSearch, StopRunResearch, local_model_client
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy
 from pydantic import ValidationError
 
 from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
                             get_predictor, resolve_prediction)
+from app.seed_strategy import AGENT_STRATEGY_ID
 from app.schemas import BetDecision
 from app.strategies import resolve_candidates
 
 LEASE_SECONDS = 240
 HEARTBEAT_SECONDS = 15
+RUN_SEARCH_LIMIT = 60
+BRAVE_FREE_SEARCH_LIMIT = 900
 FAILURES = {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"}
 
 
@@ -95,6 +99,36 @@ def decode_input(value):
                            tuple(BetDecision.model_validate(s) for s in value["selections"]))
 
 
+def reserve_search(engine, claim):
+    # Charge before dispatch so a lost response or expired lease cannot reset the cap.
+    with Session(engine) as session, session.begin():
+        run, now = owned(session, claim)
+        if run.research_stop_message:
+            raise StopRunResearch(run.research_stop_message)
+        if run.search_calls >= RUN_SEARCH_LIMIT:
+            raise StopRunResearch("This Run reached its 60-search budget.")
+        # All strategies/workers share one locked counter. Include 32 UTC dates
+        # so even a 31-day provider billing period overlapping UTC midnight fits.
+        account = session.get(Strategy, AGENT_STRATEGY_ID, with_for_update=True)
+        if account is None:
+            raise StopRunResearch("Brave Search usage accounting is unavailable.")
+        today = now.astimezone(UTC).date()
+        cutoff = (today - timedelta(days=31)).isoformat()
+        daily = {day: count for day, count in account.brave_daily_usage.items() if day >= cutoff}
+        if sum(daily.values()) >= BRAVE_FREE_SEARCH_LIMIT:
+            raise StopRunResearch("AutoPredict reached its free Brave Search allowance.")
+        day = today.isoformat()
+        daily[day] = daily.get(day, 0) + 1
+        account.brave_daily_usage = daily
+        run.search_calls += 1
+
+
+def stop_research(engine, claim, message):
+    with Session(engine) as session, session.begin():
+        run, _ = owned(session, claim)
+        run.research_stop_message = message
+
+
 def begin_attempt(engine, claim):
     with Session(engine) as session, session.begin():
         run, now = owned(session, claim)
@@ -102,6 +136,9 @@ def begin_attempt(engine, claim):
                                .order_by(RunGame.position).with_for_update()).all()
         for row in rows:
             if row.state in {"predicted", "bet_created", "skipped"}:
+                continue
+            if run.research_stop_message:
+                row.state, row.skip_reason = "skipped", "research_failed"
                 continue
             if row.attempts >= 2:
                 row.state, row.skip_reason = "skipped", "agent_unavailable"
@@ -202,7 +239,7 @@ def finalize(engine, claim):
             if row.state == "predicted":
                 row.state = "bet_created"
         run.execution_status = "completed" if decisions else "failed"
-        run.execution_message = None if decisions else "No Bets could be created; see per-game skip reasons."
+        run.execution_message = run.research_stop_message or (None if decisions else "No Bets could be created; see per-game skip reasons.")
         run.execution_finished_at = now
         run.execution_owner_token = run.execution_lease_expires_at = None
         return True
@@ -224,7 +261,7 @@ def execution_snapshot(session, run_id, owner):
                 completed_games=sum(s in {"predicted", "bet_created", "skipped"} for s in states),
                 predicted_games=sum(s in {"predicted", "bet_created"} for s in states),
                 skipped_games=states.count("skipped"), retrying_games=states.count("retrying"),
-                queued_games=states.count("queued"), games=games, message=run.execution_message)
+                queued_games=states.count("queued"), games=games, message=run.research_stop_message or run.execution_message)
 
 
 async def process_claim(engine, claim, predictor_factory):
@@ -244,7 +281,7 @@ async def process_claim(engine, claim, predictor_factory):
                 continue
             row_id, value, kind, config = work
             try:
-                predictor = predictor_factory(kind, config)
+                predictor = predictor_factory(kind, config, claim)
                 async with asyncio.timeout(180):
                     prediction = await predictor.predict(value)
                 if revoked.is_set():
@@ -254,6 +291,8 @@ async def process_claim(engine, claim, predictor_factory):
                 resolve_prediction(value, prediction)
             except LostClaim:
                 raise
+            except StopRunResearch as error:
+                stop_research(engine, claim, str(error))
             except PredictionFailure as error:
                 if revoked.is_set():
                     raise LostClaim()
@@ -315,7 +354,7 @@ async def serve(engine, predictor_factory, *, once=False):
 
 
 def main():
-    from app.agent_services import DuckDuckGoSearch, local_model_client
+    import httpx
     from app.database import create_database_engine
     from app.settings import Settings
     parser = argparse.ArgumentParser()
@@ -325,13 +364,12 @@ def main():
     engine = create_database_engine(settings)
 
     async def run():
-        search = DuckDuckGoSearch()
-        try:
-            async with local_model_client(settings) as client:
-                await serve(engine, lambda kind, config: get_predictor(kind, config,
-                    client=client, search=search, model=settings.ollama_model), once=args.once)
-        finally:
-            await search.aclose()
+        async with httpx.AsyncClient(timeout=10, trust_env=False) as http, local_model_client(settings) as client:
+            def predictor(kind, config, claim):
+                search = BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim))
+                return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
+
+            await serve(engine, predictor, once=args.once)
     try:
         asyncio.run(run())
     finally:

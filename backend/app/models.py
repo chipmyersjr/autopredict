@@ -75,6 +75,7 @@ class Selection(Timestamps, Base):
 
 
 class Strategy(Timestamps, Base):
+    brave_daily_usage: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     __tablename__ = "strategies"
     __table_args__ = (
         CheckConstraint("type IN ('random', 'agent')", name="ck_strategies_type"),
@@ -122,6 +123,8 @@ class Run(Timestamps, Base):
     execution_status: Mapped[str] = mapped_column(String(20), server_default="completed")
     execution_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     execution_finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    search_calls: Mapped[int] = mapped_column(Integer, server_default="0")
+    research_stop_message: Mapped[str | None] = mapped_column(String(255))
     execution_message: Mapped[str | None] = mapped_column(String(255))
     execution_owner_token: Mapped[UUID | None] = mapped_column(Uuid)
     execution_generation: Mapped[int] = mapped_column(BigInteger, server_default="0")

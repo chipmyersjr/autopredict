@@ -75,6 +75,20 @@ for (const width of [375, 1280]) for (const strategy of [random, agent]) test(`$
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
+test('Agent can continue from Games after one selected matchup reaches kickoff', async ({ page }) => {
+  await page.clock.install({ time: new Date('2099-10-02T18:59:59Z') })
+  await page.route('**/api/games?window=current', route => route.fulfill({ json: [
+    game(first), { ...game(second), start_time: '2099-10-03T19:00:00Z' },
+  ] }))
+  await page.goto('/')
+  await chooseGames(page, agent.name)
+  await page.clock.fastForward(1000)
+  await expect(page.getByRole('checkbox').first()).toBeDisabled()
+  await expect(page.getByRole('checkbox').last()).toBeChecked()
+  await page.getByRole('button', { name: 'Continue to Finalize' }).click()
+  await expect(page.getByRole('button', { name: 'Create Run', exact: true })).toBeEnabled()
+})
+
 test('changed eligibility removes only unavailable selections after Refresh', async ({ page }) => {
   let changed = false
   await page.route('**/api/games?window=current', r => r.fulfill({ json: [

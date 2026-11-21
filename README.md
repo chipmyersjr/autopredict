@@ -40,11 +40,12 @@ pending/failed execution cannot settle. The old decisions preview returns 410.
 Agent inference uses native Ollama at `OLLAMA_HOST` (default
 `http://host.docker.internal:11434`) and `OLLAMA_MODEL` (default `gpt-oss:20b`).
 Install/start the model separately on the host; the app never pulls models.
-The worker needs access to that host port and outbound DuckDuckGo HTTPS for
-keyless research (explicit `ddgs` DuckDuckGo backend). No inference/search key
-is required. Restart the worker after changing settings. Actual local-model and
-DuckDuckGo connectivity smoke remains unperformed; controlled tests establish
-neither live service availability nor prediction profitability.
+Set `BRAVE_SEARCH_API_KEY` in your private runtime settings for Agent research.
+In the Brave Search dashboard set paid monthly usage to $0 and turn off auto-reload.
+Run `make dev` after changing keys. Every outgoing search counts against both
+a 60-request Run limit and a shared 900-request limit over 32 UTC dates.
+The shared cap covers workers using this database. Brave's account limit also
+covers other apps and keys. Random Strategy uses no search credits.
 
 Send `POST /api/runs/{id}/settle` with no body to resolve saved Bets against
 stored completed games with final scores; canceled games void Bets. This never
@@ -76,7 +77,7 @@ checks. Neither helper writes Bet outcomes or exposes a production score API.
 Remove caller-created results files afterward; never use development records.
 
 Add `--agent-worker` to start the production durable worker with injected native
-Ollama mock transport and controlled DuckDuckGo responses. Readiness is reported
+Ollama mock transport and controlled Brave Search responses. Readiness is reported
 only after API and worker startup; metadata includes `worker_pid`. Terminating
 that child exercises restart/recovery against the same disposable database.
 Fixture exit stops its worker and API and drops the generated database. Without

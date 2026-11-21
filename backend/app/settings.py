@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     cfbd_api_key: SecretStr = SecretStr("")
     odds_api_key: SecretStr = SecretStr("")
+    brave_search_api_key: SecretStr = SecretStr("")
     ollama_host: str = "http://host.docker.internal:11434"
     ollama_model: str = Field(default="gpt-oss:20b", min_length=1, max_length=200)
 
