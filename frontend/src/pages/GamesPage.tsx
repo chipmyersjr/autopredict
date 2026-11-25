@@ -222,7 +222,8 @@ export default function GamesPage() {
         <div className="selection-toolbar"><p><strong>{eligibleSelected.length} games selected</strong><br />{strategy?.name}</p>
         <button disabled={state.status !== 'success'} onClick={() => {
           if (state.status === 'success') setSelected(state.games.filter(game => !unavailableReason(game, now)).map(game => game.id))
-        }}>Select All eligible games</button></div>
+        }}>Select All eligible games</button>
+        <button className="secondary" disabled={!eligibleSelected.length} onClick={() => setSelected([])}>Deselect All</button></div>
         {reviewChanged && <p role="status">Saved games or odds changed. Review your current selections before continuing.</p>}
         {state.status === 'success' && !eligibleSelected.length && <p>Select an upcoming game with an eligible paired spread to continue.</p>}
         <div className="wizard-actions"><button className="secondary" onClick={() => setStep('strategy')}>Back to Strategy</button>
