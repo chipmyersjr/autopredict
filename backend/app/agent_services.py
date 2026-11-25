@@ -71,6 +71,10 @@ class StopRunResearch(Exception):
     """Only fixed, public explanations may be persisted on a Run."""
 
 
+class GameSearchLimit(Exception):
+    """Finish the game using evidence already collected."""
+
+
 class BraveSearch:
     def __init__(self, client, key, reserve):
         self.client = client

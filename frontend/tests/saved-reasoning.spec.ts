@@ -7,7 +7,7 @@ const explanations = [special, 'x'.repeat(1000), null, '  \n ', null]
 const bets = explanations.map((reasoning, i) => ({
   id: `bet-${i}`, run_id: id, game_id: `game-${i}`, home_team: `Home ${i}`, away_team: `Away ${i}`,
   side: i === 0 ? 'home' : i === 1 ? 'away' : `Home ${i}`, line: '-3.50', price: '1.9500', stake: '10.00',
-  status: 'open', result: null, profit: null, reasoning, placed_at: time, settled_at: null,
+  status: 'open', result: null, profit: null, reasoning, confidence: [65, 0, 100, null, null][i], placed_at: time, settled_at: null,
   kickoff_at_placement: time, settlement_home_score: null, settlement_away_score: null,
   settlement_game_status: null,
   quote_provenance: { bookmaker: 'Original Book', fetched_at: time, source_timestamp: time, observation_id: 'original-quote' },
@@ -47,6 +47,8 @@ for (const width of [375, 1280]) test(`saved reasoning is accessible plain text 
   })
   await page.goto(`/#/runs/${id}`)
   const region = page.getByRole('region', { name: 'Saved Bets', exact: true })
+  await expect(region.getByText('Confidence Score:', { exact: false })).toHaveCount(3)
+  for (const confidence of ['65%', '0%', '100%']) await expect(region).toContainText(confidence)
   await expect(region.locator('details')).toHaveCount(2)
   const disclosure = region.locator('summary').filter({ hasText: 'Agent reasoning for Away 0 at Home 0' })
   await expect(disclosure).toHaveAccessibleName('Agent reasoning for Away 0 at Home 0')

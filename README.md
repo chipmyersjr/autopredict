@@ -43,7 +43,7 @@ Install/start the model separately on the host; the app never pulls models.
 Set `BRAVE_SEARCH_API_KEY` in your private runtime settings for Agent research.
 In the Brave Search dashboard set paid monthly usage to $0 and turn off auto-reload.
 Run `make dev` after changing keys. Every outgoing search counts against both
-a 60-request Run limit and a shared 900-request limit over 32 UTC dates.
+a Run limit of three requests per selected game and a shared 900-request limit over 32 UTC dates.
 The shared cap covers workers using this database. Brave's account limit also
 covers other apps and keys. Random Strategy uses no search credits.
 

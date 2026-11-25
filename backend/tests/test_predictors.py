@@ -29,7 +29,7 @@ def game():
 
 def answer(input, **overrides):
     return {"message": {"role": "assistant", "content": json.dumps({
-        "selection_id": str(input.selections[0].selection_id), "reasoning": " Evidence favors covering. ", **overrides,
+        "selection_id": str(input.selections[0].selection_id), "reasoning": " Evidence favors covering. ", "confidence": 65, **overrides,
     })}}
 
 
@@ -71,6 +71,23 @@ def agent(client, search=None, **kwargs):
                           profile="FootballAnalysisExpert", **kwargs)
 
 
+def test_failure_diagnostics_identify_check_without_query_content():
+    secret = "private query"
+    predictor = agent(Client(*[exchange(tool(arguments={"query": secret, "extra": secret}))] * 3))
+    with pytest.raises(PredictionFailure) as failure:
+        asyncio.run(predictor.predict(game()))
+    assert "exactly_query_field_required field_count=2 query_present=True" in failure.value.detail
+    assert secret not in failure.value.detail
+    value = game()
+    client = Client(exchange(tool(), tool()), answer(value))
+    search = Search()
+    result = asyncio.run(agent(client, search, limits=PredictionLimits(search_calls=1)).predict(value))
+    assert result.selection_id == value.selections[0].selection_id
+    assert len(search.calls) == 1
+    assert client.calls[-1]["format"]["properties"]["selection_id"]["enum"] == [str(s.selection_id) for s in value.selections]
+    assert "tools" not in client.calls[-1]
+
+
 def test_random_registry_and_captured_resolution():
     input = game()
 
@@ -89,7 +106,7 @@ def test_random_registry_and_captured_resolution():
 
 def test_multiple_tools_turns_and_independent_games():
     first, second = game(), game()
-    client = Client(exchange(tool(), tool(arguments={"query": "weather"})), exchange(tool()), answer(first), answer(second))
+    client = Client(exchange(tool(), tool(arguments={"query": "weather"})), exchange(tool()), answer(first), answer(second), answer(second))
     search = Search()
     predictor = agent(client, search)
 
@@ -97,6 +114,7 @@ def test_multiple_tools_turns_and_independent_games():
         result = await predictor.predict(first)
         assert result.reasoning == "Evidence favors covering."
         captured = resolve_prediction(first, result)
+        assert captured.confidence == 65
         assert captured.price == first.selections[0].price
         assert captured.line == first.selections[0].line
         assert captured.quote_provenance == first.selections[0].quote_provenance
@@ -108,18 +126,19 @@ def test_multiple_tools_turns_and_independent_games():
     assert [m["role"] for m in history] == ["system", "user", "assistant", "tool", "tool"]
     assert "thinking" not in history[2]
     assert "untrusted_evidence" in history[3]["content"]
-    assert len(client.calls[-1]["messages"]) == 2
+    assert len(client.calls[-1]["messages"]) == 3
     assert str(first.game_id) not in client.calls[-1]["messages"][1]["content"]
 
 
 @pytest.mark.parametrize("changes", [
+    {"confidence": -1}, {"confidence": 101}, {"confidence": 65.5}, {"confidence": True}, {"confidence": "65"}, {"confidence": None},
     {"selection_id": str(uuid4())}, {"reasoning": " "}, {"reasoning": "x" * 1001},
     {"reasoning": None}, {"reasoning": 4}, {"price": "8.0"},
 ])
 def test_invalid_final_decisions(changes):
     input = game()
     with pytest.raises(PredictionFailure, match="invalid_agent_decision"):
-        asyncio.run(agent(Client(answer(input, **changes))).predict(input))
+        asyncio.run(agent(Client(*[answer(input, **changes)] * 4)).predict(input))
 
 
 @pytest.mark.parametrize("response", [
@@ -131,7 +150,7 @@ def test_invalid_final_decisions(changes):
 def test_invalid_protocol_never_searches(response):
     search = Search()
     with pytest.raises(PredictionFailure, match="invalid_agent_decision"):
-        asyncio.run(agent(Client(response), search).predict(game()))
+        asyncio.run(agent(Client(*[response] * 4), search).predict(game()))
     assert search.calls == []
 
 
@@ -147,8 +166,7 @@ def test_budgets_unavailability_deadline_and_cancellation():
     input = game()
     for client, limits, reason in [
         (Client(ConnectionError("secret")), PredictionLimits(), "agent_unavailable"),
-        (Client(exchange(*[tool()] * 7)), PredictionLimits(), "research_failed"),
-        (Client(exchange(tool())), PredictionLimits(model_turns=1), "research_failed"),
+        (Client(exchange(tool())), PredictionLimits(model_turns=1), "invalid_agent_decision"),
     ]:
         with pytest.raises(PredictionFailure, match=f"^{reason}$"):
             asyncio.run(agent(client, limits=limits).predict(input))
@@ -172,7 +190,7 @@ def test_budgets_unavailability_deadline_and_cancellation():
 def test_native_sdk_tool_exchange_with_fake_transport():
     input = game()
     requests = []
-    responses = iter([exchange(tool(), tool(arguments={"query": "weather"})), answer(input)])
+    responses = iter([exchange(tool(), tool(arguments={"query": "weather"})), answer(input), answer(input)])
 
     def respond(request):
         requests.append(json.loads(request.content))
@@ -185,6 +203,26 @@ def test_native_sdk_tool_exchange_with_fake_transport():
             assert decision.selection_id == input.selections[0].selection_id
 
     asyncio.run(run())
-    assert len(requests) == 2
+    assert len(requests) == 3
     assert [m["role"] for m in requests[1]["messages"]] == ["system", "user", "assistant", "tool", "tool"]
     assert all(m["tool_name"] == "web_search" for m in requests[1]["messages"][-2:])
+
+def test_correction_preserves_evidence_and_skips_further_research():
+    value = game()
+    malformed = {"message": {"role": "assistant", "content": "bad JSON"}}
+    client = Client(exchange(tool()), malformed, malformed, answer(value))
+    result = asyncio.run(agent(client).predict(value))
+    assert result.selection_id == value.selections[0].selection_id
+    assert "format" in client.calls[-1] and "tools" not in client.calls[-1]
+    assert any(m["role"] == "user" and "untrusted_evidence" in m["content"] for m in client.calls[-1]["messages"])
+    assert all("tool_calls" not in m and m["role"] != "tool" for m in client.calls[-1]["messages"])
+    assert any("Correct it" in m["content"] for m in client.calls[-1]["messages"])
+
+
+def test_persisted_game_limit_still_allows_structured_decision():
+    from app.agent_services import GameSearchLimit
+    value = game()
+    client = Client(exchange(tool()), answer(value))
+    result = asyncio.run(agent(client, Search(GameSearchLimit())).predict(value))
+    assert result.selection_id == value.selections[0].selection_id
+    assert "format" in client.calls[-1]

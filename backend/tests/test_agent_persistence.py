@@ -61,6 +61,8 @@ def test_legacy_backfill_snapshots_and_cycle(api, migrated_database):
     "UPDATE strategies SET type='agent', config='{\"profile\":\"unknown\"}'::jsonb",
     "UPDATE strategies SET config='{\"profile\":\"FootballAnalysisExpert\"}'::jsonb",
     "UPDATE bets SET reasoning=' '",
+    "UPDATE bets SET confidence=-1",
+    "UPDATE bets SET confidence=101",
     "UPDATE bets SET reasoning=chr(9)",
     "UPDATE bets SET reasoning=chr(10)",
     "UPDATE bets SET reasoning=' padded '",
@@ -116,5 +118,5 @@ def test_downgrade_refuses_incompatible_data(api, migrated_database, statement):
     with pytest.raises(DBAPIError, match="incompatible Agent execution data"):
         command.downgrade(config, "0005")
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
     command.check(config)

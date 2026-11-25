@@ -194,8 +194,8 @@ def test_fifty_agent_games_yield_forty_seven_bets_with_saved_reasoning(api):
             calls[value.game_id] += 1
             if value.game_id in failed:
                 # Inject invalid output; it must never fall back to Random.
-                return AgentDecision(selection_id=uuid4(), reasoning='Invalid selection')
-            return AgentDecision(selection_id=value.selections[0].selection_id,
+                return AgentDecision(selection_id=uuid4(), confidence=65, reasoning='Invalid selection')
+            return AgentDecision(selection_id=value.selections[0].selection_id, confidence=65,
                                  reasoning='Verified matchup evidence supports this side.')
 
     asyncio.run(process_claim(engine, claim_next(engine), lambda *_: Controlled()))
@@ -205,6 +205,7 @@ def test_fifty_agent_games_yield_forty_seven_bets_with_saved_reasoning(api):
     assert saved['run']['committed_stake'] == '470.00'
     assert saved['run']['available_bankroll'] == '30.00'
     assert all(b['reasoning'] == 'Verified matchup evidence supports this side.' for b in saved['bets'])
+    assert all(b['confidence'] == 65 for b in saved['bets'])
     assert all(g['reason'] == 'invalid_agent_decision' for g in saved['skipped_games'])
     assert all(calls[g.id] == (2 if g.id in failed else 1) for g in games)
     assert post(client, payload, key).json() == saved

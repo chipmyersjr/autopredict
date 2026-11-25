@@ -160,7 +160,7 @@ for (const width of [390, 1440]) test(`guided Agent PostgreSQL lifecycle at ${wi
     await expect(saved).toContainText('Controlled fictional research supports this saved spread selection.')
     await saved.screenshot({ path: `test-results/bets-${width}.png` })
     for (const bet of completed.bets) {
-      expect(bet).toMatchObject({ stake: '0.11', price: '1.9500', line: '0.00', reasoning: 'Controlled fictional research supports this saved spread selection.' })
+      expect(bet).toMatchObject({ stake: '0.11', price: '1.9500', line: '0.00', confidence: 65, reasoning: 'Controlled fictional research supports this saved spread selection.' })
       expect(bet.side === bet.home_team || bet.side === bet.away_team).toBe(true)
     }
     const results = join(directory, 'results.json')
@@ -175,7 +175,7 @@ for (const width of [390, 1440]) test(`guided Agent PostgreSQL lifecycle at ${wi
     expect(settled.run).toMatchObject({ total_profit: '0.10', roi: '0.1000', final_bankroll: '1.10', committed_stake: '0.00' })
     for (const bet of settled.bets) {
       const original = completed.bets.find(b => b.id === bet.id)!
-      for (const key of ['reasoning', 'side', 'line', 'price', 'stake', 'quote_provenance', 'kickoff_at_placement'] as const) expect(bet[key]).toEqual(original[key])
+      for (const key of ['confidence', 'reasoning', 'side', 'line', 'price', 'stake', 'quote_provenance', 'kickoff_at_placement'] as const) expect(bet[key]).toEqual(original[key])
     }
     await page.reload()
     await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('1.10')

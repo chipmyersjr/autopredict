@@ -6,6 +6,7 @@ connections cross the predictor boundary. An expired lease cannot be revived.
 import asyncio
 import argparse
 import signal
+import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -14,7 +15,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
-from app.agent_services import BraveSearch, StopRunResearch, local_model_client
+from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy
 from pydantic import ValidationError
 
@@ -26,7 +27,7 @@ from app.strategies import resolve_candidates
 
 LEASE_SECONDS = 240
 HEARTBEAT_SECONDS = 15
-RUN_SEARCH_LIMIT = 60
+GAME_SEARCH_LIMIT = 3
 BRAVE_FREE_SEARCH_LIMIT = 900
 FAILURES = {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"}
 
@@ -105,8 +106,15 @@ def reserve_search(engine, claim):
         run, now = owned(session, claim)
         if run.research_stop_message:
             raise StopRunResearch(run.research_stop_message)
-        if run.search_calls >= RUN_SEARCH_LIMIT:
-            raise StopRunResearch("This Run reached its 60-search budget.")
+        game = session.scalar(select(RunGame).where(
+            RunGame.run_id == run.id, RunGame.state == "analysing").with_for_update())
+        if game is None:
+            raise LostClaim()
+        if game.search_calls >= GAME_SEARCH_LIMIT:
+            raise GameSearchLimit()
+        game_count = session.scalar(select(func.count()).select_from(RunGame).where(RunGame.run_id == run.id))
+        if run.search_calls >= GAME_SEARCH_LIMIT * game_count:
+            raise StopRunResearch("This Run reached its search budget of three per selected game.")
         # All strategies/workers share one locked counter. Include 32 UTC dates
         # so even a 31-day provider billing period overlapping UTC midnight fits.
         account = session.get(Strategy, AGENT_STRATEGY_ID, with_for_update=True)
@@ -121,6 +129,7 @@ def reserve_search(engine, claim):
         daily[day] = daily.get(day, 0) + 1
         account.brave_daily_usage = daily
         run.search_calls += 1
+        game.search_calls += 1
 
 
 def stop_research(engine, claim, message):
@@ -159,7 +168,7 @@ def begin_attempt(engine, claim):
         return None
 
 
-def save_attempt(engine, claim, row_id, *, prediction=None, failure=None):
+def save_attempt(engine, claim, row_id, *, prediction=None, failure=None, detail="unspecified"):
     with Session(engine) as session, session.begin():
         owned(session, claim)
         row = session.scalar(select(RunGame).where(RunGame.id == row_id,
@@ -170,6 +179,10 @@ def save_attempt(engine, claim, row_id, *, prediction=None, failure=None):
             reason = failure if failure in FAILURES else "agent_unavailable"
             row.state = "retrying" if row.attempts < 2 else "skipped"
             row.skip_reason = reason if row.state == "skipped" else None
+            logging.getLogger(__name__).warning(
+                "Prediction failed run=%s game=%s attempt=%s reason=%s detail=%s next_state=%s",
+                claim.run_id, row.game_id, row.attempts, reason, detail, row.state,
+            )
         else:
             value = decode_input(row.prediction_input)
             strategy = session.get(Strategy, session.get(Run, claim.run_id).strategy_id)
@@ -292,15 +305,18 @@ async def process_claim(engine, claim, predictor_factory):
             except LostClaim:
                 raise
             except StopRunResearch as error:
+                logging.getLogger(__name__).warning(
+                    "Run research stopped run=%s game=%s reason=%s", claim.run_id, value.game_id, str(error),
+                )
                 stop_research(engine, claim, str(error))
             except PredictionFailure as error:
                 if revoked.is_set():
                     raise LostClaim()
-                save_attempt(engine, claim, row_id, failure=error.reason)
+                save_attempt(engine, claim, row_id, failure=error.reason, detail=error.detail)
             except ValidationError:
-                save_attempt(engine, claim, row_id, failure="invalid_agent_decision")
-            except Exception:
-                save_attempt(engine, claim, row_id, failure="agent_unavailable")
+                save_attempt(engine, claim, row_id, failure="invalid_agent_decision", detail="worker_decision_validation")
+            except Exception as error:
+                save_attempt(engine, claim, row_id, failure="agent_unavailable", detail="worker_" + type(error).__name__)
             else:
                 save_attempt(engine, claim, row_id, prediction=prediction)
 

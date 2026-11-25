@@ -148,6 +148,7 @@ class DryRunAdapter:
                 home_team=game.home_team, away_team=game.away_team,
                 kickoff_at_placement=game.start_time, placed_at=placed_at, status="open",
                 reasoning=decision.reasoning,
+                confidence=decision.confidence,
                 observation_id=provenance.observation_id if provenance else None,
                 bookmaker=provenance.bookmaker if provenance else None,
                 source_timestamp=provenance.source_timestamp if provenance else None,

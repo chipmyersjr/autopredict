@@ -41,6 +41,7 @@ export interface Run {
 }
 export interface Bet extends Decision {
   reasoning: string | null
+  confidence?: number | null
   id: string; run_id: string; home_team: string; away_team: string; kickoff_at_placement: string
   stake: string; status: string; result: string | null; profit: string | null
   placed_at: string; settled_at: string | null; created_at: string; updated_at: string

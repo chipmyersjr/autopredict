@@ -133,6 +133,7 @@ class BetDecision(BaseModel):
     price: Decimal
     quote_provenance: QuoteProvenance | None = None
     reasoning: str | None = Field(default=None, min_length=1, max_length=1000)
+    confidence: int | None = Field(default=None, ge=0, le=100, strict=True)
 
     @field_validator("reasoning")
     @classmethod
@@ -248,6 +249,7 @@ class RunResponse(TimestampResponse):
 
 
 class BetResponse(TimestampResponse):
+    confidence: int | None
     id: UUID
     run_id: UUID
     selection_id: UUID

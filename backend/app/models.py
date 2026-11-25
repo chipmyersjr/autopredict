@@ -141,6 +141,7 @@ class Run(Timestamps, Base):
 
 
 class RunGame(Timestamps, Base):
+    search_calls: Mapped[int] = mapped_column(Integer, server_default="0")
     __tablename__ = "run_games"
     __table_args__ = (
         UniqueConstraint("run_id", "game_id", name="uq_run_games_game"),
@@ -190,6 +191,7 @@ class Bet(Timestamps, Base):
         ),
         CheckConstraint("settlement_home_score >= 0 AND settlement_away_score >= 0", name="ck_bets_settlement_scores"),
         CheckConstraint("reasoning IS NULL OR (length(reasoning) BETWEEN 1 AND 1000 AND reasoning !~ '^[[:space:]]|[[:space:]]$')", name="ck_bets_reasoning"),
+        CheckConstraint("confidence BETWEEN 0 AND 100", name="ck_bets_confidence"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id", ondelete="RESTRICT"), index=True)
@@ -198,6 +200,7 @@ class Bet(Timestamps, Base):
     market_id: Mapped[UUID] = mapped_column(ForeignKey("markets.id", ondelete="RESTRICT"), index=True)
     side: Mapped[str] = mapped_column(String(100))
     line: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    confidence: Mapped[int | None] = mapped_column(Integer)
     reasoning: Mapped[str | None] = mapped_column(String(1000))
     home_team: Mapped[str] = mapped_column(String(255))
     away_team: Mapped[str] = mapped_column(String(255))

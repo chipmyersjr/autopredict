@@ -62,7 +62,7 @@ def test_processing_partial_replay_and_reasoning_reads(api, agent, monkeypatch):
     while (work := begin_attempt(engine, claim)) is not None:
         row_id, value, *_ = work
         decision = (AgentDecision if agent else Prediction)(
-            selection_id=value.selections[0].selection_id, reasoning=reasoning)
+            selection_id=value.selections[0].selection_id, reasoning=reasoning, confidence=65)
         save_attempt(engine, claim, row_id, prediction=decision)
     predicted = progress(client, run_id)
     assert predicted["predicted_games"] == 3 and predicted["completed_games"] == 5

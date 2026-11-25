@@ -62,16 +62,16 @@ def fixture_worker(database, ready, control_path):
         if mode == 'invalid':
             return httpx.Response(200, json=dict(model='fixture-model', done=True,
                 message=dict(role='assistant', content='{}')))
-        if messages[-1]['role'] != 'tool':
+        if not body.get('format') and not any(message['role'] == 'tool' for message in messages):
             message = dict(role='assistant', content='', tool_calls=[dict(function=dict(
                 name='web_search', arguments={'query': game_id}))])
         else:
             context = json.loads(messages[1]['content'])
-            evidence = json.loads(messages[-1]['content'])['untrusted_evidence']
+            evidence = json.loads(next(message['content'] for message in reversed(messages) if '"untrusted_evidence"' in message['content']))['untrusted_evidence']
             assert evidence[0]['url'] == 'https://example.test/football'
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
-                reasoning='Controlled fictional research supports this saved spread selection.')))
+                confidence=65, reasoning='Controlled fictional research supports this saved spread selection.')))
         return httpx.Response(200, json=dict(model='fixture-model', message=message, done=True))
 
     engine = guarded_engine_from_database(database)
