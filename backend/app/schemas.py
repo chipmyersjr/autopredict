@@ -303,6 +303,7 @@ class PerformancePoint(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    win_percentage: Decimal | None
     run_count: int
     active_run_count: int
     completed_run_count: int

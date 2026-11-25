@@ -34,9 +34,9 @@ GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections),
 
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])
-def dashboard(session: DatabaseSession):
+def dashboard(session: DatabaseSession, strategy_id: UUID | None = None):
     """Totals across independent simulations; never refresh or settle results."""
-    return read_dashboard(session)
+    return read_dashboard(session, strategy_id)
 
 
 def find_game(session: Session, game_id: UUID) -> Game:

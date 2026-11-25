@@ -64,7 +64,9 @@ a:focus-visible { outline: 3px solid #2563eb; outline-offset: 4px; }
 .main-nav a[aria-current] { font-weight: 700; border-bottom: 2px solid #176451; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0 12px; }
 .form-grid label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
-.form-grid input { min-width: 0; padding: 10px; border: 1px solid #9bacb5; border-radius: 6px; font: inherit; }
+.form-grid input, .form-grid select { min-width: 0; padding: 10px; border: 1px solid #9bacb5; border-radius: 6px; font: inherit; background: white; color: inherit; }
+select:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
+.dashboard-filter { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .form-grid input[aria-invalid="true"] { border-color: #a23829; }
 .secondary { background: #edf3f0; color: #176451; border: 1px solid #b3c9bf; }
 .request-error { margin-top: 16px; color: #922d22 !important; }

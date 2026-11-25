@@ -21,6 +21,7 @@ def test_empty_and_unsettled(api):
     client, engine, games = api
     empty = dashboard(client)
     assert empty['roi'] is None
+    assert empty['win_percentage'] is None
     assert empty['recent_results'] == empty['performance'] == []
     assert all(value == 0 for key, value in empty.items() if key.endswith('count'))
     for field in ['starting_bankroll_total', 'current_bankroll_total',
@@ -34,6 +35,33 @@ def test_empty_and_unsettled(api):
     assert opened['roi'] == '0.0000'
     assert opened['bet_count'] == opened['open_bet_count'] == 4
     assert opened['performance'] == opened['recent_results'] == []
+
+
+def test_strategy_filter_scopes_totals_results_and_performance(api):
+    from app.seed_strategy import AGENT_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_agent_strategy
+    client, engine, games = api
+    seed_agent_strategy(engine)
+    saved, _, _ = create(client, games)
+    other = post(client, {**body(games), 'starting_bankroll': '900.00'}).json()
+    with Session(engine) as session, session.begin():
+        session.get(Run, UUID(other['run']['id'])).strategy_id = AGENT_STRATEGY_ID
+    finals(engine, saved)
+    assert client.post('/api/runs/' + saved['run']['id'] + '/settle').status_code == 200
+    random = client.get('/api/dashboard', params={'strategy_id': str(RANDOM_STRATEGY_ID)}).json()
+    agent = client.get('/api/dashboard', params={'strategy_id': str(AGENT_STRATEGY_ID)}).json()
+    assert random['run_count'] == agent['run_count'] == 1
+    assert random['starting_bankroll_total'] == '100.00'
+    assert random['realized_profit'] == '-0.50' and random['roi'] == '-0.0050'
+    assert random['win_percentage'] == '50.00'
+    assert agent['win_percentage'] is None
+    assert len(random['recent_results']) == 3 and random['performance']
+    assert agent['starting_bankroll_total'] == '900.00'
+    assert agent['bet_count'] == agent['open_bet_count'] == 4
+    assert agent['committed_stake_total'] == '40.00'
+    assert agent['realized_profit'] == '0.00'
+    assert agent['recent_results'] == agent['performance'] == []
+    assert dashboard(client)['run_count'] == 2
+    assert client.get('/api/dashboard?strategy_id=invalid').status_code == 422
 
 
 def test_partial_completed_ownership_and_weighted_roi(api):

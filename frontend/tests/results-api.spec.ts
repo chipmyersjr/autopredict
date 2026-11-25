@@ -26,6 +26,7 @@ const settlement: SettlementResult = {
   pending_games: [{ game_id: 'pending', reason: 'game_not_final' }, { game_id: 'missing', reason: 'final_scores_missing' }],
 }
 const dashboard: Dashboard = {
+  win_percentage: '50.00',
   run_count: 1, active_run_count: 1, completed_run_count: 0,
   starting_bankroll_total: '100.00', current_bankroll_total: '99.50', available_bankroll_total: '89.50',
   committed_stake_total: '10.00', realized_profit: '-0.50', roi: '-0.0050', bet_count: 4,

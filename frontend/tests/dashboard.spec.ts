@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 
 const empty = {
+  win_percentage: null,
   run_count: 0, active_run_count: 0, completed_run_count: 0,
   starting_bankroll_total: '0.00', current_bankroll_total: '0.00',
   available_bankroll_total: '0.00', committed_stake_total: '0.00', realized_profit: '0.00', roi: null,
@@ -9,7 +10,7 @@ const empty = {
 }
 const runId = '60000000-0000-4000-8000-000000000001'
 const mixed = {
-  ...empty, run_count: 3, active_run_count: 1, completed_run_count: 2,
+  ...empty, win_percentage: '50.00', run_count: 3, active_run_count: 1, completed_run_count: 2,
   starting_bankroll_total: '300.00', current_bankroll_total: '299.50',
   available_bankroll_total: '289.50', committed_stake_total: '10.00', realized_profit: '-0.50', roi: '-0.0017',
   bet_count: 11, open_bet_count: 1, win_count: 3, loss_count: 3, push_count: 2, void_count: 2,
@@ -25,6 +26,29 @@ const mixed = {
     { date: '2026-10-03', profit: '0.00', cumulative_profit: '-0.50' },
   ],
 }
+
+test('strategy filter updates totals and chart and restores all strategies', async ({ page }) => {
+  const id = '40000000-0000-4000-8000-000000000002'
+  await page.route('**/api/strategies', route => route.fulfill({ json: [
+    { id, name: 'FootballAnalysisExpert', type: 'agent', is_active: true },
+  ] }))
+  await page.route(url => url.pathname === '/api/dashboard', route => {
+    const strategy = new URL(route.request().url()).searchParams.get('strategy_id')
+    expect(strategy === null || strategy === id).toBe(true)
+    return route.fulfill({ json: strategy ? empty : mixed })
+  })
+  await page.goto('/#/dashboard')
+  const totals = page.getByRole('region', { name: 'Simulation totals' })
+  await expect(totals).toContainText('299.50')
+  await expect(totals).toContainText('Win Percentage50.00%')
+  await page.getByLabel('Strategy', { exact: true }).selectOption({ label: 'FootballAnalysisExpert' })
+  await expect(totals).toContainText('Simulations0')
+  await expect(totals).toContainText('Win Percentage—')
+  await expect(page.getByRole('img', { name: 'Cumulative realized profit' })).toHaveCount(0)
+  await page.getByLabel('Strategy', { exact: true }).selectOption('')
+  await expect(totals).toContainText('299.50')
+  await expect(page.getByRole('img', { name: 'Cumulative realized profit' })).toBeVisible()
+})
 
 test('dashboard loading, bounded error, retry and empty states', async ({ page }) => {
   let calls = 0, release!: () => void
