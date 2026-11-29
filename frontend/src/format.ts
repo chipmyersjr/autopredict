@@ -4,6 +4,11 @@ export function formatLine(line: string): string {
   return trimmed.startsWith('-') || trimmed.startsWith('+') ? trimmed : `+${trimmed}`
 }
 
+export function formatWinPercentage(wins: number, losses: number): string {
+  if (!Number.isSafeInteger(wins) || !Number.isSafeInteger(losses) || wins < 0 || losses < 0 || wins + losses === 0) return '—'
+  return `${(wins / (wins + losses) * 100).toFixed(2)}%`
+}
+
 /** Shift the decimal point only; ROI is a server-calculated ratio, not money. */
 export function formatRatio(ratio: string | null): string {
   if (ratio === null) return '—'

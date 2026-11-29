@@ -21,6 +21,19 @@ test.beforeEach(async ({ page }) => {
   await page.route(`**/api/runs/${runId}`, r => r.fulfill({ json: run }))
   await page.route(`**/api/runs/${runId}/bets`, r => r.fulfill({ json: [bet] }))
 })
+for (const [wins, losses, expected] of [[0, 0, '—'], [0, 3, '0.00%'], [3, 0, '100.00%'], [2, 1, '66.67%']] as const) {
+  test(`Run history and summary show Win Percentage ${expected}`, async ({ page }) => {
+    const saved = { ...run, win_count: wins, loss_count: losses, push_count: 2, void_count: 1, open_bet_count: 3 }
+    await page.route('**/api/runs', route => route.fulfill({ json: [saved] }))
+    await page.route(`**/api/runs/${runId}`, route => route.fulfill({ json: saved }))
+    await page.goto('/#/runs')
+    await expect(page.getByText(`Win Percentage: ${expected}`, { exact: true })).toBeVisible()
+    await page.getByRole('link', { name: saved.name }).click()
+    const summary = page.getByRole('region', { name: 'Run summary' })
+    await expect(summary.locator('dt').filter({ hasText: /^Win Percentage$/ }).locator('..').locator('dd')).toHaveText(expected)
+  })
+}
+
 test('creation sends IDs and strings once, saves identity first, then renders snapshots and reloads', async ({ page }) => {
   let calls = 0
   await page.route('**/api/runs', async r => {

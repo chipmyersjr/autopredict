@@ -3,7 +3,7 @@ import { executionStateLabels, getRun, getRunBets, getRunExecution, getRuns, isU
 import type { Bet, Run, RunExecution, SkipReason } from '../api/runs'
 import { getStrategies } from '../api/strategies'
 import { formatLine } from './GamesPage'
-import { formatRatio } from '../format'
+import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
 
 const date = (value: string) => new Date(value).toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' })
@@ -44,6 +44,7 @@ export function RunsPage() {
       <p>Execution: {run.execution_status}</p>
       <p><time dateTime={run.start_time}>{date(run.start_time)}</time> · <span className="badge">{run.status}</span> · {run.bet_count} Bets</p>
       <p>{accountingState(run)} · Realized profit: {run.total_profit ?? 'Not settled'} · ROI: {formatRatio(run.roi)}</p>
+      <p>Win Percentage: <strong>{formatWinPercentage(run.win_count, run.loss_count)}</strong></p>
       <p>Open Bets: {run.open_bet_count} · Settled Bets: {run.settled_bet_count} · Wins: {run.win_count} · Losses: {run.loss_count} · Pushes: {run.push_count} · Voids: {run.void_count}</p>
       {run.status === 'completed' && <p>Final bankroll: {run.final_bankroll}{run.end_time && <> · Ended <time dateTime={run.end_time}>{date(run.end_time)}</time></>}</p>}
     </article></li>)}</ul>}
@@ -159,11 +160,12 @@ export function RunDetail({ id }: { id: string }) {
           ['Current bankroll', run.current_bankroll], ['Settled stake', run.settled_stake],
           ['Open Bets', run.open_bet_count], ['Settled Bets', run.settled_bet_count],
           ['Wins', run.win_count], ['Losses', run.loss_count], ['Pushes', run.push_count], ['Voids', run.void_count],
+          ['Win Percentage', formatWinPercentage(run.win_count, run.loss_count)],
           ['Realized profit', run.total_profit ?? 'Not settled'], ['Realized ROI', formatRatio(run.roi)],
           ...(run.status === 'completed' ? [['Final bankroll', run.final_bankroll]] : []),
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {run.status === 'completed' && run.end_time && <p>Ended <time dateTime={run.end_time}>{date(run.end_time)}</time></p>}
-        <p>Available bankroll excludes open committed stakes. Settlement uses saved game results and does not refresh providers.</p>{run.notes && <p>{run.notes}</p>}
+        <p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. Available bankroll excludes open committed stakes. Settlement uses saved game results and does not refresh providers.</p>{run.notes && <p>{run.notes}</p>}
         <button onClick={settle} disabled={settling || !outcomesReady || run.status === 'completed' || run.execution_status !== 'completed' || execution?.status !== 'completed'}>{settling ? 'Settling…' : settlementError ? 'Retry settlement safely' : 'Settle completed games'}</button>{' '}
         <button className="secondary" disabled={settling} onClick={() => { setNotice(''); setSettlementError(''); setAttempt(n => n + 1) }}>Reload saved Run detail</button>
         <div ref={feedback} tabIndex={-1} aria-label="Settlement feedback">
