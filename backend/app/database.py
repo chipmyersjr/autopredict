@@ -1,5 +1,6 @@
 """Lazy SQLAlchemy connectivity; no domain schema is created here."""
 
+import logging
 from collections.abc import Iterator
 
 from fastapi import HTTPException, Request
@@ -32,7 +33,12 @@ def get_session(request: Request) -> Iterator[Session]:
     with Session(request.app.state.database_engine) as session:
         try:
             yield session
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
+            cause = getattr(exc, "orig", exc)
+            logging.getLogger(__name__).error(
+                "Database request failed: %s %s (%s, SQLSTATE %s)", request.method,
+                request.url.path, type(cause).__name__, getattr(cause, "sqlstate", None),
+            )
             session.rollback()
             raise HTTPException(status_code=503, detail="Database unavailable") from None
         except Exception:

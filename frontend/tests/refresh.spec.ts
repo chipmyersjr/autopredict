@@ -1,3 +1,4 @@
+import { chooseGames, randomStrategy } from './support/guided'
 import { test, expect } from '@playwright/test'
 
 const envelope = {
@@ -10,7 +11,7 @@ const completed = {
   notes: null, markets: [],
 }
 test.beforeEach(async ({ page }) => {
-  await page.route('**/api/strategies', r => r.fulfill({ json: [] }))
+  await page.route('**/api/strategies', r => r.fulfill({ json: [randomStrategy] }))
 })
 
 for (const outcome of [
@@ -36,6 +37,7 @@ for (const outcome of [
     await r.fulfill({ status: outcome.status, json: outcome.body })
   })
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByText('No games stored for this week.', { exact: false })).toBeVisible()
   expect(posts).toBe(0)
   const initialReads = reads
@@ -86,6 +88,7 @@ for (const failure of ['network', 'json', 'missing', 'malformed']) test(`generic
     return r.fulfill({ json: failure === 'missing' ? {} : { ...envelope, data_changed: 'yes' } })
   })
   await page.goto('/')
+  await chooseGames(page)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText('Refresh failed. Unable to refresh games. Please try again.')
   await page.getByRole('button', { name: 'Close' }).click()
@@ -99,6 +102,7 @@ test('changed-data reload failure uses games error without replacing the refresh
   await page.route('**/api/games?window=current', r => r.fulfill(changed ? { status: 503, json: {} } : { json: [] }))
   await page.route('**/api/games/refresh', r => { changed = true; return r.fulfill({ json: envelope }) })
   await page.goto('/')
+  await chooseGames(page)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(page.getByRole('dialog')).toContainText(envelope.message)
   await page.getByRole('button', { name: 'Close' }).click()
@@ -112,6 +116,7 @@ test('keeps source status distinct from kickoff and labels only demo fixtures', 
     { ...completed, id: 'demo', notes: 'Demo data: fictional matchup and odds' },
   ] }))
   await page.goto('/')
+  await chooseGames(page)
   const cards = page.getByRole('article')
   await expect(cards.nth(0).locator('.badge')).toHaveText('scheduled')
   await expect(cards.nth(0)).toContainText('Kickoff reached · Awaiting provider status update')
@@ -137,7 +142,7 @@ for (const outcome of [
     const url = new URL(r.request().url())
     const key = `${r.request().method()} ${url.pathname}${url.search}`
     requests.push(key)
-    if (key === 'GET /api/strategies') return r.fulfill({ json: [] })
+    if (key === 'GET /api/strategies') return r.fulfill({ json: [randomStrategy] })
     if (key === 'GET /api/games?window=current') return r.fulfill({ json: [completed] })
     if (key === 'POST /api/games/refresh') return r.fulfill({ status: 429, json: {
       ...envelope, success: false, reason: outcome.reason, message: outcome.message,
@@ -147,6 +152,7 @@ for (const outcome of [
     throw new Error(`Unexpected API request: ${key}`)
   })
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.locator('.scores')).toHaveText('Score: UCLA 21 · USC 0')
   const readsBefore = requests.filter(r => r === 'GET /api/games?window=current').length
   await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toHaveCount(1)
@@ -179,6 +185,7 @@ for (const partial of [false, true]) test(`Sunday ${partial ? 'partial' : 'full'
     return r.fulfill({ json: { ...envelope, success: !partial, reason: partial ? 'partial_failure' : 'refreshed', message, remaining_refreshes: 1, reserved_for_sunday: 0 } })
   })
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByRole('article')).toHaveCount(1)
   const initialReads = reads
   expect(posts).toBe(0)
@@ -191,6 +198,7 @@ for (const partial of [false, true]) test(`Sunday ${partial ? 'partial' : 'full'
   expect(reads).toBe(initialReads + 1)
   // A new page load reads the same stored results without another refresh.
   await page.reload()
+  await chooseGames(page)
   await expect(page.locator('.scores')).toHaveText(['Score: Washington 24 · Oregon 28', 'Score: UCLA 21 · USC 0'])
   expect(posts).toBe(1)
 })

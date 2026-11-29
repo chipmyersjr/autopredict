@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getDashboard, type Dashboard, type PerformancePoint } from '../api/dashboard'
 import { formatLine, formatRatio } from '../format'
+import { getStrategies, type Strategy } from '../api/strategies'
 
 function Performance({ points }: { points: PerformancePoint[] }) {
   if (!points.length) return <p>No settled results yet. Performance appears after settlement.</p>
@@ -33,17 +34,41 @@ export default function DashboardPage() {
   const [data, setData] = useState<Dashboard | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
+  const [strategyId, setStrategyId] = useState('')
+  const [strategies, setStrategies] = useState<Strategy[]>([])
+  const [strategyError, setStrategyError] = useState(false)
+  const [strategyAttempt, setStrategyAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setStrategyError(false)
+    getStrategies(controller.signal).then(items => {
+      if (!controller.signal.aborted) setStrategies(items)
+    }).catch(() => {
+      if (!controller.signal.aborted) setStrategyError(true)
+    })
+    return () => controller.abort()
+  }, [strategyAttempt])
   useEffect(() => {
     const controller = new AbortController()
     setData(null); setError('')
-    getDashboard(controller.signal).then(value => {
+    getDashboard(controller.signal, strategyId).then(value => {
       if (!controller.signal.aborted) setData(value)
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Dashboard unavailable. Try again.')
     })
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, strategyId])
   return <main><h1>Dashboard</h1><p className="intro">Saved results across independent theoretical simulations.</p>
+    <div className="form-grid"><div className="dashboard-filter">
+      <label htmlFor="dashboard-strategy">Strategy</label><select id="dashboard-strategy" value={strategyId} onChange={event => {
+        setData(null)
+        setStrategyId(event.target.value)
+      }}>
+        <option value="">All strategies</option>
+        {strategies.map(strategy => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
+      </select>
+    </div></div>
+    {strategyError && <p>Strategy filters couldn’t be loaded. <button className="secondary" onClick={() => setStrategyAttempt(value => value + 1)}>Retry strategy filters</button></p>}
     {error ? <section className="state-panel error-panel"><p role="alert">{error}</p><button onClick={() => setAttempt(value => value + 1)}>Retry dashboard</button></section>
       : !data ? <p className="state-panel" role="status">Loading dashboard…</p>
       : <>
@@ -56,9 +81,10 @@ export default function DashboardPage() {
               ['Starting bankroll total', data.starting_bankroll_total], ['Current bankroll total', data.current_bankroll_total],
               ['Available bankroll total', data.available_bankroll_total], ['Committed open stake', data.committed_stake_total],
               ['Realized profit', data.realized_profit], ['Realized ROI', formatRatio(data.roi)],
+              ['Win Percentage', data.win_percentage == null ? '—' : `${data.win_percentage}%`],
               ['Bets', data.bet_count], ['Open Bets', data.open_bet_count], ['Wins', data.win_count], ['Losses', data.loss_count], ['Pushes', data.push_count], ['Voids', data.void_count],
             ] as const).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-          </dl><p>ROI uses total starting bankroll across all Runs. Open Bets have no realized result.</p>
+          </dl><p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. ROI uses total starting bankroll across the filtered Runs.</p>
         </section>
         <section className="state-panel" aria-labelledby="performance-title"><h2 id="performance-title">Cumulative realized profit</h2><Performance points={data.performance} /></section>
         <section className="state-panel" aria-labelledby="recent-title"><h2 id="recent-title">Recent results</h2><p>Up to ten most recent settled Bets.</p>

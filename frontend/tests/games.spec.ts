@@ -1,8 +1,9 @@
+import { chooseGames, randomStrategy } from './support/guided'
 import { test, expect } from '@playwright/test'
 import type { Game, Market, Selection } from '../src/api/games'
 
 test.beforeEach(async ({ page }) => {
-  if (!process.env.LIVE_API) await page.route('**/api/strategies', r => r.fulfill({ json: [] }))
+  if (!process.env.LIVE_API) await page.route('**/api/strategies', r => r.fulfill({ json: [randomStrategy] }))
 })
 
 const timestamps = { created_at: '2026-10-01T00:00:00+00:00', updated_at: '2026-10-01T00:00:00+00:00' }
@@ -16,18 +17,19 @@ function game(extra: Partial<Game> = {}): Game {
   return { ...timestamps, id: 'game', season: 2026, week: 5, home_team: 'USC', away_team: 'UCLA', start_time: '2026-10-02T19:00:00+00:00', status: 'scheduled', home_score: null, away_score: null, venue: null, notes: 'Demo data: fictional matchup', markets: [market('market', [selection('home', 'USC', '-3.50'), selection('away', 'UCLA', '3.50')])], ...extra }
 }
 
-test('renders paired signed spreads, exact odds and local kickoff', async ({ page }) => {
+test('renders paired signed spreads, exact odds and Pacific kickoff', async ({ page }) => {
   const requests: string[] = []
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
-    if (route.request().url().endsWith('/api/strategies')) { await route.fulfill({ json: [] }); return }
+    if (route.request().url().endsWith('/api/strategies')) { await route.fulfill({ json: [randomStrategy] }); return }
     requests.push(route.request().url())
     await route.fulfill({ json: [game()] })
   })
   await page.goto('/')
+  await chooseGames(page)
   const card = page.getByRole('article')
   await expect(card).toHaveCount(1)
   await expect(card.locator('time')).toContainText('12:00 PM PDT')
-  await expect(page.getByRole('status')).toContainText('America/Los_Angeles')
+  await expect(page.getByRole('status')).toContainText('Pacific time')
   await expect(card.locator('.line')).toHaveText(['-3.5', '+3.5'])
   await expect(card.locator('.price strong')).toHaveText(['1.9091', '1.9091'])
   await expect(card.getByText('Score:')).toHaveCount(0)
@@ -43,6 +45,7 @@ test('keeps markets separate, excludes closed/inactive/null lines and preserves 
     market('inactive', [selection('i', 'Hidden inactive', '7.00', { is_active: false })]),
   ] }), game({ id: 'empty', markets: [] })] }))
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByRole('article')).toHaveCount(2)
   await expect(page.getByRole('region', { name: 'Spread market 1' })).toContainText('Pick’em')
   await expect(page.getByRole('region', { name: 'Spread market 2' })).toContainText('+1234567890.25')
@@ -56,6 +59,7 @@ test('keeps markets separate, excludes closed/inactive/null lines and preserves 
 test('empty database is different from missing spreads', async ({ page }) => {
   await page.route('**/api/games?window=current', route => route.fulfill({ json: [] }))
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByRole('heading', { name: 'No games stored yet' })).toBeVisible()
   await expect(page.getByRole('article')).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
@@ -73,6 +77,7 @@ for (const failure of ['503', 'network', 'invalid-json']) {
       else await route.fulfill({ status: 503, json: { detail: 'Database unavailable' } })
     })
     await page.goto('/')
+    await chooseGames(page)
     await expect(page.getByRole('alert')).toBeVisible()
     await page.getByRole('button', { name: 'Refresh', exact: true }).focus()
     await page.keyboard.press('Tab')
@@ -105,6 +110,7 @@ test('StrictMode cleanup aborts stale fetch and cannot overwrite latest state', 
   })
   await page.route('**/api/games?window=current', route => route.fulfill({ json: [game()] }))
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByRole('article')).toHaveCount(1)
   await expect.poll(() => page.evaluate(() => (window as unknown as { staleAborted: boolean }).staleAborted)).toBe(true)
   await expect(page.getByRole('article')).toHaveCount(1)
@@ -116,6 +122,7 @@ for (const width of [375, 1280]) {
     const longName = 'A very long college football team name with many words'
     await page.route('**/api/games?window=current', route => route.fulfill({ json: [game({ home_team: longName, markets: [market('long', [selection('long', longName, '-3.50')])] })] }))
     await page.goto('/')
+    await chooseGames(page)
     await expect(page.getByRole('article')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     const clipped = await page.locator('h2, .selection-team, .line, .price').evaluateAll(els => els.some(el => el.scrollWidth > el.clientWidth + 1))
@@ -134,6 +141,7 @@ test('real seeded backend renders every game and exact stored spreads', async ({
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.goto('/')
+  await chooseGames(page)
   await expect(page.getByRole('article')).toHaveCount(games.length)
   for (const [index, item] of games.entries()) {
     const card = page.getByRole('article').nth(index)
