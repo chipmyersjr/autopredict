@@ -227,6 +227,35 @@ class PredictionSearch(Base):
     evidence_complete: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
 
+class PredictionOutcome(Timestamps, Base):
+    """Append-only result evidence; only the greatest revision is current.
+
+    Evaluation and reflection must key evidence by prediction_id and revision,
+    and exclude older revisions when consuming current facts.
+    """
+    __tablename__ = "prediction_outcomes"
+    __table_args__ = (
+        UniqueConstraint("prediction_id", "revision", name="uq_prediction_outcome_revision"),
+        CheckConstraint("revision > 0", name="ck_prediction_outcome_revision"),
+        CheckConstraint("outcome IN ('unresolved', 'won', 'lost', 'pushed', 'void')", name="ck_prediction_outcome_value"),
+        CheckConstraint("game_status IN ('scheduled', 'in_progress', 'completed', 'canceled')", name="ck_prediction_outcome_status"),
+        CheckConstraint("home_score >= 0 AND away_score >= 0", name="ck_prediction_outcome_scores"),
+        CheckConstraint("(outcome = 'void' AND game_status = 'canceled') OR "
+                        "(outcome IN ('won', 'lost', 'pushed') AND game_status = 'completed' AND home_score IS NOT NULL AND away_score IS NOT NULL) OR "
+                        "(outcome = 'unresolved' AND (game_status IN ('scheduled', 'in_progress') OR "
+                        "(game_status = 'completed' AND (home_score IS NULL OR away_score IS NULL))))",
+                        name="ck_prediction_outcome_evidence"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    prediction_id: Mapped[UUID] = mapped_column(ForeignKey("predictions.id", ondelete="RESTRICT"))
+    revision: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(20))
+    game_status: Mapped[str] = mapped_column(String(50))
+    home_score: Mapped[int | None] = mapped_column(Integer)
+    away_score: Mapped[int | None] = mapped_column(Integer)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Prediction(Timestamps, Base):
     """Immutable final forecast, independent of simulated stake exposure."""
     __tablename__ = "predictions"

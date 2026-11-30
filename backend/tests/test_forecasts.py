@@ -8,7 +8,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.models import Bet, Prediction as SavedPrediction, Run, RunGame, Selection, StrategyVersion
+from app.models import Bet, Game, Prediction as SavedPrediction, PredictionOutcome, Run, RunGame, Selection, StrategyVersion
 from app.predictors import AgentDecision, Prediction
 from app.run_worker import LostClaim, begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
@@ -75,6 +75,105 @@ def test_threshold_forecasts_and_atomic_bet_links(api, confidences, expected):
                           'DELETE FROM predictions WHERE id=:id'):
             with pytest.raises(DBAPIError), connection.begin_nested():
                 connection.execute(text(statement), {'id': forecast_id})
+    # Explicit settlement discovers forecasts even when no Bets were created.
+    path = f'/api/runs/{run_id}/settle'
+    pending = client.post(path)
+    assert pending.status_code == 200, pending.text
+    assert len(pending.json()['pending_games']) == 2
+    with Session(engine) as session, session.begin():
+        for game in session.scalars(select(Game).where(Game.id.in_([g.id for g in games[:2]]))):
+            game.status = 'completed'
+            game.home_score, game.away_score = 99, 0
+    settled = client.post(path)
+    assert settled.status_code == 200, settled.text
+    assert settled.json()['pending_games'] == []
+    financial = settled.json()['run']
+    assert financial['status'] == 'completed'
+    if expected == 0:
+        assert financial['total_profit'] == '0.00'
+        assert financial['final_bankroll'] == financial['starting_bankroll']
+    bet_evidence = settled.json()['bets']
+    with Session(engine) as session, session.begin():
+        for game in session.scalars(select(Game).where(Game.id.in_([g.id for g in games[:2]]))):
+            game.home_score, game.away_score = 0, 99
+    corrected = client.post(path)
+    assert corrected.status_code == 200, corrected.text
+    assert corrected.json()['run'] == financial
+    assert corrected.json()['bets'] == bet_evidence
+    assert client.post(path).json() == corrected.json()
+    with Session(engine) as session:
+        for forecast in session.scalars(select(SavedPrediction).join(RunGame).where(RunGame.run_id == run_id)):
+            history = session.scalars(select(PredictionOutcome).where(
+                PredictionOutcome.prediction_id == forecast.id).order_by(PredictionOutcome.revision)).all()
+            assert [h.revision for h in history] == [1, 2, 3]
+            assert history[0].outcome == 'unresolved'
+            assert (history[2].home_score, history[2].away_score) == (0, 99)
+            assert history[1].outcome != history[2].outcome
+        assert [f.confidence for f in session.scalars(select(SavedPrediction).join(RunGame).where(
+            RunGame.run_id == run_id).order_by(RunGame.position))] == confidences
+        outcome_id = history[-1].id
+    with engine.begin() as connection:
+        for statement in ('UPDATE prediction_outcomes SET outcome=\'void\' WHERE id=:id',
+                          'DELETE FROM prediction_outcomes WHERE id=:id'):
+            with pytest.raises(DBAPIError), connection.begin_nested():
+                connection.execute(text(statement), {'id': outcome_id})
+
+
+@pytest.mark.parametrize('side,line,expected', [
+    ('home', '-4.00', 'pushed'), ('away', '4.00', 'pushed'),
+    ('home', '-3.50', 'won'), ('away', '3.50', 'lost'),
+    ('home', '-4.50', 'lost'), ('away', '4.50', 'won'),
+])
+def test_forecast_saved_line_revision_lifecycle(api, side, line, expected):
+    client, engine, games = api
+    # Configure the quote before forecasting; saved inputs stay immutable.
+    with Session(engine) as session, session.begin():
+        from app.models import Market
+        selections = session.scalars(select(Selection).join(Market).where(Market.game_id == games[0].id)).all()
+        selection = next(s for s in selections if s.side in (side, getattr(games[0], side + '_team')))
+        selection.line = Decimal(line)
+        for other in selections:
+            if other.id != selection.id:
+                other.line = -Decimal(line)
+        selection_id = selection.id
+    response = post(client, body(games[:1]))
+    assert response.status_code == 201, response.text
+    saved = response.json()
+    run_id = UUID(saved['run']['id'])
+    claim = claim_next(engine)
+    row_id, *_ = begin_attempt(engine, claim)
+    save_attempt(engine, claim, row_id, prediction=Prediction(selection_id=selection_id, confidence=90))
+    assert finalize(engine, claim)
+    path = f'/api/runs/{run_id}/settle'
+
+    def settle(status, home, away, outcome, revision):
+        with Session(engine) as session, session.begin():
+            game = session.get(Game, games[0].id)
+            game.status, game.home_score, game.away_score = status, home, away
+            # Current labels and quotes are irrelevant to forecast settlement.
+            game.home_team = 'Changed home label'
+            session.get(Selection, selection_id).line = Decimal('99')
+        response = client.post(path)
+        assert response.status_code == 200, response.text
+        assert len(response.json()['pending_games']) == (1 if outcome == 'unresolved' else 0)
+        with Session(engine) as session:
+            history = session.scalars(select(PredictionOutcome).order_by(PredictionOutcome.revision)).all()
+            assert len(history) == revision
+            assert history[-1].outcome == outcome
+        # Replay preserves evidence and accounting, but reports no newly
+        # settled Bets after the first financial settlement.
+        assert client.post(path).json() == {**response.json(), 'settled_bet_ids': []}
+        with Session(engine) as session:
+            assert len(session.scalars(select(PredictionOutcome)).all()) == revision
+        return response.json()
+
+    settle('completed', 24, None, 'unresolved', 1)
+    financial = settle('completed', 24, 20, expected, 2)
+    canceled = settle('canceled', None, None, 'void', 3)
+    assert canceled['bets'] == financial['bets']
+    assert canceled['run'] == financial['run']
+    settle('in_progress', 3, 0, 'unresolved', 4)
+    settle('completed', 24, 20, expected, 5)
 
 
 def test_old_staged_random_forecasts_preserve_null_and_zero(api):

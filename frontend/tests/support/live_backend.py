@@ -188,8 +188,8 @@ def finalize(metadata, run_id, results):
             for game_id, result in results.items():
                 if not isinstance(result, dict) or set(result) != {'status', 'home_score', 'away_score'}:
                     raise ValueError('Expected status, home_score and away_score')
-                if result['status'] not in {'completed', 'canceled'}:
-                    raise ValueError('Expected completed or canceled')
+                if result['status'] not in {'scheduled', 'in_progress', 'completed', 'canceled'}:
+                    raise ValueError('Expected a stored game status')
                 if any(score is not None and (type(score) is not int or not 0 <= score <= 2147483647)
                        for score in (result['home_score'], result['away_score'])):
                     raise ValueError('Scores must be nonnegative integers or null')
