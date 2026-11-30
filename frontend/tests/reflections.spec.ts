@@ -125,3 +125,87 @@ test('late evidence from a previously selected Run cannot replace the current co
   await expect(page.getByText('Selected-run eligible predictions: 30', { exact: true })).toBeVisible()
   await expect(page.getByText('Small sample warning:', { exact: true })).toHaveCount(0)
 })
+
+const reviewJob = () => ({ ...job('completed'), result: {
+  themes: [{ name: 'Availability', aliases: ['Injury status'], evidence: [{ prediction_id: 'p1', excerpt: 'Saved evidence' }] }],
+  findings: [{ group: 'research_efficiency', explanation: 'Repeated queries are a heuristic finding.', evidence: [{ prediction_id: 'p1', excerpt: 'Saved evidence' }] }],
+  replacements: ['research', 'confidence'].map(section => ({ section, original_hash: 'a'.repeat(64), replacement: `Revised ${section}`, explanation: 'Targeted guidance', expected_effect: 'Better evidence', uncertainty: 'Small sample', evidence: [{ prediction_id: 'p1', excerpt: 'Saved evidence' }] })),
+}, snapshot: { ...snapshot, base_prompt: { research: 'Research', confidence: 'Confidence' }, observations: [{ prediction_id: 'p1', run_game_id: 'g1', reasoning: 'Saved evidence', confidence: 80, outcome: 'lost', contract: 'decisive-spread-v1' }], searches: [], cumulative: { count: 74, themes: [] } } })
+
+async function openReview(page: Page) {
+  await page.route('**/api/strategies/agent/reflections?*', r => r.fulfill({ json: [reviewJob()] }))
+  await page.route('**/api/reflections/job-1', r => r.fulfill({ json: reviewJob() }))
+  await open(page)
+  await page.getByRole('button', { name: 'Open reflection job-1' }).click()
+  await expect(page.getByLabel('Replacement for research')).toBeVisible()
+}
+
+test('partial approval requires real edits and description, and replays unchanged after uncertain delivery', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await openReview(page)
+  const approve = page.getByRole('button', { name: 'Approve selected changes' })
+  await expect(approve).toBeDisabled()
+  await page.getByLabel('Accept research change').focus()
+  await page.keyboard.press('Space')
+  await expect(approve).toBeDisabled()
+  await page.getByLabel('New version description').fill('Reviewed research')
+  await page.getByLabel('Replacement for research').fill('Research')
+  await expect(approve).toBeDisabled()
+  await page.getByLabel('Replacement for research').fill('Edited targeted research')
+  await expect(approve).toBeEnabled()
+  const bodies: unknown[] = []
+  await page.route('**/api/reflections/job-1/approve', r => {
+    const body = r.request().postDataJSON()
+    bodies.push(body)
+    if (bodies.length === 1) return r.abort()
+    return r.fulfill({ json: { ...reviewJob(), approval_version_id: 'v2', review: { action: 'approved', selected_changes: body, created_at: 'now' } } })
+  })
+  await approve.click()
+  await page.getByRole('button', { name: 'Retry saved decision' }).click()
+  await expect(page.getByText(/Resulting version: v2/)).toBeVisible()
+  expect(bodies).toHaveLength(2)
+  expect(bodies[0]).toEqual(bodies[1])
+  expect(bodies[0]).toEqual({ description: 'Reviewed research', expected_latest_id: 'v1', selected_replacements: [{ section: 'research', original_hash: 'a'.repeat(64), replacement: 'Edited targeted research' }] })
+  const confidenceSection = page.getByRole('group', { name: 'confidence section', exact: true })
+  await expect(confidenceSection.locator('pre').filter({ hasText: /^Revised confidence$/ })).toBeVisible()
+  await expect(confidenceSection.getByRole('textbox', { name: 'Replacement for confidence', exact: true })).toHaveValue('Revised confidence')
+  await expect(confidenceSection.getByRole('checkbox', { name: 'Accept confidence change', exact: true })).not.toBeChecked()
+})
+
+test('stale evidence retains edits and explicitly generates a new candidate', async ({ page }) => {
+  await openReview(page)
+  await page.getByLabel('Accept research change').check()
+  await page.getByLabel('Replacement for research').fill('Preserved custom guidance')
+  await page.getByLabel('New version description').fill('Candidate')
+  await page.route('**/api/reflections/job-1/approve', r => r.fulfill({ status: 409, json: {} }))
+  await page.getByRole('button', { name: 'Approve selected changes' }).click()
+  await expect(page.getByText(/This review is stale/)).toBeVisible()
+  await expect(page.getByLabel('Replacement for research')).toHaveValue('Preserved custom guidance')
+  await expect(page.getByRole('button', { name: 'Approve selected changes' })).toBeDisabled()
+  await page.route('**/api/strategies/agent/reflections', r => {
+    expect(r.request().postDataJSON()).toEqual({ source_run_id: 'run-29', review_base_version_id: 'v1' })
+    return r.fulfill({ json: { ...job(), id: 'fresh' } })
+  })
+  await page.route('**/api/reflections/fresh', r => r.fulfill({ json: { ...job(), id: 'fresh' } }))
+  await page.getByRole('button', { name: 'Launch fresh candidate against latest version' }).click()
+  await expect(page.getByRole('article')).toContainText('Reflection fresh')
+})
+
+test('whole rejection and no-change findings remain visible when revisiting', async ({ page }) => {
+  await openReview(page)
+  await page.getByRole('button', { name: 'Reject research change', exact: true }).click()
+  await page.getByLabel('Rejection reason').fill('Insufficient evidence')
+  const rejected = { ...reviewJob(), review: { action: 'rejected', selected_changes: { reason: 'Insufficient evidence' }, created_at: 'now' } }
+  await page.route('**/api/reflections/job-1/reject', r => {
+    expect(r.request().postDataJSON()).toEqual({ reason: 'Insufficient evidence' })
+    return r.fulfill({ json: rejected })
+  })
+  await page.getByRole('button', { name: 'Reject whole candidate' }).click()
+  await expect(page.getByText('Review rejected · now')).toBeVisible()
+  await page.route('**/api/reflections/job-1', r => r.fulfill({ json: rejected }))
+  await page.getByRole('button', { name: 'Open reflection job-1' }).click()
+  await expect(page.getByText('Review rejected · now')).toBeVisible()
+  await expect(page.getByText('No finding or change proposed.').first()).toBeVisible()
+  await page.getByText('Saved forecast p1', { exact: true }).first().click()
+  await expect(page.getByText(/Brier: 0.640/).first()).toBeVisible()
+})

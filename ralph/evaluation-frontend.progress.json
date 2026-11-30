@@ -119,7 +119,24 @@
     },
     "FE-06": {
       "title": "Review evidence and approve individual sections",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Fixed the ambiguous partial-approval test locator and added explicit checks that the unselected confidence proposal remains intact. Whitespace check passes. Build/browser verification requires the runner: Node/npm are unavailable and Docker access is denied. No protected files or Git state changed in this attempt.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed"
+      ],
+      "files": [
+        "frontend/src/api/reflections.ts",
+        "frontend/src/components/ReflectionReview.tsx",
+        "frontend/src/components/Reflections.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/reflections.spec.ts",
+        "progress/7_1_evaluation_and_reflection/front_end/plan.md",
+        "ralph/evaluation-frontend.progress.json"
+      ]
     },
     "FE-07": {
       "title": "Verify version-to-reflection flow end to end",

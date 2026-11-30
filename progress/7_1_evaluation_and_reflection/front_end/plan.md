@@ -43,13 +43,13 @@ Let CHIP choose the exact strategy version for a simulation, inspect forecast ac
   - Acceptance criteria: Show selected-run and cumulative counts separately. Display a prominent warning below 30 eligible predictions and allow the reviewer to proceed. Zero eligible evidence yields an understandable empty finding. Render queued, running, failed/retry and completed states. Simply viewing a job never launches another.
   - Validation: Test counts 0/29/30, repeated submit, stale responses, reopen during processing, unavailable evidence and failed job recovery.
   - Completion notes: Implemented reflection launch/history, idempotent replay, status polling, sample warnings, and evidence retry. Added browser coverage for counts 0/29/30, navigation, stale responses, and failure recovery. Whitespace passes; build/browser checks await runner because Docker access is denied. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/api/reflections.ts, frontend/src/components/Reflections.tsx, frontend/src/pages/StrategiesPage.tsx, frontend/tests/reflections.spec.ts, progress/7_1_evaluation_and_reflection/front_end/plan.md, ralph/evaluation-frontend.progress.json. Logs: .git/ralph/24211c8fbf1e9cba/FE-05-011.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
-- [ ] FE-06 — Review evidence and approve individual sections
-  - Status: `not_started`
+- [x] FE-06 — Review evidence and approve individual sections
+  - Status: complete
   - Scope: Show findings grouped by research efficiency, evidence interpretation, confidence calibration and reasoning themes. Expose linked saved evidence, theme aliases/excerpts, signed and weighted counts, conflicts, uncertainty and per-forecast Brier where available. Provide a section diff with accept, edit and reject controls, plus whole-candidate rejection.
   - Dependencies: FE-05, BE-09.
   - Acceptance criteria: A reviewer can publish only selected edits with a required description and at least one real change. Show the resulting version and reflection provenance. Show rejected or no-change findings when revisiting. On stale source or latest version, preserve the review for comparison and launch a fresh candidate before approval.
   - Validation: Test partial approval, edited replacement, no change, missing description, stale evidence, replay and rejection. Check keyboard operation and narrow screens.
-  - Completion notes: Pending implementation.
+  - Completion notes: Fixed the ambiguous partial-approval test locator and added explicit checks that the unselected confidence proposal remains intact. Whitespace check passes. Build/browser verification requires the runner: Node/npm are unavailable and Docker access is denied. No protected files or Git state changed in this attempt. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/api/reflections.ts, frontend/src/components/ReflectionReview.tsx, frontend/src/components/Reflections.tsx, frontend/src/styles.css, frontend/tests/reflections.spec.ts, progress/7_1_evaluation_and_reflection/front_end/plan.md, ralph/evaluation-frontend.progress.json. Logs: .git/ralph/24211c8fbf1e9cba/FE-06-013.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
 - [ ] FE-07 — Verify version-to-reflection flow end to end
   - Status: `not_started`
   - Scope: Use the existing Playwright disposable-backend harness with the BE-10 deterministic fixture. Drive the real APIs from the UI, from creating a labeled version through approving a successor and comparing fresh simulated outcomes.
@@ -95,4 +95,11 @@ Let CHIP choose the exact strategy version for a simulation, inspect forecast ac
 - Completed tasks: FE-05.
 - Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
 - Completion notes: Implemented reflection launch/history, idempotent replay, status polling, sample warnings, and evidence retry. Added browser coverage for counts 0/29/30, navigation, stale responses, and failure recovery. Whitespace passes; build/browser checks await runner because Docker access is denied. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-11-30 06:43 UTC — FE-06 Ralph execution
+
+- Completed tasks: FE-06.
+- Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
+- Completion notes: Fixed the ambiguous partial-approval test locator and added explicit checks that the unselected confidence proposal remains intact. Whitespace check passes. Build/browser verification requires the runner: Node/npm are unavailable and Docker access is denied. No protected files or Git state changed in this attempt.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

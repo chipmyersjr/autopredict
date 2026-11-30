@@ -5,6 +5,7 @@ import { getStrategyVersions } from '../api/strategies'
 import type { AgentConfig, Strategy, StrategyVersion } from '../api/strategies'
 import { reflectionDetail, reflectionHistory, startReflection } from '../api/reflections'
 import type { ReflectionIntent, ReflectionJob } from '../api/reflections'
+import ReflectionReview from './ReflectionReview'
 
 export default function Reflections({ strategy }: { strategy: Strategy }) {
   const [runs, setRuns] = useState<Run[]>([])
@@ -133,6 +134,17 @@ export default function Reflections({ strategy }: { strategy: Strategy }) {
       {job.stale && <p role="alert">Saved settlement evidence has changed. A fresh reflection is required.</p>}
       {pollError && <p role="alert">{pollError}<button onClick={() => setPollAttempt(a => a + 1)}>Retry job status</button></p>}
       {job.status === 'completed' && <p>{job.snapshot.selected_count === 0 ? 'No eligible saved evidence. No changes proposed.' : 'Reflection completed. Saved results are available for review.'}</p>}
+      {job.status === 'completed' && <ReflectionReview key={job.id} job={job} versions={versions} onSaved={saved => { setJob(saved); setHistory(rows => [saved, ...rows.filter(r => r.id !== saved.id)]); setAttempt(a => a + 1) }} onFresh={() => {
+        void (async () => {
+          try {
+            const current = await getStrategyVersions(strategy.id, active.current.signal)
+            if (active.current.signal.aborted) return
+            setVersions(current)
+            if (!current[0]) { setError('Latest version unavailable. Reload history.'); return }
+            await submit({ key: crypto.randomUUID(), body: { source_run_id: job.source_run_id, review_base_version_id: current[0].id } })
+          } catch { if (!active.current.signal.aborted) setError('Latest version could not be loaded. Review preserved.') }
+        })()
+      }} />}
       {job.status === 'failed' && <><p role="alert">Reflection failed: {job.error ?? 'Model or evidence unavailable'}. The failed job remains in history.</p><button disabled={busy || !!intent} onClick={() => void submit({ key: crypto.randomUUID(), body: { source_run_id: job.source_run_id, review_base_version_id: job.base_version_id } })}>Retry failed reflection as new job</button></>}
     </article>}
   </section>
