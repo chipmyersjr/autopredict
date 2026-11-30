@@ -1,4 +1,4 @@
-import type { Decision } from './strategies'
+import type { Decision, StrategyVersion } from './strategies'
 import { readResults } from './results'
 export type SkipReason = 'game_not_scheduled' | 'kickoff_reached' | 'spread_unavailable' |
   'agent_unavailable' | 'research_failed' | 'invalid_agent_decision' | 'quote_changed'
@@ -25,10 +25,12 @@ export interface RunExecution {
   games: GameExecution[]; message: string | null
 }
 export interface RunCreate {
+  strategy_version_id?: string
   strategy_id: string; game_ids: string[]; starting_bankroll: string; stake_per_bet: string
   name?: string; notes?: string
 }
 export interface Run {
+  strategy_version_id?: string | null; strategy_version?: StrategyVersion | null
   id: string; user_id: string; strategy_id: string; name: string | null; notes: string | null
   status: string; starting_bankroll: string; stake_per_bet: string; start_time: string
   execution_status: ExecutionStatus; execution_started_at: string | null; execution_finished_at: string | null
@@ -118,7 +120,10 @@ export function loadPending(): PendingRun | null {
     if (!raw) return null
     const intent = JSON.parse(raw)
     const b = intent?.body
-    if (!isUuid(intent?.key) || !b || !isUuid(b.strategy_id) || !Array.isArray(b.game_ids) || !b.game_ids.length || !b.game_ids.every(isUuid) || new Set(b.game_ids).size !== b.game_ids.length || typeof b.starting_bankroll !== 'string' || moneyCents(b.starting_bankroll) === null || typeof b.stake_per_bet !== 'string' || moneyCents(b.stake_per_bet) === null || (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 255)) || (b.notes !== undefined && typeof b.notes !== 'string') || Object.keys(b).some(k => !['strategy_id','game_ids','starting_bankroll','stake_per_bet','name','notes'].includes(k)) || Object.keys(intent).some(k => !['key','body'].includes(k))) {
+    if (b?.strategy_version_id !== undefined && !isUuid(b.strategy_version_id)) {
+      sessionStorage.removeItem(pendingStorageKey); return null
+    }
+    if (!isUuid(intent?.key) || !b || !isUuid(b.strategy_id) || !Array.isArray(b.game_ids) || !b.game_ids.length || !b.game_ids.every(isUuid) || new Set(b.game_ids).size !== b.game_ids.length || typeof b.starting_bankroll !== 'string' || moneyCents(b.starting_bankroll) === null || typeof b.stake_per_bet !== 'string' || moneyCents(b.stake_per_bet) === null || (b.name !== undefined && (typeof b.name !== 'string' || !b.name.trim() || b.name.length > 255)) || (b.notes !== undefined && typeof b.notes !== 'string') || Object.keys(b).some(k => !['strategy_id','strategy_version_id','game_ids','starting_bankroll','stake_per_bet','name','notes'].includes(k)) || Object.keys(intent).some(k => !['key','body'].includes(k))) {
       sessionStorage.removeItem(pendingStorageKey); return null
     }
     return intent

@@ -2,12 +2,27 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { clearPending, createRun, loadPending, moneyCents, RunApiError, savePending } from '../api/runs'
 import type { PendingRun } from '../api/runs'
+import { getStrategyVersions } from '../api/strategies'
+import type { StrategyVersion } from '../api/strategies'
+import VersionSettings from './VersionSettings'
 
-export default function DryRunForm({ selected, strategyId, enabled, visible, review, onBack, onPending }: {
-  selected: string[]; strategyId?: string; enabled: boolean; visible: boolean
+export default function DryRunForm({ selected, strategyId, strategyVersionId, enabled, visible, review, onBack, onPending }: {
+  selected: string[]; strategyId?: string; strategyVersionId?: string; enabled: boolean; visible: boolean
   review: ReactNode; onBack: () => void; onPending: (pending: boolean) => void
 }) {
   const [intent, setIntent] = useState<PendingRun | null>(loadPending)
+  const [recoveryVersion, setRecoveryVersion] = useState<StrategyVersion | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    setRecoveryVersion(null)
+    if (intent?.body.strategy_version_id) {
+      const saved = intent.body
+      getStrategyVersions(saved.strategy_id, controller.signal).then(items => {
+        if (!controller.signal.aborted) setRecoveryVersion(items.find(item => item.id === saved.strategy_version_id && item.strategy_id === saved.strategy_id) ?? null)
+      }).catch(() => { /* Recovery can replay the saved ID even if metadata is unavailable. */ })
+    }
+    return () => controller.abort()
+  }, [intent])
   const [bankroll, setBankroll] = useState('1000.00')
   const [stake, setStake] = useState('10.00')
   const [name, setName] = useState('')
@@ -51,6 +66,8 @@ export default function DryRunForm({ selected, strategyId, enabled, visible, rev
     <p>Predictions start after final submission. Leaving this page does not cancel an accepted Run.</p>
     {intent ? <div className="recovery-panel">
       <h3>Unresolved creation</h3>
+      <p>Saved strategy: {intent.body.strategy_id} · Version: {intent.body.strategy_version_id ?? 'Legacy request · server default'}</p>
+      {recoveryVersion && <VersionSettings version={recoveryVersion} gameCount={intent.body.game_ids.length} />}
       <p>{intent.body.game_ids.length} selected games · Starting bankroll {intent.body.starting_bankroll} · Stake {intent.body.stake_per_bet}{intent.body.name && ` · ${intent.body.name}`}</p>
       <p>Retry uses your saved settings. Leaving this page does not cancel a saved Run.</p>
       <button disabled={busy} onClick={() => void submit(intent)}>{busy ? 'Creating Run…' : 'Retry creation'}</button>{' '}
@@ -62,8 +79,8 @@ export default function DryRunForm({ selected, strategyId, enabled, visible, rev
       </div>}
     </div> : <form onSubmit={event => {
       event.preventDefault()
-      if (!visible || !valid || !affordable || !enabled || !strategyId || !selected.length || active.current) return
-      void submit({ key: crypto.randomUUID(), body: { strategy_id: strategyId, game_ids: [...selected], starting_bankroll: bankroll, stake_per_bet: stake, ...(name.trim() ? { name: name.trim() } : {}) } })
+      if (!visible || !valid || !affordable || !enabled || !strategyId || !strategyVersionId || !selected.length || active.current) return
+      void submit({ key: crypto.randomUUID(), body: { strategy_id: strategyId, strategy_version_id: strategyVersionId, game_ids: [...selected], starting_bankroll: bankroll, stake_per_bet: stake, ...(name.trim() ? { name: name.trim() } : {}) } })
     }}>
       {review}
       <div className="form-grid">
@@ -76,7 +93,7 @@ export default function DryRunForm({ selected, strategyId, enabled, visible, rev
       {!affordable && maximum !== null && bankrollCents !== null && <p role="alert">Maximum committed stake exceeds the starting bankroll.</p>}
       <p>{selected.length} games selected. The server rechecks eligibility and reports skipped games.</p>
       <div className="wizard-actions"><button type="button" className="secondary" onClick={onBack}>Back to Games</button>{' '}
-      <button disabled={!visible || !valid || !affordable || !enabled || !selected.length || busy} type="submit">Create Run</button></div>
+      <button disabled={!visible || !valid || !affordable || !enabled || !strategyVersionId || !selected.length || busy} type="submit">Create Run</button></div>
     </form>}
     {error && <p className="request-error" role="alert">{error}</p>}
     <div aria-live="polite">{busy && <p role="status">Submitting Run…</p>}</div>

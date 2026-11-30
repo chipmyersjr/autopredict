@@ -5,6 +5,9 @@ import { getStrategies } from '../api/strategies'
 import { formatLine } from './GamesPage'
 import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
+import { versionLabel } from '../components/VersionSettings'
+
+const runVersionLabel = (run: Run) => !run.strategy_version_id ? 'Legacy / unknown' : run.strategy_version ? versionLabel(run.strategy_version) : `Version ${run.strategy_version_id} · Metadata unavailable`
 
 const date = (value: string) => new Date(value).toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' })
 const pacificKickoff = (value: string) => new Date(value).toLocaleString('en-US', {
@@ -41,6 +44,7 @@ export function RunsPage() {
     {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> : <ul className="history-list">{runs.map(run => <li key={run.id}><article className="state-panel">
       <h2><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a></h2>
       <p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
+      <p>Version: {runVersionLabel(run)}</p>
       <p>Execution: {run.execution_status}</p>
       <p><time dateTime={run.start_time}>{date(run.start_time)}</time> · <span className="badge">{run.status}</span> · {run.bet_count} Bets</p>
       <p>{accountingState(run)} · Realized profit: {run.total_profit ?? 'Not settled'} · ROI: {formatRatio(run.roi)}</p>
@@ -152,6 +156,7 @@ export function RunDetail({ id }: { id: string }) {
       <section className="state-panel" aria-label="Run summary">
         <h2>Run summary <span className="badge">{run.status}</span></h2>
         <p>Run ID: <a href={`#/runs/${run.id}`}>{run.id}</a></p><p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
+        <p>Version: {runVersionLabel(run)}</p>
         <p>Started <time dateTime={run.start_time}>{date(run.start_time)}</time></p>
         <p>{accountingState(run)}</p>
         <dl className="metrics">{[

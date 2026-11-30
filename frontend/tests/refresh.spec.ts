@@ -1,5 +1,5 @@
 import { chooseGames, randomStrategy } from './support/guided'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/version-fixture'
 
 const envelope = {
   success: true, reason: 'refreshed', message: 'Refresh successful. 17 refreshes remaining this week. 2 are reserved until Sunday.',
@@ -140,6 +140,7 @@ for (const outcome of [
   // Match backend paths only: Vite also serves modules under /src/api/.
   await page.route(url => url.pathname.startsWith('/api/'), r => {
     const url = new URL(r.request().url())
+    if (url.pathname === `/api/strategies/${randomStrategy.id}/versions`) return r.fallback()
     const key = `${r.request().method()} ${url.pathname}${url.search}`
     requests.push(key)
     if (key === 'GET /api/strategies') return r.fulfill({ json: [randomStrategy] })

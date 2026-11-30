@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/version-fixture'
 import { chooseGames, continueToFinalize, finalize } from './support/guided'
 
 const random = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', description: 'Random eligible spread', is_active: true }
@@ -30,6 +30,7 @@ for (const width of [375, 1280]) for (const strategy of [random, agent]) test(`$
   await expect(page.getByRole('checkbox')).toHaveCount(0)
   const radio = page.getByRole('radio', { name: strategy.name })
   await radio.focus(); await page.keyboard.press('Space')
+  await expect(next).toBeEnabled()
   await next.focus(); await page.keyboard.press('Enter')
   await expect(page.getByRole('checkbox').first()).toBeChecked()
   await expect(page.getByRole('checkbox').nth(1)).toBeChecked()

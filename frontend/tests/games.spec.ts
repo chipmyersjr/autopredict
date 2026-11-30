@@ -1,5 +1,5 @@
 import { chooseGames, randomStrategy } from './support/guided'
-import { test, expect } from '@playwright/test'
+import { test, expect } from './support/version-fixture'
 import type { Game, Market, Selection } from '../src/api/games'
 
 test.beforeEach(async ({ page }) => {
@@ -20,6 +20,7 @@ function game(extra: Partial<Game> = {}): Game {
 test('renders paired signed spreads, exact odds and Pacific kickoff', async ({ page }) => {
   const requests: string[] = []
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    if (new URL(route.request().url()).pathname === `/api/strategies/${randomStrategy.id}/versions`) { await route.fallback(); return }
     if (route.request().url().endsWith('/api/strategies')) { await route.fulfill({ json: [randomStrategy] }); return }
     requests.push(route.request().url())
     await route.fulfill({ json: [game()] })

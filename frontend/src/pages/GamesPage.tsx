@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { getGames, refreshGames } from '../api/games'
-import { getStrategies } from '../api/strategies'
-import type { Strategy } from '../api/strategies'
+import { getStrategies, getStrategyVersions } from '../api/strategies'
+import type { Strategy, StrategyVersion } from '../api/strategies'
 import type { Game } from '../api/games'
 import DryRunForm from '../components/DryRunForm'
+import VersionSettings, { versionLabel } from '../components/VersionSettings'
 
 import { formatLine } from '../format'
 export { formatLine } from '../format'
@@ -83,6 +84,21 @@ export default function GamesPage() {
   const [strategyAttempt, setStrategyAttempt] = useState(0)
   const [selected, setSelected] = useState<string[]>([])
   const [strategyId, setStrategyId] = useState<string>()
+  const [versions, setVersions] = useState<StrategyVersion[] | null>(null)
+  const [versionId, setVersionId] = useState<string>()
+  const [versionError, setVersionError] = useState(false)
+  const [versionAttempt, setVersionAttempt] = useState(0)
+  const version = versions?.find(item => item.id === versionId && item.strategy_id === strategyId)
+  useEffect(() => {
+    const controller = new AbortController()
+    setVersions(null); setVersionId(undefined); setVersionError(false)
+    if (strategyId) getStrategyVersions(strategyId, controller.signal).then(items => {
+      if (controller.signal.aborted) return
+      const compatible = items.filter(item => item.strategy_id === strategyId).sort((a, b) => b.version_number - a.version_number)
+      setVersions(compatible); setVersionId(compatible[0]?.id)
+    }).catch(() => { if (!controller.signal.aborted) setVersionError(true) })
+    return () => controller.abort()
+  }, [strategyId, versionAttempt])
   const [step, setStep] = useState<'strategy' | 'games' | 'finalize'>('strategy')
   const previousStep = useRef(step)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -208,13 +224,17 @@ export default function GamesPage() {
           {!strategies.some(s => s.is_active) && <p>No active strategies available.</p>}
           <div className="strategy-options" role="radiogroup" aria-label="Strategy">
             {strategies.map(item => <label className="strategy-option" key={item.id}>
-              <input type="radio" name="strategy" value={item.id} checked={strategyId === item.id} disabled={!item.is_active} onChange={() => setStrategyId(item.id)} />
+              <input type="radio" name="strategy" value={item.id} checked={strategyId === item.id} disabled={!item.is_active} onChange={() => { setVersionId(undefined); setVersions(null); setStrategyId(item.id) }} />
               <span className="strategy-type"><b aria-hidden="true">{item.type === 'agent' ? '✦' : '⚄'}</b>{item.type === 'agent' ? 'Research agent' : 'Random baseline'}</span>
               <strong>{item.name}</strong><span>{item.description}</span>{!item.is_active && <span>Inactive</span>}
             </label>)}
           </div>
         </>}
-        <button disabled={!strategy} onClick={() => setStep('games')}>Continue to Games</button>
+        {strategy && (versionError ? <div role="alert"><p>Versions couldn’t be loaded.</p><button onClick={() => setVersionAttempt(n => n + 1)}>Retry versions</button></div> : versions === null ? <p role="status">Loading versions…</p> : !versions.length ? <p>No saved versions available.</p> : <>
+          <label>Strategy version<select value={version?.id ?? ''} onChange={event => setVersionId(event.target.value)}>{versions.map((item, index) => <option key={item.id} value={item.id}>{versionLabel(item)}{index === 0 ? ' · Latest' : ''}</option>)}</select></label>
+          {version && <VersionSettings version={version} gameCount={eligibleSelected.length} />}
+        </>)}
+        <button disabled={!strategy || !version} onClick={() => setStep('games')}>Continue to Games</button>
       </section>}
       {step === 'games' && <section className="state-panel" aria-label="Select games">
         <h2>2 · Select games</h2>
@@ -227,7 +247,7 @@ export default function GamesPage() {
         {reviewChanged && <p role="status">Saved games or odds changed. Review your current selections before continuing.</p>}
         {state.status === 'success' && !eligibleSelected.length && <p>Select an upcoming game with an eligible paired spread to continue.</p>}
         <div className="wizard-actions"><button className="secondary" onClick={() => setStep('strategy')}>Back to Strategy</button>
-        <button disabled={!strategy || !eligibleSelected.length || state.status !== 'success' || refreshing} onClick={() => {
+        <button disabled={!strategy || !version || !eligibleSelected.length || state.status !== 'success' || refreshing} onClick={() => {
           setReviewChanged(false)
           setStep('finalize')
         }}>Continue to Finalize</button></div>
@@ -237,9 +257,9 @@ export default function GamesPage() {
       </section>}
       {reviewChanged && step === 'finalize' && <div className="state-panel" role="status"><p>Saved games or odds changed. Unavailable or missing games were removed from your selection. Review the current games before submitting.</p><button onClick={() => { setStep('games'); setReviewChanged(false) }}>Review updated games</button></div>}
       </fieldset>
-      <DryRunForm selected={eligibleSelected} strategyId={strategy?.id} enabled={Boolean(strategy) && state.status === 'success' && !refreshing && !reviewChanged}
+      <DryRunForm selected={eligibleSelected} strategyId={strategy?.id} strategyVersionId={version?.id} enabled={Boolean(strategy && version) && state.status === 'success' && !refreshing && !reviewChanged}
         visible={step === 'finalize'} onPending={setPending} onBack={() => setStep('games')}
-        review={<><p>Strategy: <strong>{strategy?.name ?? 'Unavailable'}</strong></p><details className="game-review"><summary>Review {eligibleSelected.length} selected games</summary><ul>{state.status === 'success' && state.games.filter(game => eligibleSelected.includes(game.id)).map(game => <li key={game.id}>{game.away_team} at {game.home_team} · {kickoffFormat.format(new Date(game.start_time))}</li>)}</ul></details></>} />
+        review={<><p>Strategy: <strong>{strategy?.name ?? 'Unavailable'}</strong></p>{version && <VersionSettings version={version} gameCount={eligibleSelected.length} />}<details className="game-review"><summary>Review {eligibleSelected.length} selected games</summary><ul>{state.status === 'success' && state.games.filter(game => eligibleSelected.includes(game.id)).map(game => <li key={game.id}>{game.away_team} at {game.home_team} · {kickoffFormat.format(new Date(game.start_time))}</li>)}</ul></details></>} />
 
     </main>
   )

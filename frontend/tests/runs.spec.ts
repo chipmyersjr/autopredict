@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, baselineVersionId } from './support/version-fixture'
 import { chooseGames, continueToFinalize, finalize } from './support/guided'
 const strategy = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', is_active: true }
 const id = '10000000-0000-4000-8000-000000000001', second = '10000000-0000-4000-8000-000000000002', runId = '60000000-0000-4000-8000-000000000001'
@@ -40,7 +40,7 @@ test('creation sends IDs and strings once, saves identity first, then renders sn
     if (r.request().method() !== 'POST') return r.fulfill({ json: [run] })
     calls++
     const body = r.request().postDataJSON(), key = r.request().headers()['idempotency-key']
-    expect(body).toEqual({ strategy_id: strategy.id, game_ids: [id, second], starting_bankroll: '1000.00', stake_per_bet: '10.00', name: 'My Run' })
+    expect(body).toEqual({ strategy_id: strategy.id, strategy_version_id: baselineVersionId, game_ids: [id, second], starting_bankroll: '1000.00', stake_per_bet: '10.00', name: 'My Run' })
     expect(key).toMatch(/^[0-9a-f-]{36}$/)
     expect(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!), storageKey)).toEqual({ key, body })
     await new Promise(resolve => setTimeout(resolve, 100))
