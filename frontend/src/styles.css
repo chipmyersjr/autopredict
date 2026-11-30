@@ -147,3 +147,7 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .game-card .spreads { margin: 0; border-top: 0; border-left: 1px solid #e5eaee; }
   .selections li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
 }
+.forecast-evaluation { overflow-wrap: anywhere; }
+.forecast-evaluation .table-scroll { overflow-x: auto; }
+.forecast-evaluation table { width: 100%; border-collapse: collapse; }
+.forecast-evaluation th, .forecast-evaluation td { padding: .5rem; text-align: left; }

@@ -6,6 +6,7 @@ import { formatLine } from './GamesPage'
 import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
 import { versionLabel } from '../components/VersionSettings'
+import RunEvaluation from '../components/RunEvaluation'
 
 const runVersionLabel = (run: Run) => !run.strategy_version_id ? 'Legacy / unknown' : run.strategy_version ? versionLabel(run.strategy_version) : `Version ${run.strategy_version_id} · Metadata unavailable`
 
@@ -178,6 +179,7 @@ export function RunDetail({ id }: { id: string }) {
           {settlementError && <p className="request-error" role="alert">{settlementError}</p>}
         </div>
       </section>
+      <RunEvaluation key={id} id={id} revision={data} />
       <section className="state-panel" aria-label="Requested games"><h2>Requested games</h2><ol>{run.game_ids.map(gameId => {
         const bet = data.bets.find(b => b.game_id === gameId), skip = run.skipped_games.find(s => s.game_id === gameId)
         const game = execution?.games.find(item => item.game_id === gameId)
