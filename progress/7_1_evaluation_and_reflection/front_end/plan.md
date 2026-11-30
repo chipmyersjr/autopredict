@@ -1,0 +1,63 @@
+# Design 7, part 1 — Frontend
+
+Area status: `not_started`
+
+## Objective
+
+Let CHIP choose the exact strategy version for a simulation, inspect forecast accuracy alongside saved evidence, and approve individual prompt edits after reflection. Use [design 7 §§2–8](../../../design/7_evaluation_rag_props_versioning_self_reflection.html) and the [backend checklist and API contracts](../backend/plan.md). Extend the existing [strategy selection and Run views](../../../design/6_agent_strategy.html), preserving [simulation accounting](../../../design/1_mvp.html), [explicit refresh](../../../design/3_game_info_ingress.html) and [shared strategies](../../../design/4_shared_strategies.html).
+
+## Implementation checklist
+
+- [ ] FE-01 — Add Strategies navigation, editor and version history
+  - Status: `not_started`
+  - Scope: Add #/strategies in App.tsx. Extend api/strategies.ts for immutable history, latest metadata and full-config saves. Show version number, description, forecast count and Brier when available. Provide a draft editor for all design §3 prediction properties, the six ordered analytical sections and the separate reflection settings.
+  - Dependencies: BE-02 for editing, BE-07 for metrics.
+  - Acceptance criteria: Create a described version or copy a historical snapshot into a new draft. Random only exposes applicable fields. Preserve typed edits on a 409 and show the new latest version for review. Distinguish blank derived run budget from explicit zero. Description required after trimming, at most 250 characters. Discard restores the selected saved snapshot.
+  - Validation: Browser-test validation, save/discard, stale saves, historical copy, descriptions, Random, load failures and keyboard navigation.
+  - Completion notes: Pending implementation.
+- [ ] FE-02 — Pin versions in Games and show provenance in Runs
+  - Status: `not_started`
+  - Scope: Extend GamesPage, DryRunForm and creation-intent recovery to select a strategy then its version. Preselect latest, show number/description and effective settings before finalization, submit strategy_version_id and retain it on uncertain-delivery replay. Show version labels in Run history and detail.
+  - Dependencies: BE-02.
+  - Acceptance criteria: Changing strategy clears an incompatible version. Late version responses cannot replace the current choice. Historical Runs with a null pin show Legacy / unknown. Creating a newer version cannot silently change the confirmed selection.
+  - Validation: Browser-test historical/default selection, strategy switch, new latest during finalization, replay and legacy history.
+  - Completion notes: Pending implementation.
+- [ ] FE-03 — Show forecast outcomes and evidence on Run detail
+  - Status: `not_started`
+  - Scope: Extend RunsPage and api/runs.ts with evaluation and paginated game/forecast rows. Show accepted, abstained and failed states separately from unresolved/settled outcomes. Expand saved reasoning, selection/team, spread, confidence, settlement evidence and ordered search history, including failed-game traces and previous attempts.
+  - Dependencies: FE-02, BE-07.
+  - Acceptance criteria: Alongside execution progress and Saved Bets, render forecast versus executed populations, win percentage, Brier, coverage, calibration and search diagnostics from the API. Label legacy probability meaning, incomplete evidence and missing confidence. A valid abstention remains visible with zero stake exposure. Render saved external evidence as untrusted text. Failed trace loading can be retried independently.
+  - Validation: Test accepted/abstained/failed/unresolved and all-abstained Runs, interruption, trace pagination, missing legacy history, inaccessible IDs and reopening a Run.
+  - Completion notes: Pending implementation.
+- [ ] FE-04 — Filter the dashboard and compare versions
+  - Status: `not_started`
+  - Scope: Extend DashboardPage and api/dashboard.ts with version filtering under the strategy selector, including All versions and Legacy / unknown. Reuse the Run evaluation display for grouped metrics, calibration and research diagnostics. Show baseline and candidate results on fresh comparable games separately from overall version summaries.
+  - Dependencies: BE-07, FE-03.
+  - Acceptance criteria: Update financial charts, recent results and evaluation together. Show denominators, mean confidence, observed rate, per-bin gap, sparse counts below 30 and em dashes for unavailable rates. Show trace coverage, calls on failed games and zero-budget utilization. Label shared games as paired, disclose unmatched/sample counts and exclude reflected games from held-out comparison.
+  - Validation: Test quick filter changes and stale responses, mismatched versions, mixed contracts, empty bins, 100% confidence, unequal populations, and unchanged financial totals for All versions.
+  - Completion notes: Pending implementation.
+- [ ] FE-05 — Launch and revisit a reflection
+  - Status: `not_started`
+  - Scope: Add a Reflections view in Strategy Manager. Select a completed Run showing its version description and settled eligible count. Display independent reflection settings from its review base. Submit an idempotent job, poll status while open, and restore a job from history after navigation.
+  - Dependencies: FE-01, BE-08.
+  - Acceptance criteria: Show selected-run and cumulative counts separately. Display a prominent warning below 30 eligible predictions and allow the reviewer to proceed. Zero eligible evidence yields an understandable empty finding. Render queued, running, failed/retry and completed states. Simply viewing a job never launches another.
+  - Validation: Test counts 0/29/30, repeated submit, stale responses, reopen during processing, unavailable evidence and failed job recovery.
+  - Completion notes: Pending implementation.
+- [ ] FE-06 — Review evidence and approve individual sections
+  - Status: `not_started`
+  - Scope: Show findings grouped by research efficiency, evidence interpretation, confidence calibration and reasoning themes. Expose linked saved evidence, theme aliases/excerpts, signed and weighted counts, conflicts, uncertainty and per-forecast Brier where available. Provide a section diff with accept, edit and reject controls, plus whole-candidate rejection.
+  - Dependencies: FE-05, BE-09.
+  - Acceptance criteria: A reviewer can publish only selected edits with a required description and at least one real change. Show the resulting version and reflection provenance. Show rejected or no-change findings when revisiting. On stale source or latest version, preserve the review for comparison and launch a fresh candidate before approval.
+  - Validation: Test partial approval, edited replacement, no change, missing description, stale evidence, replay and rejection. Check keyboard operation and narrow screens.
+  - Completion notes: Pending implementation.
+- [ ] FE-07 — Verify version-to-reflection flow end to end
+  - Status: `not_started`
+  - Scope: Use the existing Playwright disposable-backend harness with the BE-10 deterministic fixture. Drive the real APIs from the UI, from creating a labeled version through approving a successor and comparing fresh simulated outcomes.
+  - Dependencies: FE-01 through FE-06, BE-10.
+  - Acceptance criteria: Reopening the original Run shows its original version, accepted Bet, abstained forecast and saved research. New Runs can select the successor. Dashboard and detail agree for identical populations. All views have loading, empty, failure and retry handling appropriate to their actions.
+  - Validation: Run the frontend production build and Playwright suite, including the complete workflow at desktop and narrow widths without provider credentials.
+  - Completion notes: Pending implementation.
+
+## Loop log
+
+- 2026-11-29 — Planning only. Checked design 7 against the hash-routed Games, Runs and Dashboard pages and their API modules. Completed task IDs: none. Browser validation pending implementation. No planning blockers. Start FE-01 against BE-02.
