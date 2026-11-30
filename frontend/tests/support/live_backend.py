@@ -40,6 +40,8 @@ def fixture_worker(database, ready, control_path):
 
     def search_response(request):
         query = request.url.params["q"]
+        if controls().get(query, {}).get('mode') == 'search_error':
+            return httpx.Response(500, json={'error': 'controlled search failure'})
         rows = [] if controls().get(query, {}).get('mode') == 'research_failed' else [
             dict(title='Fictional fixture evidence', url='https://example.test/football',
                  description='Controlled fictional teams have comparable recent form.')]
@@ -90,7 +92,8 @@ def fixture_worker(database, ready, control_path):
                                      if '"untrusted_evidence"' in message['content']), None)
             if evidence_message is not None:
                 evidence = json.loads(evidence_message)['untrusted_evidence']
-                assert evidence[0]['url'] == 'https://example.test/football'
+                if evidence:
+                    assert evidence[0]['url'] == 'https://example.test/football'
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
                 confidence=controls().get(game_id, {}).get('confidence', 65),
@@ -126,6 +129,29 @@ def guarded_engine_from_database(database):
 def guarded_engine(metadata):
     database = json.loads(metadata.read_text())['database']
     return guarded_engine_from_database(database)
+
+
+def seed_saved_quotes(engine):
+    """Give fictional spreads persisted paired provenance for held-out tests."""
+    from app.models import QuoteObservation, RefreshRun, WeeklyRefreshBucket
+    from hashlib import sha256
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session, session.begin():
+        bucket = WeeklyRefreshBucket(week_start=now, week_end=now + timedelta(days=7))
+        session.add(bucket)
+        session.flush()
+        refresh = RefreshRun(bucket_id=bucket.id, started_at=now,
+                             deadline_at=now + timedelta(seconds=45), status='succeeded', finished_at=now)
+        session.add(refresh)
+        session.flush()
+        for game in session.scalars(select(Game)):
+            for market in game.markets:
+                home = next(s for s in market.selections if s.side == game.home_team)
+                away = next(s for s in market.selections if s.side == game.away_team)
+                session.add(QuoteObservation(game_id=game.id, market_id=market.id, run_id=refresh.id,
+                    external_event_id='fictional-' + str(game.id), bookmaker='Fictional fixture bookmaker',
+                    home_line=home.line, away_line=away.line, home_price=home.price, away_price=away.price,
+                    fetched_at=now, content_hash=sha256(str(market.id).encode()).hexdigest(), is_current=True))
 
 
 async def serve_fixture(args, database):
@@ -289,6 +315,8 @@ def main():
     parser.add_argument('--origin', default='http://127.0.0.1:5187')
     parser.add_argument('--agent-worker', action='store_true',
                         help='Run the durable worker with controlled local model/search transports')
+    parser.add_argument('--saved-quotes', action='store_true',
+                        help='Seed paired fictional quote provenance for comparable populations')
     parser.add_argument('--mutate-run')
     parser.add_argument('--restore-run')
     parser.add_argument('--inspect-run')
@@ -308,7 +336,7 @@ def main():
                     raise ValueError('Controls require known fictional game IDs')
                 for value in values.values():
                     if (not isinstance(value, dict) or not value.keys() <= {'mode', 'hold_attempt', 'confidence'}
-                        or value.get('mode') not in {None, 'retry_once', 'unavailable', 'invalid', 'research_failed'}
+                        or value.get('mode') not in {None, 'retry_once', 'unavailable', 'invalid', 'research_failed', 'search_error'}
                         or ('confidence' in value and (type(value['confidence']) is not int or not 0 <= value['confidence'] <= 100))
                         or value.get('hold_attempt') not in {None, 1, 2}):
                         raise ValueError('Invalid transport control')
@@ -379,6 +407,8 @@ def main():
                     selection.line = Decimal('0.00')
                     selection.price = Decimal('1.9500')
         seed_demo(engine, games)
+        if args.saved_quotes:
+            seed_saved_quotes(engine)
         seed_strategy(engine)
         seed_agent_strategy(engine)
         # The shared acceptance fixture starts with complete immutable baselines.

@@ -1,6 +1,6 @@
 # Design 7, part 1 — Backend
 
-Area status: `in_progress`
+Area status: `complete`
 
 ## Objective
 
@@ -71,13 +71,13 @@ Make a simulated forecast reproducible from its saved strategy version and sprea
   - Acceptance criteria: Check ownership, base hashes, current evidence revisions and latest version inside the publish transaction. Require at least one real config change and validate the full assembled snapshot. Save exactly one successor and approval link on replay. Reject stale review with 409 and require a fresh candidate against the current base/evidence. Retain rejected proposals and never automatically promote a finding.
   - Validation: Test partially accepted/edited sections, no-op, malformed, stale settlement/hash/latest, rejection, concurrent approvals and reply replay. Verify prediction settings remain unchanged by analytical section approval.
   - Completion notes: Implemented selective reflection approval, immutable rejection audit, stale-review checks, and atomic successor publication with replay protection. Extended acceptance fixtures and concurrency tests. Focused checks: 37 passed, 28 PostgreSQL tests skipped; whitespace passed. Runner verification required: Docker access denied locally; full suite encounters missing ollama dependency. No Git operations or protected-file edits performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/models.py, backend/app/reflections.py, backend/app/routes.py, backend/tests/test_migrations.py, backend/tests/test_reflections.py, backend/tests/test_resolution_handoff.py, frontend/tests/support/live_backend.py, migrations/versions/0015_reflection_reviews.py, progress/7_1_evaluation_and_reflection/backend/plan.md, ralph/evaluation-backend.progress.json. Logs: .git/ralph/85a0979faf982d3b/BE-09-015.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
-- [ ] BE-10 — Verify the full simulation and held-out comparison
-  - Status: `not_started`
+- [x] BE-10 — Verify the full simulation and held-out comparison
+  - Status: complete
   - Scope: Extend the disposable PostgreSQL integration fixture with deterministic local-model and search doubles. Exercise the public version → Run → settle → evaluate → reflect → approve sequence, then execute baseline and successor against fresh comparable fixtures.
   - Dependencies: BE-09.
   - Acceptance criteria: The original Run still resolves the same version, evidence and saved prices. The comparison excludes reflected games, labels overlap and denominators, and returns Brier, win percentage, coverage and search consumption for each version. No live provider spend.
   - Validation: Run migrations, backend tests and the fixture end to end including an abstention, accepted Bet, failed trace and corrected outcome.
-  - Completion notes: Pending implementation.
+  - Completion notes: Added full simulation and held-out comparison acceptance coverage with deterministic model/search doubles, saved quote provenance, abstention, failed trace, corrected outcome, and immutable source checks. Whitespace passes; focused tests: 9 passed, 7 skipped. Full verification awaits runner: Docker unavailable locally and ollama dependency missing. No protected files or Git state edited. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/tests/test_resolution_handoff.py, frontend/tests/support/live_backend.py, progress/7_1_evaluation_and_reflection/backend/plan.md, ralph/evaluation-backend.progress.json. Logs: .git/ralph/85a0979faf982d3b/BE-10-016.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
 
 ## Loop log
 
@@ -144,4 +144,11 @@ Make a simulated forecast reproducible from its saved strategy version and sprea
 - Completed tasks: BE-09.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Implemented selective reflection approval, immutable rejection audit, stale-review checks, and atomic successor publication with replay protection. Extended acceptance fixtures and concurrency tests. Focused checks: 37 passed, 28 PostgreSQL tests skipped; whitespace passed. Runner verification required: Docker access denied locally; full suite encounters missing ollama dependency. No Git operations or protected-file edits performed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-11-30 03:14 UTC — BE-10 Ralph execution
+
+- Completed tasks: BE-10.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Added full simulation and held-out comparison acceptance coverage with deterministic model/search doubles, saved quote provenance, abstention, failed trace, corrected outcome, and immutable source checks. Whitespace passes; focused tests: 9 passed, 7 skipped. Full verification awaits runner: Docker unavailable locally and ollama dependency missing. No protected files or Git state edited.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
