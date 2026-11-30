@@ -60,6 +60,17 @@ input:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 a { color: #176451; overflow-wrap: anywhere; }
 a:focus-visible { outline: 3px solid #2563eb; outline-offset: 4px; }
 .main-nav { max-width: 1040px; margin: auto; padding: 20px 24px 0; display: flex; gap: 24px; }
+.main-nav { flex-wrap: wrap; }
+.strategy-manager label { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.strategy-manager input, .strategy-manager select, .strategy-manager textarea { min-width: 0; max-width: 100%; padding: 10px; border: 1px solid #9bacb5; border-radius: 6px; font: inherit; color: inherit; background: white; }
+.strategy-manager textarea { width: 100%; min-height: 120px; resize: vertical; }
+.strategy-manager fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.strategy-manager h3 { margin-top: 24px; }
+.strategy-manager button { margin-right: 12px; }
+.version-history { padding-left: 20px; overflow-wrap: anywhere; }
+.version-history li { margin-bottom: 20px; }
+.conflict-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }
+textarea:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 .main-nav a { padding: 8px 0; text-decoration: none; }
 .main-nav a[aria-current] { font-weight: 700; border-bottom: 2px solid #176451; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0 12px; }

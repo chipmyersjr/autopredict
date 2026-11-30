@@ -24,3 +24,31 @@ async function read<T>(path: string, signal: AbortSignal): Promise<T> {
   return response.json()
 }
 export const getStrategies = (signal: AbortSignal) => read<Strategy[]>('/strategies', signal)
+
+export const promptSections = ['role', 'research', 'evidence', 'prediction', 'confidence', 'reasoning'] as const
+export interface AgentConfig {
+  model: string; temperature: number; max_searches_per_game: number
+  max_searches_per_run: number | null; min_confidence: number; max_iterations: number
+  system_prompt: Record<typeof promptSections[number], string>
+  prompt_assembly_revision: 'sections-v1'; probability_contract_revision: 'decisive-spread-v1'
+  reflection_model: string; reflection_temperature: number; reflection_prompt: string
+}
+export interface StrategyVersion {
+  id: string; strategy_id: string; version_number: number; description: string
+  config: AgentConfig | Record<string, never>; parent_version_id: string | null
+  reflection_id: string | null; created_at: string
+  evaluation?: { all_forecasts: { forecast_count: number; probability_contracts: Record<string, { brier: number | null; scored_count: number }> } }
+}
+export const getStrategyVersions = (id: string, signal: AbortSignal) => read<StrategyVersion[]>(`/strategies/${encodeURIComponent(id)}/versions`, signal)
+export class VersionSaveError extends Error {
+  constructor(public status: number) {
+    super(status === 409 ? 'Latest version changed. Your draft is preserved; review the latest version before saving again.' : 'Version could not be saved. Check the configuration and try again.')
+  }
+}
+export async function saveStrategyVersion(id: string, body: { description: string; config: StrategyVersion['config']; expected_latest_id: string; parent_version_id: string }, signal: AbortSignal): Promise<StrategyVersion> {
+  const response = await fetch(`${base}/api/strategies/${encodeURIComponent(id)}/versions`, {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+  if (!response.ok) throw new VersionSaveError(response.status)
+  return response.json()
+}

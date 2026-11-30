@@ -1,6 +1,6 @@
 # Design 7, part 1 — Frontend
 
-Area status: `not_started`
+Area status: `in_progress`
 
 ## Objective
 
@@ -8,13 +8,13 @@ Let CHIP choose the exact strategy version for a simulation, inspect forecast ac
 
 ## Implementation checklist
 
-- [ ] FE-01 — Add Strategies navigation, editor and version history
-  - Status: `not_started`
+- [x] FE-01 — Add Strategies navigation, editor and version history
+  - Status: complete
   - Scope: Add #/strategies in App.tsx. Extend api/strategies.ts for immutable history, latest metadata and full-config saves. Show version number, description, forecast count and Brier when available. Provide a draft editor for all design §3 prediction properties, the six ordered analytical sections and the separate reflection settings.
   - Dependencies: BE-02 for editing, BE-07 for metrics.
   - Acceptance criteria: Create a described version or copy a historical snapshot into a new draft. Random only exposes applicable fields. Preserve typed edits on a 409 and show the new latest version for review. Distinguish blank derived run budget from explicit zero. Description required after trimming, at most 250 characters. Discard restores the selected saved snapshot.
   - Validation: Browser-test validation, save/discard, stale saves, historical copy, descriptions, Random, load failures and keyboard navigation.
-  - Completion notes: Pending implementation.
+  - Completion notes: Fixed prompt textarea label associations causing the three reported browser failures. Added exact accessible-name assertions for all six analytical sections and the reflection prompt. Whitespace check passes. Build and browser checks require the runner because local Node is unavailable and Docker access is denied. No progress or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/App.tsx, frontend/src/api/strategies.ts, frontend/src/pages/StrategiesPage.tsx, frontend/src/styles.css, frontend/tests/strategies-live.spec.ts, frontend/tests/strategy-manager.spec.ts, progress/7_1_evaluation_and_reflection/front_end/plan.md, ralph/evaluation-frontend.progress.json. Logs: .git/ralph/24211c8fbf1e9cba/FE-01-003.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
 - [ ] FE-02 — Pin versions in Games and show provenance in Runs
   - Status: `not_started`
   - Scope: Extend GamesPage, DryRunForm and creation-intent recovery to select a strategy then its version. Preselect latest, show number/description and effective settings before finalization, submit strategy_version_id and retain it on uncertain-delivery replay. Show version labels in Run history and detail.
@@ -61,3 +61,10 @@ Let CHIP choose the exact strategy version for a simulation, inspect forecast ac
 ## Loop log
 
 - 2026-11-29 — Planning only. Checked design 7 against the hash-routed Games, Runs and Dashboard pages and their API modules. Completed task IDs: none. Browser validation pending implementation. No planning blockers. Start FE-01 against BE-02.
+
+### 2026-11-30 03:23 UTC — FE-01 Ralph execution
+
+- Completed tasks: FE-01.
+- Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
+- Completion notes: Fixed prompt textarea label associations causing the three reported browser failures. Added exact accessible-name assertions for all six analytical sections and the reflection prompt. Whitespace check passes. Build and browser checks require the runner because local Node is unavailable and Docker access is denied. No progress or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
