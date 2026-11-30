@@ -270,3 +270,42 @@ def test_game_search_budget_survives_retry_and_worker_restart(queued):
     with Session(engine) as session:
         assert session.get(Run, run_id).search_calls == 3
         assert session.get(RunGame, row).search_calls == 3
+
+
+def test_pinned_limits_survive_publication_retry_and_reclaim(queued):
+    from app.agent_services import GameSearchLimit
+    from app.models import StrategyVersion
+    from app.run_worker import reserve_search
+    from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
+    from app.strategy_versions import baseline_config
+
+    engine, run_id = queued
+    seed_agent_strategy(engine)
+    config = baseline_config("agent", "fixture")
+    config.update(max_searches_per_game=2, max_searches_per_run=1)
+    with Session(engine) as session, session.begin():
+        version = StrategyVersion(strategy_id=AGENT_STRATEGY_ID, version_number=2,
+                                  description="Pinned limit", config=config)
+        session.add(version)
+        session.flush()
+        run = session.get(Run, run_id)
+        run.strategy_id = AGENT_STRATEGY_ID
+        run.strategy_version_id = version.id
+    claim = claim_next(engine)
+    row, _, kind, captured = begin_attempt(engine, claim)
+    assert kind == "agent" and captured == config
+    reserve_search(engine, claim)
+    with Session(engine) as session, session.begin():
+        successor = baseline_config("agent", "other-model")
+        session.add(StrategyVersion(strategy_id=AGENT_STRATEGY_ID, version_number=3,
+                                    description="Later publication", config=successor))
+    save_attempt(engine, claim, row, failure="agent_unavailable")
+    expire(engine, run_id)
+    claim = claim_next(engine)
+    retried, _, _, captured = begin_attempt(engine, claim)
+    assert retried == row and captured == config
+    with pytest.raises(GameSearchLimit):
+        reserve_search(engine, claim)
+    with Session(engine) as session:
+        assert session.get(Run, run_id).search_calls == 1
+        assert session.get(RunGame, row).search_calls == 1

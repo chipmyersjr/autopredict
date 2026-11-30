@@ -321,6 +321,9 @@ def main():
     try:
         os.environ['POSTGRES_DB'] = database
         os.environ['CORS_ORIGINS'] = json.dumps([args.origin])
+        # Immutable baselines must name the same local model as the injected
+        # worker transport, independently of the runner's deployment settings.
+        os.environ['OLLAMA_MODEL'] = 'fixture-model'
         command.upgrade(Config(str(ROOT / 'backend/alembic.ini')), 'head')
         engine = create_database_engine(Settings(_env_file=None))
         games = demo_games(date.today())

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
-from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy
+from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion
 from pydantic import ValidationError
 
 from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
@@ -110,11 +110,18 @@ def reserve_search(engine, claim):
             RunGame.run_id == run.id, RunGame.state == "analysing").with_for_update())
         if game is None:
             raise LostClaim()
-        if game.search_calls >= GAME_SEARCH_LIMIT:
+        config = execution_config(session, run)
+        per_game = config.get("max_searches_per_game", GAME_SEARCH_LIMIT)
+        if game.search_calls >= per_game:
             raise GameSearchLimit()
         game_count = session.scalar(select(func.count()).select_from(RunGame).where(RunGame.run_id == run.id))
-        if run.search_calls >= GAME_SEARCH_LIMIT * game_count:
-            raise StopRunResearch("This Run reached its search budget of three per selected game.")
+        budget = game_count * per_game
+        if config.get("max_searches_per_run") is not None:
+            budget = min(budget, config["max_searches_per_run"])
+        if run.search_calls >= budget:
+            if run.strategy_version_id is None:
+                raise StopRunResearch("This Run reached its search budget of three per selected game.")
+            raise GameSearchLimit()
         # All strategies/workers share one locked counter. Include 32 UTC dates
         # so even a 31-day provider billing period overlapping UTC midnight fits.
         account = session.get(Strategy, AGENT_STRATEGY_ID, with_for_update=True)
@@ -136,6 +143,19 @@ def stop_research(engine, claim, message):
     with Session(engine) as session, session.begin():
         run, _ = owned(session, claim)
         run.research_stop_message = message
+
+
+def execution_config(session, run):
+    """Resolve only the immutable creation pin; null pins keep legacy semantics."""
+    if run.strategy_version_id is None:
+        return session.get(Strategy, run.strategy_id).config or {}
+    version = session.get(StrategyVersion, run.strategy_version_id)
+    if version is None or version.strategy_id != run.strategy_id:
+        raise ValueError("Invalid Run version pin")
+    if session.get(Strategy, run.strategy_id).type == "agent":
+        from app.schemas import AgentVersionConfig
+        return AgentVersionConfig.model_validate(version.config).model_dump()
+    return version.config
 
 
 def begin_attempt(engine, claim):
@@ -164,7 +184,7 @@ def begin_attempt(engine, claim):
             row.prediction_input = encode_input(value)
             row.validated_prediction = None
             strategy = session.get(Strategy, run.strategy_id)
-            return row.id, value, strategy.type, strategy.config
+            return row.id, value, strategy.type, execution_config(session, run)
         return None
 
 
