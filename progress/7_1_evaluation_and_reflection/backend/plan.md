@@ -1,6 +1,6 @@
 # Design 7, part 1 — Backend
 
-Area status: `not_started`
+Area status: `in_progress`
 
 ## Objective
 
@@ -8,13 +8,13 @@ Make a simulated forecast reproducible from its saved strategy version and sprea
 
 ## Implementation checklist
 
-- [ ] BE-01 — Store immutable versions and seed baselines
-  - Status: `not_started`
+- [x] BE-01 — Store immutable versions and seed baselines
+  - Status: complete
   - Scope: Extend models.py and migrate forward from 0009. Seed a numbered, described baseline per existing strategy and create a baseline when a strategy is created later. Agent snapshots include all design §3 fields, ordered prompt sections, assembly and probability revisions, and independent reflection settings. Random versions carry a description and no agent settings.
   - Dependencies: None.
   - Acceptance criteria: Existing Bets and Runs survive upgrade. Leave unverifiable Run versions null. Enforce strategy/version pairing, unique numbering, immutable snapshots and referenced-version retention. New baselines use the configured local model, temperatures 0.2, three searches/game, derived run cap, threshold zero and ten model steps.
   - Validation: Upgrade a populated PostgreSQL fixture, rerun the seed, exercise constraints and read historical Agent and Random runs.
-  - Completion notes: Pending implementation.
+  - Completion notes: Implemented immutable strategy versions, idempotent baselines, nullable legacy Run references, database constraints, and acceptance tests. Local checks: 7 passed, 34 PostgreSQL tests skipped; whitespace and mapper checks passed. Runner verification remains required: Docker access is denied, and the local environment lacks ollama. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/models.py, backend/app/seed_strategy.py, backend/app/strategy_versions.py, backend/tests/test_agent_persistence.py, backend/tests/test_migrations.py, backend/tests/test_strategy_versions.py, frontend/tests/support/live_backend.py, migrations/versions/0010_strategy_versions.py, progress/7_1_evaluation_and_reflection/backend/plan.md, ralph/evaluation-backend.progress.json. Logs: .git/ralph/85a0979faf982d3b/BE-01-001.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
 - [ ] BE-02 — Publish versions and pin Run creation
   - Status: `not_started`
   - Scope: Implement GET/POST /strategies/{id}/versions and extend POST /runs plus Run list/detail schemas. Save full validated config, trimmed 1–250 character description, expected_latest_id and optional parent_version_id. Serialize saves under a strategy lock. Copying an old snapshot creates a successor.
@@ -82,3 +82,10 @@ Make a simulated forecast reproducible from its saved strategy version and sprea
 ## Loop log
 
 - 2026-11-29 — Planning only. Reviewed design 7 against migration 0009, worker finalization, settlement and dashboard integration points. Completed task IDs: none. Implementation validation pending. No planning blockers. Start with BE-01.
+
+### 2026-11-30 02:08 UTC — BE-01 Ralph execution
+
+- Completed tasks: BE-01.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Implemented immutable strategy versions, idempotent baselines, nullable legacy Run references, database constraints, and acceptance tests. Local checks: 7 passed, 34 PostgreSQL tests skipped; whitespace and mapper checks passed. Runner verification remains required: Docker access is denied, and the local environment lacks ollama. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.

@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer, Numeric, String, Text, Uuid, func, text, true
+from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String, Text, Uuid, event, func, text, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -98,10 +98,40 @@ class User(Timestamps, Base):
     name: Mapped[str] = mapped_column(String(255))
 
 
+class StrategyVersion(Timestamps, Base):
+    __tablename__ = "strategy_versions"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "version_number", name="uq_strategy_versions_number"),
+        UniqueConstraint("strategy_id", "id", name="uq_strategy_versions_pair"),
+        ForeignKeyConstraint(["strategy_id", "parent_version_id"],
+                             ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             ondelete="RESTRICT", name="fk_strategy_versions_parent"),
+        CheckConstraint("version_number > 0", name="ck_strategy_versions_number"),
+        CheckConstraint("length(description) BETWEEN 1 AND 250 AND description !~ '^[[:space:]]|[[:space:]]$'", name="ck_strategy_versions_description"),
+        CheckConstraint("jsonb_typeof(config) = 'object'", name="ck_strategy_versions_config"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(String(250))
+    config: Mapped[dict] = mapped_column(JSONB)
+    parent_version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+@event.listens_for(Strategy, "after_insert")
+def create_strategy_baseline(mapper, connection, strategy):
+    from app.strategy_versions import seed_baselines
+    seed_baselines(connection, strategy_id=strategy.id)
+
+
 class Run(Timestamps, Base):
     __tablename__ = "runs"
     __table_args__ = (
         UniqueConstraint("user_id", "request_id", name="uq_runs_user_request"),
+        ForeignKeyConstraint(["strategy_id", "strategy_version_id"],
+                             ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             ondelete="RESTRICT", name="fk_runs_strategy_version"),
         CheckConstraint("starting_bankroll > 0 AND stake_per_bet > 0", name="ck_runs_money"),
         CheckConstraint("status IN ('open', 'completed')", name="ck_runs_status"),
         CheckConstraint("execution_status IN ('queued', 'running', 'completed', 'failed')", name="ck_runs_execution_status"),
@@ -115,6 +145,7 @@ class Run(Timestamps, Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"), index=True)
+    strategy_version_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
     request_id: Mapped[UUID] = mapped_column(Uuid)
     request_payload: Mapped[dict] = mapped_column(JSONB)
     name: Mapped[str | None] = mapped_column(String(255))

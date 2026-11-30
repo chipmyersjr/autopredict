@@ -19,7 +19,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from app.database import create_database_engine
-from app.models import Bet, Game, Run, RunGame, Selection, Market
+from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion
+from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
 from app.seed_strategy import seed_strategy, seed_agent_strategy
@@ -333,6 +334,12 @@ def main():
         seed_demo(engine, games)
         seed_strategy(engine)
         seed_agent_strategy(engine)
+        # The shared acceptance fixture starts with complete immutable baselines.
+        with Session(engine) as session:
+            for strategy, version in session.execute(select(Strategy, StrategyVersion).join(
+                    StrategyVersion, StrategyVersion.strategy_id == Strategy.id)):
+                assert version.version_number == 1 and version.description.strip()
+                assert version.config == baseline_config(strategy.type, Settings(_env_file=None).ollama_model)
         seed_user(engine)
         asyncio.run(serve_fixture(args, database))
     finally:
