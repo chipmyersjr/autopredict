@@ -17,6 +17,7 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
+from app.models import Prediction as SavedPrediction
 from pydantic import ValidationError
 
 from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
@@ -222,7 +223,7 @@ def begin_attempt(engine, claim):
         rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
                                .order_by(RunGame.position).with_for_update()).all()
         for row in rows:
-            if row.state in {"predicted", "bet_created", "skipped"}:
+            if row.state in {"predicted", "bet_created", "abstained", "skipped"}:
                 continue
             if run.research_stop_message:
                 row.state, row.skip_reason = "skipped", "research_failed"
@@ -300,7 +301,8 @@ def finalize(engine, claim):
         for game in games:
             set_committed_value(game, "markets", [m for m in markets if m.game_id == game.id])
         by_id = {g.id: g for g in games}
-        decisions, retry = [], False
+        decisions, forecasts, retry = [], [], False
+        config = execution_config(session, run)
         for row in rows:
             if row.state == "skipped":
                 continue
@@ -319,18 +321,53 @@ def finalize(engine, claim):
                 else:
                     row.state, row.skip_reason = "skipped", "quote_changed"
                 continue
-            decisions.append(BetDecision.model_validate(row.validated_prediction))
+            decision = BetDecision.model_validate(row.validated_prediction)
+            # Revalidate staged decisions against the captured selection envelope.
+            # Agent confidence remains required; historical Random nulls stay null.
+            kind = session.get(Strategy, run.strategy_id).type
+            prediction = (AgentDecision if kind == "agent" else Prediction).model_validate(
+                dict(selection_id=decision.selection_id, reasoning=decision.reasoning,
+                     confidence=decision.confidence))
+            if resolve_prediction(fresh, prediction) != decision:
+                raise ValueError("Staged forecast differs from saved quote")
+            accepted = (kind != "agent" or decision.confidence >= config.get("min_confidence", 0))
+            forecasts.append((row, decision, accepted))
+            if accepted:
+                decisions.append(decision)
         if retry:
             return False
         # Acceptance reserved the maximum stake. Recheck before any Bet writes.
         if len(decisions) * run.stake_per_bet > run.starting_bankroll:
             raise ValueError("Run stake exceeds starting bankroll")
+        links = {}
+        for row, decision, accepted in forecasts:
+            game = by_id[row.game_id]
+            provenance = decision.quote_provenance
+            forecast = SavedPrediction(id=uuid4(), run_game_id=row.id,
+                execution_attempt_id=uuid5(row.id, str(row.attempts)),
+                disposition="accepted" if accepted else "abstained",
+                effective_model=config.get("model"),
+                prompt_assembly_revision=config.get("prompt_assembly_revision"),
+                probability_contract_revision=config.get("probability_contract_revision",
+                    "legacy-spread-v1" if decision.confidence is not None else None),
+                selection_id=decision.selection_id, market_id=decision.market_id,
+                side=decision.side, line=decision.line, price=decision.price,
+                confidence=decision.confidence, reasoning=decision.reasoning,
+                home_team=game.home_team, away_team=game.away_team,
+                kickoff_at_prediction=game.start_time, predicted_at=now,
+                observation_id=provenance.observation_id if provenance else None,
+                bookmaker=provenance.bookmaker if provenance else None,
+                source_timestamp=provenance.source_timestamp if provenance else None,
+                fetched_at=provenance.fetched_at if provenance else None)
+            session.add(forecast)
+            links[row.game_id] = forecast.id
+            row.state = "bet_created" if accepted else "abstained"
+        session.flush()  # Forecasts precede the nullable Bet foreign keys.
         DryRunAdapter().record(run, decisions, by_id, run.stake_per_bet, now)
-        for row in rows:
-            if row.state == "predicted":
-                row.state = "bet_created"
-        run.execution_status = "completed" if decisions else "failed"
-        run.execution_message = run.research_stop_message or (None if decisions else "No Bets could be created; see per-game skip reasons.")
+        for bet in run.bets:
+            bet.prediction_id = links[bet.game_id]
+        run.execution_status = "completed" if forecasts else "failed"
+        run.execution_message = run.research_stop_message or (None if forecasts else "No Bets could be created; see per-game skip reasons.")
         run.execution_finished_at = now
         run.execution_owner_token = run.execution_lease_expires_at = None
         return True
@@ -349,8 +386,9 @@ def execution_snapshot(session, run_id, owner):
              for _, g, home, away in records if g is not None]
     states = [g["state"] for g in games]
     return dict(run_id=run.id, status=run.execution_status, total_games=len(games),
-                completed_games=sum(s in {"predicted", "bet_created", "skipped"} for s in states),
-                predicted_games=sum(s in {"predicted", "bet_created"} for s in states),
+                completed_games=sum(s in {"predicted", "bet_created", "abstained", "skipped"} for s in states),
+                predicted_games=sum(s in {"predicted", "bet_created", "abstained"} for s in states),
+                accepted_games=states.count("bet_created"), abstained_games=states.count("abstained"),
                 skipped_games=states.count("skipped"), retrying_games=states.count("retrying"),
                 queued_games=states.count("queued"), games=games, message=run.research_stop_message or run.execution_message)
 

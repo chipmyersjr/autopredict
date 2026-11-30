@@ -18,6 +18,7 @@ def test_evidence_upgrade_cycle_preserves_saved_bets(api, migrated_database):
     _, config = migrated_database
     saved = post(client, body(games)).json()
     legacy_execution_fixture(engine)
+    saved['bets'] = client.get('/api/runs/' + saved['run']['id'] + '/bets').json()
     command.downgrade(config, "0004")
     assert "settlement_game_status" not in {c["name"] for c in inspect(engine).get_columns("bets")}
     command.upgrade(config, "head")

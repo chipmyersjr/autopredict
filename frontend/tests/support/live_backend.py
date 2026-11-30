@@ -19,7 +19,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from app.database import create_database_engine
-from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion
+from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion, Prediction
 from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
@@ -72,7 +72,8 @@ def fixture_worker(database, ready, control_path):
             assert evidence[0]['url'] == 'https://example.test/football'
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
-                confidence=65, reasoning='Controlled fictional research supports this saved spread selection.')))
+                confidence=controls().get(game_id, {}).get('confidence', 65),
+                reasoning='Controlled fictional research supports this saved spread selection.')))
         return httpx.Response(200, json=dict(model='fixture-model', message=message, done=True))
 
     engine = guarded_engine_from_database(database)
@@ -235,7 +236,10 @@ def inspect_run(metadata, run_id):
             rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
                                    .order_by(RunGame.position)).all()
             version = session.get(StrategyVersion, run.strategy_version_id) if run.strategy_version_id else None
+            predictions = session.scalars(select(Prediction).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(RunGame.position)).all()
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
+                              'predictions': [record(prediction) for prediction in predictions],
                               'strategy_version': record(version) if version else None,
                               'games': [record(row) for row in rows]}, default=str))
     finally:
@@ -267,8 +271,9 @@ def main():
                 if not isinstance(values, dict) or not values.keys() <= known:
                     raise ValueError('Controls require known fictional game IDs')
                 for value in values.values():
-                    if (not isinstance(value, dict) or not value.keys() <= {'mode', 'hold_attempt'}
+                    if (not isinstance(value, dict) or not value.keys() <= {'mode', 'hold_attempt', 'confidence'}
                         or value.get('mode') not in {None, 'retry_once', 'unavailable', 'invalid', 'research_failed'}
+                        or ('confidence' in value and (type(value['confidence']) is not int or not 0 <= value['confidence'] <= 100))
                         or value.get('hold_attempt') not in {None, 1, 2}):
                         raise ValueError('Invalid transport control')
                 target = args.metadata.with_suffix('.control.json')

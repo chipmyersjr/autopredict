@@ -12,7 +12,7 @@ from app.predictors import AgentDecision, Prediction
 from app.run_worker import begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import AGENT_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_agent_strategy, seed_strategy
 from app.strategy_versions import PROMPT_SECTION_ORDER, baseline_config, seed_baselines
-from test_runs import api, body, post
+from test_runs import api, body, post, legacy_forecast_fixture
 from app.schemas import AgentVersionConfig
 from pydantic import ValidationError
 
@@ -141,6 +141,7 @@ def test_unpinned_active_legacy_run_replay_and_execution(api):
     payload, key = body(games), uuid4()
     accepted = post(client, payload, key).json()["run"]
     with engine.begin() as connection:
+        legacy_forecast_fixture(connection)
         connection.execute(text("UPDATE runs SET strategy_version_id=NULL WHERE id=:id"),
                            dict(id=UUID(accepted["id"])))
     baseline = versions(client)[0]
@@ -239,6 +240,7 @@ def test_populated_upgrade_preserves_legacy_run_and_bets(api, migrated_database,
     assert finalize(engine, claim)
     # Model a pre-version Run explicitly; downgrade must never erase a known pin.
     with engine.begin() as connection:
+        legacy_forecast_fixture(connection)
         connection.execute(text("UPDATE runs SET strategy_version_id=NULL WHERE id=:id"),
                            dict(id=UUID(run_id)))
     before_run = client.get(f"/api/runs/{run_id}").json()
@@ -246,11 +248,13 @@ def test_populated_upgrade_preserves_legacy_run_and_bets(api, migrated_database,
     assert before_bets
     command.downgrade(config, "0009")
     with engine.connect() as connection:
-        before = connection.execute(text("SELECT * FROM bets ORDER BY id")).all()
+        before = connection.execute(text("SELECT * FROM bets ORDER BY id")).mappings().all()
     command.upgrade(config, "head")
     command.check(config)
     with engine.connect() as connection:
-        assert connection.execute(text("SELECT * FROM bets ORDER BY id")).all() == before
+        after = connection.execute(text("SELECT * FROM bets ORDER BY id")).mappings().all()
+        assert all(row['prediction_id'] is None for row in after)
+        assert [{k: v for k, v in row.items() if k != 'prediction_id'} for row in after] == before
     with Session(engine) as session:
         assert session.get(Run, UUID(run_id)).strategy_version_id is None
         assert len(session.scalars(select(StrategyVersion)).all()) == (2 if agent else 1)

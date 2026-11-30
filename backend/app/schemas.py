@@ -144,7 +144,7 @@ class BetDecision(BaseModel):
 
 
 ExecutionStatus = Literal["queued", "running", "completed", "failed"]
-GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "skipped"]
+GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
                      "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"]
 
@@ -169,6 +169,8 @@ class ExecutionResponse(BaseModel):
     total_games: int
     completed_games: int
     predicted_games: int
+    accepted_games: int = 0
+    abstained_games: int = 0
     skipped_games: int
     retrying_games: int
     queued_games: int
@@ -296,6 +298,7 @@ class RunResponse(TimestampResponse):
 
 
 class BetResponse(TimestampResponse):
+    prediction_id: UUID | None = None
     confidence: int | None
     id: UUID
     run_id: UUID

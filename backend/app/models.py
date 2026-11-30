@@ -181,7 +181,7 @@ class RunGame(Timestamps, Base):
         UniqueConstraint("run_id", "position", name="uq_run_games_position"),
         CheckConstraint("position >= 0", name="ck_run_games_position"),
         CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed')", name="ck_run_games_skip"),
-        CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'skipped')", name="ck_run_games_state"),
+        CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),
         CheckConstraint("state NOT IN ('analysing', 'retrying', 'predicted') OR attempts > 0", name="ck_run_games_state_attempts"),
@@ -227,10 +227,45 @@ class PredictionSearch(Base):
     evidence_complete: Mapped[bool] = mapped_column(Boolean, server_default="false")
 
 
+class Prediction(Timestamps, Base):
+    """Immutable final forecast, independent of simulated stake exposure."""
+    __tablename__ = "predictions"
+    __table_args__ = (
+        UniqueConstraint("run_game_id", name="uq_predictions_run_game"),
+        CheckConstraint("disposition IN ('accepted', 'abstained')", name="ck_predictions_disposition"),
+        CheckConstraint("confidence BETWEEN 0 AND 100", name="ck_predictions_confidence"),
+        CheckConstraint("price > 1 AND price < 'Infinity'::numeric AND line > '-Infinity'::numeric AND line < 'Infinity'::numeric", name="ck_predictions_quote"),
+        CheckConstraint("reasoning IS NULL OR (length(reasoning) BETWEEN 1 AND 1000 AND reasoning !~ '^[[:space:]]|[[:space:]]$')", name="ck_predictions_reasoning"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id", ondelete="RESTRICT"))
+    execution_attempt_id: Mapped[UUID] = mapped_column(Uuid)
+    disposition: Mapped[str] = mapped_column(String(20))
+    effective_model: Mapped[str | None] = mapped_column(String(200))
+    prompt_assembly_revision: Mapped[str | None] = mapped_column(String(50))
+    probability_contract_revision: Mapped[str | None] = mapped_column(String(50))
+    selection_id: Mapped[UUID] = mapped_column(ForeignKey("selections.id", ondelete="RESTRICT"))
+    market_id: Mapped[UUID] = mapped_column(ForeignKey("markets.id", ondelete="RESTRICT"))
+    side: Mapped[str] = mapped_column(String(100))
+    line: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    confidence: Mapped[int | None] = mapped_column(Integer)
+    reasoning: Mapped[str | None] = mapped_column(String(1000))
+    home_team: Mapped[str] = mapped_column(String(255))
+    away_team: Mapped[str] = mapped_column(String(255))
+    kickoff_at_prediction: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observation_id: Mapped[UUID | None] = mapped_column(Uuid)
+    bookmaker: Mapped[str | None] = mapped_column(String(255))
+    source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Bet(Timestamps, Base):
     __tablename__ = "bets"
     __table_args__ = (
         UniqueConstraint("run_id", "game_id", name="uq_bets_run_game"),
+        UniqueConstraint("prediction_id", name="uq_bets_prediction"),
         CheckConstraint("stake > 0 AND price > 1", name="ck_bets_money"),
         CheckConstraint("status IN ('open', 'won', 'lost', 'pushed', 'void')", name="ck_bets_status"),
         CheckConstraint("result IN ('won', 'lost', 'pushed', 'void')", name="ck_bets_result"),
@@ -252,6 +287,7 @@ class Bet(Timestamps, Base):
         CheckConstraint("confidence BETWEEN 0 AND 100", name="ck_bets_confidence"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    prediction_id: Mapped[UUID | None] = mapped_column(ForeignKey("predictions.id", ondelete="RESTRICT"))
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id", ondelete="RESTRICT"), index=True)
     selection_id: Mapped[UUID] = mapped_column(ForeignKey("selections.id", ondelete="RESTRICT"), index=True)
     game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), index=True)
