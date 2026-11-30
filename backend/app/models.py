@@ -147,6 +147,19 @@ class Reflection(Timestamps, Base):
     error: Mapped[str | None] = mapped_column(String(100))
 
 
+class ReflectionReview(Timestamps, Base):
+    __tablename__ = "reflection_reviews"
+    __table_args__ = (
+        CheckConstraint("(action = 'approved' AND approval_version_id IS NOT NULL) OR "
+                        "(action = 'rejected' AND approval_version_id IS NULL)", name="ck_review_action"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    reflection_id: Mapped[UUID] = mapped_column(ForeignKey("reflections.id"), unique=True)
+    action: Mapped[str] = mapped_column(String(20))
+    request_payload: Mapped[dict] = mapped_column(JSONB)
+    approval_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("strategy_versions.id"), unique=True)
+
+
 class ReflectionTheme(Timestamps, Base):
     __tablename__ = "reflection_themes"
     __table_args__ = (UniqueConstraint("strategy_id", "name", name="uq_reflection_theme_name"),)

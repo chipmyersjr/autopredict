@@ -60,6 +60,178 @@ def test_section_hashes_and_cumulative_references():
     assert reflection.digest(selected) == reflection.digest(reflection.freeze(selected))
 
 
+class ReviewDouble:
+    async def chat(self, **kwargs):
+        import json
+        snapshot = json.loads(kwargs['messages'][1]['content'])['snapshot']
+        value = output(snapshot['observations'])
+        refs = value['themes'][0]['evidence']
+        value['findings'] = [dict(group=group, explanation='Conflicting evidence; no change needed.', evidence=refs)
+            for group in ('research_efficiency', 'evidence_interpretation', 'confidence_calibration', 'reasoning_themes')]
+        value['replacements'] = [dict(section=section, original_hash=reflection.digest(snapshot['base_prompt'][section]),
+            replacement=snapshot['base_prompt'][section] + ' Acknowledge evidence gaps.',
+            explanation='Cautious diagnostic association.', expected_effect='Better uncertainty reporting.',
+            uncertainty='Sparse evidence.', evidence=refs) for section in ('confidence', 'research')]
+        return SimpleNamespace(message=SimpleNamespace(content=json.dumps(value), tool_calls=None))
+
+
+def candidate(client, engine, run_id):
+    job = start(client, run_id).json()
+    execute(engine, ReviewDouble())
+    job = client.get('/api/reflections/' + job['id']).json()
+    proposal = job['result']['replacements'][0]
+    payload = dict(description='Reviewed calibration guidance', expected_latest_id=job['base_version_id'],
+        selected_replacements=[dict(section=proposal['section'], original_hash=proposal['original_hash'])])
+    return job, payload
+
+
+def test_partial_edited_approval_replay_and_immutable_audit(agent_run):
+    from app.models import StrategyVersion, ReflectionReview
+    from sqlalchemy.exc import DBAPIError
+    client, engine, run_id = agent_run
+    job, payload = candidate(client, engine, run_id)
+    payload['selected_replacements'][0]['replacement'] = 'Account explicitly for conflicting evidence.'
+    url = '/api/reflections/' + job['id'] + '/approve'
+    result = client.post(url, json=payload)
+    assert result.status_code == 200, result.text
+    assert client.post(url, json=payload).json() == result.json()
+    assert client.post(url, json={**payload, 'description': 'Different'}).status_code == 409
+    assert client.post(url.replace('/approve', '/reject'), json={'reason': 'Discard'}).status_code == 409
+    with Session(engine) as session:
+        version = session.get(StrategyVersion, UUID(result.json()['approval_version_id']))
+        base = session.get(StrategyVersion, UUID(job['base_version_id']))
+        expected = reflection.freeze(base.config)
+        expected['system_prompt']['confidence'] = payload['selected_replacements'][0]['replacement']
+        assert version.config == expected  # All prediction settings and unselected sections unchanged.
+        assert version.parent_version_id == base.id and version.reflection_id == UUID(job['id'])
+        assert session.get(Run, UUID(run_id)).strategy_version_id == base.id
+        assert session.scalar(select(func.count()).select_from(ReflectionReview)) == 1
+        assert session.get(Reflection, UUID(job['id'])).result == job['result']
+        decision = session.scalar(select(ReflectionReview))
+        decision.action = 'rejected'
+        with pytest.raises(DBAPIError):
+            session.commit()
+
+
+def test_approval_rejects_noop_bad_hash_and_malformed(agent_run):
+    client, engine, run_id = agent_run
+    job, payload = candidate(client, engine, run_id)
+    url = '/api/reflections/' + job['id'] + '/approve'
+    selected = payload['selected_replacements'][0]
+    selected['replacement'] = job['snapshot']['base_prompt']['confidence']
+    assert client.post(url, json=payload).status_code == 422
+    selected['replacement'] = 'New guidance'
+    selected['original_hash'] = '0' * 64
+    assert client.post(url, json=payload).status_code == 409
+    selected['original_hash'] = reflection.digest(job['snapshot']['base_prompt']['confidence'])
+    assert client.post(url, json={**payload, 'description': ' '}).status_code == 422
+    assert client.post(url, json={**payload, 'selected_replacements': []}).status_code == 422
+    assert client.post(url, json={**payload, 'temperature': .5}).status_code == 422
+    assert client.post(url, json={**payload, 'selected_replacements': [selected, selected]}).status_code == 422
+    selected['section'] = 'role'
+    assert client.post(url, json=payload).status_code == 422
+    assert client.get('/api/reflections/' + job['id']).json()['approval_version_id'] is None
+
+
+@pytest.mark.parametrize('change', ['settlement', 'latest', 'snapshot_hash'])
+def test_stale_review_requires_fresh_candidate(agent_run, change):
+    client, engine, run_id = agent_run
+    job, payload = candidate(client, engine, run_id)
+    if change == 'settlement':
+        with Session(engine) as session, session.begin():
+            game = session.scalar(select(Game).where(Game.status == 'completed'))
+            game.home_score, game.away_score = 0, 31
+        assert client.post(f'/api/runs/{run_id}/settle').status_code == 200
+    elif change == 'latest':
+        response = client.post(f'/api/strategies/{AGENT_STRATEGY_ID}/versions', json=dict(
+            description='New base', config=job['snapshot']['base_config'],
+            expected_latest_id=job['base_version_id']))
+        assert response.status_code == 201, response.text
+    else:
+        # Corrupted in-memory review inputs must fail without weakening database immutability.
+        with Session(engine) as session:
+            original = session.get(Reflection, UUID(job['id']))
+            original.snapshot['base_prompt']['confidence'] = 'Corrupt base'
+            with pytest.raises(Exception) as caught:
+                reflection.review(session, original.id, original.user_id, reflection.ReflectionApprove(**payload))
+            assert caught.value.status_code == 409
+        return
+    response = client.post('/api/reflections/' + job['id'] + '/approve', json=payload)
+    assert response.status_code == 409, response.text
+    if change == 'latest':
+        # Explicitly regenerate against the latest base, preserving the source pin.
+        latest_id = client.get(f'/api/strategies/{AGENT_STRATEGY_ID}/versions').json()[0]['id']
+        fresh = start(client, run_id, review_base_version_id=latest_id)
+        assert fresh.status_code == 202, fresh.text
+        execute(engine, ReviewDouble())
+        regenerated = client.get('/api/reflections/' + fresh.json()['id']).json()
+        assert regenerated['snapshot']['source_version_id'] == job['base_version_id']
+        selected = regenerated['result']['replacements'][0]
+        approved = client.post('/api/reflections/' + regenerated['id'] + '/approve', json=dict(
+            description='Fresh review against latest base', expected_latest_id=latest_id,
+            selected_replacements=[dict(section=selected['section'], original_hash=selected['original_hash'])]))
+        assert approved.status_code == 200, approved.text
+
+
+def test_rejection_retains_candidate_and_ownership(agent_run, monkeypatch):
+    client, engine, run_id = agent_run
+    job, payload = candidate(client, engine, run_id)
+    url = '/api/reflections/' + job['id']
+    other = uuid4()
+    monkeypatch.setattr('app.routes.local_user', lambda _: other)
+    assert client.post(url + '/approve', json=payload).status_code == 404
+    assert client.post(url + '/reject', json={'reason': 'Declined'}).status_code == 404
+    monkeypatch.undo()
+    response = client.post(url + '/reject', json={'reason': 'Insufficient support'})
+    assert response.status_code == 200, response.text
+    assert client.post(url + '/reject', json={'reason': 'Insufficient support'}).json() == response.json()
+    assert response.json()['result'] == job['result']
+    assert response.json()['review']['action'] == 'rejected'
+    assert client.post(url + '/approve', json=payload).status_code == 409
+
+
+def test_concurrent_approvals_publish_once(agent_run):
+    from concurrent.futures import ThreadPoolExecutor
+    from app.models import StrategyVersion, ReflectionReview
+    client, engine, run_id = agent_run
+    job, payload = candidate(client, engine, run_id)
+    with Session(engine) as session:
+        owner = session.get(Reflection, UUID(job['id'])).user_id
+    def approve(_):
+        with Session(engine) as session:
+            return reflection.review(session, UUID(job['id']), owner, reflection.ReflectionApprove(**payload))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(approve, range(2)))
+    assert results[0]['approval_version_id'] == results[1]['approval_version_id']
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(StrategyVersion).where(
+            StrategyVersion.reflection_id == UUID(job['id']))) == 1
+        assert session.scalar(select(func.count()).select_from(ReflectionReview)) == 1
+
+
+def test_competing_candidates_cannot_both_publish(agent_run):
+    from concurrent.futures import ThreadPoolExecutor
+    from fastapi import HTTPException
+    from app.models import StrategyVersion
+    client, engine, run_id = agent_run
+    candidates = [candidate(client, engine, run_id) for _ in range(2)]
+    with Session(engine) as session:
+        owner = session.get(Reflection, UUID(candidates[0][0]['id'])).user_id
+    def approve(item):
+        job, payload = item
+        with Session(engine) as session:
+            try:
+                reflection.review(session, UUID(job['id']), owner, reflection.ReflectionApprove(**payload))
+                return 200
+            except HTTPException as error:
+                return error.status_code
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(approve, candidates)) == [200, 409]
+    with Session(engine) as session:
+        assert session.scalar(select(func.count()).select_from(StrategyVersion).where(
+            StrategyVersion.reflection_id.in_([UUID(job['id']) for job, _ in candidates]))) == 1
+
+
 @pytest.fixture
 def agent_run(api):
     client, engine, games = api

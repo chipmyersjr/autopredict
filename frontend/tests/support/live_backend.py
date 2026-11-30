@@ -55,8 +55,17 @@ def fixture_worker(database, ready, control_path):
             rows = context['observations']
             refs = [dict(prediction_id=str(r['prediction_id'] or r['run_game_id']),
                          excerpt=r['reasoning']) for r in rows]
+            from app.reflections import digest
             output = dict(themes=[dict(name='Saved spread evidence', aliases=['Spread evidence'],
-                                      evidence=refs)] if refs else [], findings=[], replacements=[])
+                                      evidence=refs)] if refs else [],
+                findings=[dict(group=group, explanation='Sparse fictional evidence; no causal conclusion.',
+                    evidence=refs) for group in ('research_efficiency', 'evidence_interpretation',
+                    'confidence_calibration', 'reasoning_themes')] if refs else [],
+                replacements=[dict(section='confidence',
+                    original_hash=digest(context['base_prompt']['confidence']),
+                    replacement=context['base_prompt']['confidence'] + ' Explicitly acknowledge evidence gaps.',
+                    explanation='A cautious fixture proposal for human review.', expected_effect='More explicit uncertainty.',
+                    uncertainty='Small fictional sample; improvement unproven.', evidence=refs)] if refs else [])
             return httpx.Response(200, json=dict(model='fixture-model', done=True,
                 message=dict(role='assistant', content=json.dumps(output))))
         context = json.loads(messages[1]['content'])
@@ -256,7 +265,7 @@ def inspect_run(metadata, run_id):
             traces = session.scalars(select(PredictionSearch).join(RunGame).where(
                 RunGame.run_id == run.id).order_by(PredictionSearch.reserved_at, PredictionSearch.search_number)).all()
             from app.evaluation import evaluate
-            from app.models import Reflection
+            from app.models import Reflection, ReflectionReview
             evaluation = evaluate(session, [Run.id == run.id, Run.user_id == run.user_id])
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
                               'predictions': [record(prediction) for prediction in predictions],
@@ -266,6 +275,8 @@ def inspect_run(metadata, run_id):
                               'strategy_version': record(version) if version else None,
                               'reflections': [record(job) for job in session.scalars(select(Reflection).where(
                                   Reflection.source_run_id == run.id))],
+                              'reflection_reviews': [record(review) for review in session.scalars(
+                                  select(ReflectionReview).join(Reflection).where(Reflection.source_run_id == run.id))],
                               'games': [record(row) for row in rows]}, default=str))
     finally:
         engine.dispose()

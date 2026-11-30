@@ -30,7 +30,8 @@ from app.schemas import SettlementResponse
 from app.schemas import DashboardResponse
 from app.dashboard import read_dashboard
 from app.evaluation import evaluate, run_filters, searches, observations, summarize, diagnostics
-from app.reflections import ReflectionCreate, create_reflection, view as reflection_view
+from app.reflections import (ReflectionCreate, create_reflection, view as reflection_view,
+    ReflectionApprove, ReflectionReject, review)
 from app.models import Reflection
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
@@ -63,6 +64,16 @@ def reflection_detail(reflection_id: UUID, session: DatabaseSession):
     if job is None:
         raise HTTPException(404, 'Reflection not found')
     return reflection_view(session, job)
+
+
+@router.post('/reflections/{reflection_id}/approve', tags=['Strategies'])
+def approve_reflection(reflection_id: UUID, body: ReflectionApprove, session: DatabaseSession):
+    return review(session, reflection_id, local_user(session), body)
+
+
+@router.post('/reflections/{reflection_id}/reject', tags=['Strategies'])
+def reject_reflection(reflection_id: UUID, body: ReflectionReject, session: DatabaseSession):
+    return review(session, reflection_id, local_user(session), body, reject=True)
 
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])

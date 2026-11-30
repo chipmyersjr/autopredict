@@ -220,6 +220,23 @@ def test_http_resolution_handoff(tmp_path, kind, worker):
                     assert client.post(reflection_path, json=reflection_input,
                         headers=reflection_headers).json()['id'] == reflection_id
                     assert client.get(reflection_path).json()[0]['id'] == reflection_id
+                    proposal = reflected['result']['replacements'][0]
+                    approval = dict(description='Reviewed fixture uncertainty guidance',
+                        expected_latest_id=reflected['base_version_id'],
+                        selected_replacements=[dict(section=proposal['section'], original_hash=proposal['original_hash'])])
+                    approval_path = '/api/reflections/' + reflection_id + '/approve'
+                    approved = client.post(approval_path, json=approval)
+                    assert approved.status_code == 200, approved.text
+                    assert client.post(approval_path, json=approval).json() == approved.json()
+                    successor_id = approved.json()['approval_version_id']
+                    versions = client.get('/api/strategies/' + strategy['id'] + '/versions').json()
+                    successor = next(v for v in versions if v['id'] == successor_id)
+                    assert successor['parent_version_id'] == reflected['base_version_id']
+                    original_config = reflected['snapshot']['base_config']
+                    expected_config = json.loads(json.dumps(original_config))
+                    expected_config['system_prompt'][proposal['section']] = proposal['replacement']
+                    assert successor['config'] == expected_config
+                    assert client.get(path).json()['strategy_version_id'] == reflected['base_version_id']
                 engine = fixture.guarded_engine(metadata)
                 try:
                     with Session(engine) as session:

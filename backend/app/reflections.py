@@ -89,6 +89,91 @@ class ReflectionOutput(StrictOutput):
     replacements: list[Replacement] = Field(max_length=6)
 
 
+class SelectedReplacement(StrictOutput):
+    section: Literal['role', 'research', 'evidence', 'prediction', 'confidence', 'reasoning']
+    original_hash: str = Field(pattern=r'^[0-9a-f]{64}$')
+    replacement: str | None = Field(default=None, min_length=1, max_length=10000)
+
+
+class ReflectionApprove(StrictOutput):
+    selected_replacements: list[SelectedReplacement] = Field(min_length=1, max_length=6)
+    description: str = Field(min_length=1, max_length=250)
+    expected_latest_id: UUID
+
+
+class ReflectionReject(StrictOutput):
+    reason: str = Field(min_length=1, max_length=2000)
+
+
+def review(session, reflection_id, owner, body, *, reject=False):
+    from app.models import ReflectionReview, Game
+    from app.schemas import AgentVersionConfig
+    from app.strategy_versions import latest_version
+    from pydantic import ValidationError
+
+    job = session.scalar(select(Reflection).where(Reflection.id == reflection_id,
+        Reflection.user_id == owner).with_for_update())
+    if job is None:
+        raise HTTPException(404, 'Reflection not found')
+    payload = freeze(body.model_dump())
+    action = 'rejected' if reject else 'approved'
+    previous = session.scalar(select(ReflectionReview).where(ReflectionReview.reflection_id == job.id))
+    if previous:
+        if previous.action != action or previous.request_payload != payload:
+            raise HTTPException(409, 'Reflection already reviewed with different input')
+        return view(session, job)
+    if job.status != 'completed':
+        raise HTTPException(409, 'Reflection must be completed before review')
+    version = None
+    if not reject:
+        session.scalar(select(Strategy).where(Strategy.id == job.strategy_id).with_for_update())
+        # Settlement locks Games before Runs. Lock all frozen populations in that
+        # same order so evidence cannot change between verification and commit.
+        run_ids = {UUID(str(r['run_id'])) for r in
+            job.snapshot['observations'] + job.snapshot['cumulative']['evidence']}
+        run_ids.add(job.source_run_id)
+        game_ids = select(RunGame.game_id).where(RunGame.run_id.in_(run_ids))
+        session.scalars(select(Game).where(Game.id.in_(game_ids)).order_by(Game.id).with_for_update()).all()
+        session.scalars(select(Run).where(Run.id.in_(run_ids)).order_by(Run.id).with_for_update()).all()
+        latest = latest_version(session, job.strategy_id)
+        base = session.get(StrategyVersion, job.base_version_id)
+        if (latest is None or latest.id != body.expected_latest_id or latest.id != base.id
+                or base.config != job.snapshot['base_config'] or digest(job.snapshot) != job.fingerprint
+                or stale(session, job)):
+            raise HTTPException(409, 'Stale review; generate a fresh candidate against current base and evidence')
+        try:
+            output = validate_output(job.snapshot, {k: job.result[k] for k in ('themes', 'findings', 'replacements')})
+        except (ValueError, KeyError):
+            raise HTTPException(409, 'Invalid candidate; generate a fresh reflection') from None
+        proposals = {p.section: p for p in output.replacements}
+        config = freeze(base.config)
+        seen = set()
+        for selected in body.selected_replacements:
+            proposal = proposals.get(selected.section)
+            if selected.section in seen or proposal is None:
+                raise HTTPException(422, 'Select each proposed section at most once')
+            seen.add(selected.section)
+            if selected.original_hash != digest(config['system_prompt'][selected.section]):
+                raise HTTPException(409, 'Stale section hash; generate a fresh candidate')
+            config['system_prompt'][selected.section] = selected.replacement or proposal.replacement
+        try:
+            config = AgentVersionConfig.model_validate(config).model_dump()
+        except ValidationError:
+            raise HTTPException(422, 'Invalid assembled configuration') from None
+        if config == base.config:
+            raise HTTPException(422, 'Approval requires an actual configuration change')
+        version = StrategyVersion(strategy_id=job.strategy_id, version_number=latest.version_number + 1,
+            description=body.description, config=config, parent_version_id=base.id, reflection_id=job.id)
+        session.add(version)
+        session.flush()
+    session.add(ReflectionReview(reflection_id=job.id, action=action, request_payload=payload,
+        approval_version_id=version.id if version else None))
+    session.flush()
+    result = view(session, job)
+    session.commit()
+    return result
+
+
 def current_rows(session, job):
     return observations(session, [Run.user_id == job.user_id, Run.strategy_id == job.strategy_id,
                                   Run.execution_status == 'completed'])
@@ -144,14 +229,16 @@ def create_reflection(session, strategy_id, owner, body, key):
         raise HTTPException(404, 'Run not found')
     if run.execution_status != 'completed':
         raise HTTPException(409, 'Reflection requires a completed Run')
-    base_id = run.strategy_version_id or body.review_base_version_id
+    base_id = body.review_base_version_id or run.strategy_version_id
     if base_id is None:
         raise HTTPException(422, 'Historical configuration unknown; select an explicit review base version')
-    if run.strategy_version_id and body.review_base_version_id not in (None, run.strategy_version_id):
-        raise HTTPException(422, 'Review base must match the pinned version')
     base = session.get(StrategyVersion, base_id)
     if base is None or base.strategy_id != strategy_id:
         raise HTTPException(422, 'Review base does not belong to strategy')
+    if run.strategy_version_id and base.id != run.strategy_version_id:
+        from app.strategy_versions import latest_version
+        if base.id != latest_version(session, strategy_id).id:
+            raise HTTPException(422, 'A fresh review base must be the latest strategy version')
     from app.schemas import AgentVersionConfig
     config = AgentVersionConfig.model_validate(base.config).model_dump()
     rows = observations(session, [Run.id == run.id, Run.user_id == owner])
@@ -163,6 +250,7 @@ def create_reflection(session, strategy_id, owner, body, key):
                                     Run.execution_status == 'completed'])
     snapshot = freeze(dict(base_prompt=config['system_prompt'], base_config=config,
         base_version_id=base.id, historical_provenance='unknown' if not run.strategy_version_id else 'pinned',
+        source_version_id=run.strategy_version_id,
         reflection_model=config['reflection_model'], reflection_temperature=config['reflection_temperature'],
         reflection_prompt=config['reflection_prompt'], captured_at=db_now(session),
         **sample_summary(rows),
@@ -194,11 +282,15 @@ def stale(session, job):
 
 
 def view(session, job):
+    from app.models import ReflectionReview
+    decision = session.scalar(select(ReflectionReview).where(ReflectionReview.reflection_id == job.id))
     return dict(id=job.id, strategy_id=job.strategy_id, source_run_id=job.source_run_id,
         base_version_id=job.base_version_id, status=job.status, attempts=job.attempts,
         created_at=job.created_at, started_at=job.started_at, finished_at=job.finished_at,
         fingerprint=job.fingerprint, snapshot=job.snapshot, result=job.result, error=job.error,
-        stale=stale(session, job))
+        stale=stale(session, job), approval_version_id=decision.approval_version_id if decision else None,
+        review=dict(action=decision.action, selected_changes=decision.request_payload,
+                    created_at=decision.created_at) if decision else None)
 
 
 def validate_output(snapshot, value):
