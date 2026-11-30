@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "plan": "progress/7_1_evaluation_and_reflection/backend/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "BE-01": {
+      "title": "Store immutable versions and seed baselines",
+      "status": "not_started"
+    },
+    "BE-02": {
+      "title": "Publish versions and pin Run creation",
+      "status": "not_started"
+    },
+    "BE-03": {
+      "title": "Execute the pinned analytical prompt and limits",
+      "status": "not_started"
+    },
+    "BE-04": {
+      "title": "Record prediction-time search evidence",
+      "status": "not_started"
+    },
+    "BE-05": {
+      "title": "Persist accepted and abstained forecasts",
+      "status": "not_started"
+    },
+    "BE-06": {
+      "title": "Settle forecasts and track outcome revisions",
+      "status": "not_started"
+    },
+    "BE-07": {
+      "title": "Serve pooled evaluation, traces and comparable populations",
+      "status": "not_started"
+    },
+    "BE-08": {
+      "title": "Run durable reflections against frozen evidence",
+      "status": "not_started"
+    },
+    "BE-09": {
+      "title": "Review and publish a reflection successor",
+      "status": "not_started"
+    },
+    "BE-10": {
+      "title": "Verify the full simulation and held-out comparison",
+      "status": "not_started"
+    }
+  }
+}
