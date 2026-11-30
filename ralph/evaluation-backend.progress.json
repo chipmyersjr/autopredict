@@ -72,7 +72,28 @@
     },
     "BE-04": {
       "title": "Record prediction-time search evidence",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented durable, fenced search traces with quota-atomic reservations, replay protection, bounded purpose labels, redacted metadata, and immutable completed evidence. Snippet storage remains disabled. Focused checks: 47 passed; syntax, ORM mappings, and whitespace passed. Docker/PostgreSQL verification requires the runner; local ollama dependency is unavailable. No progress or Git-state edits made.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/agent_services.py",
+        "backend/app/models.py",
+        "backend/app/predictors.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_agent_services.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_run_worker.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0011_prediction_searches.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
     },
     "BE-05": {
       "title": "Persist accepted and abstained forecasts",

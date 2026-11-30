@@ -33,7 +33,7 @@ def fixture_worker(database, ready, control_path):
     import httpx
     from app.agent_services import BraveSearch, local_model_client
     from app.predictors import get_predictor
-    from app.run_worker import reserve_search, serve
+    from app.run_worker import SearchRecorder, serve
 
     def controls():
         return json.loads(control_path.read_text()) if control_path.exists() else {}
@@ -86,7 +86,8 @@ def fixture_worker(database, ready, control_path):
                 ready.send(True)
                 ready.close()
                 await serve(engine, lambda kind, config, claim: get_predictor(
-                    kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim)), model=settings.ollama_model))
+                    kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, None,
+                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model))
     try:
         asyncio.run(run())
     finally:

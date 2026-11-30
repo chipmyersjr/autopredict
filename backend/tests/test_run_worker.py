@@ -309,3 +309,98 @@ def test_pinned_limits_survive_publication_retry_and_reclaim(queued):
     with Session(engine) as session:
         assert session.get(Run, run_id).search_calls == 1
         assert session.get(RunGame, row).search_calls == 1
+
+
+def test_search_evidence_crash_replay_retry_and_immutability(queued):
+    from sqlalchemy import select, func
+    from sqlalchemy.exc import DBAPIError
+    from app.agent_services import SearchResult
+    from app.models import PredictionSearch, Strategy
+    from app.run_worker import SearchRecorder
+    from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
+
+    engine, run_id = queued
+    seed_agent_strategy(engine)
+    claim = claim_next(engine)
+    row, *_ = begin_attempt(engine, claim)
+    recorder = SearchRecorder(engine, claim)
+    before_dispatch = recorder.reserve("QB availability token=private", "Availability")
+    dispatched = recorder.reserve("Team efficiency", "Statistics")
+    recorder.dispatch(dispatched)
+    with pytest.raises(LostClaim):
+        recorder.dispatch(dispatched)
+    expire(engine, run_id)
+    next_claim = claim_next(engine)
+    with pytest.raises(LostClaim):
+        recorder.finish(dispatched, "successful", [])
+    assert begin_attempt(engine, next_claim)[0] == row
+    replacement = SearchRecorder(engine, next_claim)
+    with pytest.raises(LostClaim):
+        replacement.dispatch(before_dispatch)
+    final = replacement.reserve("Follow-up", "Injury report")
+    replacement.dispatch(final)
+    replacement.finish(final, "successful", [SearchResult("private title", "https://example.test/report?token=secret#private", "private snippet")] * 8)
+    with Session(engine) as session:
+        traces = session.scalars(select(PredictionSearch).order_by(PredictionSearch.reserved_at)).all()
+        assert [t.id for t in traces] == [before_dispatch, dispatched, final]
+        assert [t.status for t in traces] == ["reserved", "unknown", "successful"]
+        assert [t.search_number for t in traces] == [1, 2, 1]
+        assert traces[0].execution_attempt_id == traces[1].execution_attempt_id != traces[2].execution_attempt_id
+        assert "private" not in traces[0].query
+        assert traces[0].executed_at is None and traces[1].completed_at is None
+        assert traces[2].completed_at >= traces[2].executed_at >= traces[2].reserved_at
+        assert traces[2].results == [{"url": "https://example.test/report"}] * 5
+        assert all(not t.evidence_complete for t in traces)
+        assert session.get(Run, run_id).search_calls == 3
+        assert session.get(RunGame, row).search_calls == 3
+        assert sum(session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage.values()) == 3
+        traces[2].query = "rewrite history"
+        with pytest.raises(DBAPIError):
+            session.commit()
+    save_attempt(engine, next_claim, row, failure="research_failed")
+    with Session(engine) as session:
+        assert session.get(RunGame, row).state == "skipped"
+        assert session.scalar(select(func.count()).select_from(PredictionSearch)) == 3
+    with engine.begin() as connection:
+        with pytest.raises(DBAPIError), connection.begin_nested():
+            connection.execute(text("""
+                INSERT INTO prediction_searches
+                    (id, run_game_id, execution_attempt_id, search_number, query,
+                     research_purpose, reserved_at, results)
+                SELECT :id, run_game_id, execution_attempt_id, search_number, query,
+                       research_purpose, reserved_at, '[]'::jsonb
+                FROM prediction_searches WHERE id = :original
+            """), {"id": uuid4(), "original": before_dispatch})
+
+
+def test_empty_and_failed_http_attempts_are_durable(queued):
+    import httpx
+    from sqlalchemy import select
+    from app.agent_services import BraveSearch, ResearchFailure
+    from app.models import PredictionSearch
+    from app.run_worker import SearchRecorder
+    from app.seed_strategy import seed_agent_strategy
+    from app.settings import Settings
+
+    engine, run_id = queued
+    seed_agent_strategy(engine)
+    claim = claim_next(engine)
+    begin_attempt(engine, claim)
+
+    async def run():
+        for status, payload in [(200, {"web": {"results": []}}), (500, {})]:
+            async with httpx.AsyncClient(transport=httpx.MockTransport(
+                    lambda _: httpx.Response(status, json=payload))) as client:
+                key = Settings(_env_file=None, brave_search_api_key="fixture").brave_search_api_key
+                search = BraveSearch(client, key, None, recorder=SearchRecorder(engine, claim))
+                if status == 200:
+                    assert await search.web_search("availability", purpose="Injuries") == []
+                else:
+                    with pytest.raises(ResearchFailure):
+                        await search.web_search("efficiency", purpose="Statistics")
+    asyncio.run(run())
+    with Session(engine) as session:
+        traces = session.scalars(select(PredictionSearch).order_by(PredictionSearch.search_number)).all()
+        assert [t.status for t in traces] == ["empty", "failed"]
+        assert all(t.results == [] and t.completed_at is not None for t in traces)
+        assert session.get(Run, run_id).search_calls == 2

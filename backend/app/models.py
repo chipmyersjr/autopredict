@@ -202,6 +202,31 @@ class RunGame(Timestamps, Base):
     validated_prediction: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
+class PredictionSearch(Base):
+    __tablename__ = "prediction_searches"
+    __table_args__ = (
+        UniqueConstraint("execution_attempt_id", "search_number", name="uq_prediction_search_number"),
+        CheckConstraint("search_number > 0", name="ck_prediction_search_number"),
+        CheckConstraint("status IN ('reserved', 'unknown', 'successful', 'empty', 'failed')", name="ck_prediction_search_status"),
+        CheckConstraint("length(query) BETWEEN 1 AND 500 AND length(research_purpose) BETWEEN 1 AND 160", name="ck_prediction_search_text"),
+        CheckConstraint("jsonb_typeof(results) = 'array' AND jsonb_array_length(results) <= 5", name="ck_prediction_search_results"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id", ondelete="RESTRICT"), index=True)
+    execution_attempt_id: Mapped[UUID] = mapped_column(Uuid)
+    search_number: Mapped[int] = mapped_column(Integer)
+    query: Mapped[str] = mapped_column(String(500))
+    research_purpose: Mapped[str] = mapped_column(String(160))
+    reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), server_default="reserved")
+    results: Mapped[list] = mapped_column(JSONB, default=list)
+    evidence_complete: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
 class Bet(Timestamps, Base):
     __tablename__ = "bets"
     __table_args__ = (

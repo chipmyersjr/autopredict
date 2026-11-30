@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models import Game, Market, Selection
 
-CORE_TABLES = {"games", "markets", "selections", "strategies", "strategy_versions", "users", "runs", "run_games", "bets"}
+CORE_TABLES = {"games", "markets", "selections", "strategies", "strategy_versions", "users", "runs", "run_games", "bets", "prediction_searches"}
 INGRESS_TABLES = {
     "weekly_refresh_buckets", "refresh_runs", "provider_quota_periods",
     "provider_call_reservations", "provider_calendars", "team_aliases",

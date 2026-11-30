@@ -9,14 +9,14 @@ import signal
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
-from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion
+from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
 from pydantic import ValidationError
 
 from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
@@ -100,7 +100,9 @@ def decode_input(value):
                            tuple(BetDecision.model_validate(s) for s in value["selections"]))
 
 
-def reserve_search(engine, claim):
+def reserve_search(engine, claim, query="Legacy research query unavailable", purpose="General research"):
+    from app.agent_services import validate_research, redact_evidence
+    validate_research(query, purpose)
     # Charge before dispatch so a lost response or expired lease cannot reset the cap.
     with Session(engine) as session, session.begin():
         run, now = owned(session, claim)
@@ -137,6 +139,62 @@ def reserve_search(engine, claim):
         account.brave_daily_usage = daily
         run.search_calls += 1
         game.search_calls += 1
+        attempt_id = uuid5(game.id, str(game.attempts))
+        number = session.scalar(select(func.count()).select_from(PredictionSearch).where(
+            PredictionSearch.execution_attempt_id == attempt_id)) + 1
+        trace = PredictionSearch(run_game_id=game.id, execution_attempt_id=attempt_id,
+            search_number=number, query=redact_evidence(query.strip())[:500],
+            research_purpose=redact_evidence(purpose.strip())[:160], reserved_at=now, results=[])
+        session.add(trace)
+        session.flush()
+        return trace.id
+
+
+class SearchRecorder:
+    def __init__(self, engine, claim):
+        self.engine, self.claim = engine, claim
+        self._reserved = set()
+        self._dispatched = set()
+
+    def reserve(self, query, purpose):
+        trace_id = reserve_search(self.engine, self.claim, query, purpose)
+        self._reserved.add(trace_id)
+        return trace_id
+
+    def dispatch(self, trace_id):
+        if trace_id not in self._reserved:
+            raise LostClaim()
+        self._reserved.remove(trace_id)
+        with Session(self.engine) as session, session.begin():
+            _, now = owned(session, self.claim)
+            trace = self._trace(session, trace_id)
+            if trace.status != "reserved":
+                raise LostClaim()  # A charged reservation can never be redispatched.
+            trace.status, trace.executed_at = "unknown", now
+        self._dispatched.add(trace_id)
+
+    def _trace(self, session, trace_id):
+        trace = session.scalar(select(PredictionSearch).join(RunGame).where(
+            PredictionSearch.id == trace_id, RunGame.run_id == self.claim.run_id).with_for_update())
+        if trace is None:
+            raise LostClaim()
+        return trace
+
+    def finish(self, trace_id, status, results):
+        from app.agent_services import permitted_metadata
+        if status not in {"successful", "empty", "failed"}:
+            raise ValueError("Invalid search status")
+        if trace_id not in self._dispatched:
+            raise LostClaim()
+        with Session(self.engine) as session, session.begin():
+            _, now = owned(session, self.claim)
+            trace = self._trace(session, trace_id)
+            if trace.status != "unknown":
+                raise LostClaim()
+            trace.status, trace.completed_at = status, now
+            trace.results = permitted_metadata(results)
+            trace.evidence_complete = False
+        self._dispatched.remove(trace_id)
 
 
 def stop_research(engine, claim, message):
@@ -402,7 +460,7 @@ def main():
     async def run():
         async with httpx.AsyncClient(timeout=10, trust_env=False) as http, local_model_client(settings) as client:
             def predictor(kind, config, claim):
-                search = BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim))
+                search = BraveSearch(http, settings.brave_search_api_key, None, recorder=SearchRecorder(engine, claim))
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 
             await serve(engine, predictor, once=args.once)
