@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { getDashboard, type Dashboard, type PerformancePoint } from '../api/dashboard'
 import { formatLine, formatRatio } from '../format'
-import { getStrategies, type Strategy } from '../api/strategies'
+import { getStrategies, getStrategyVersions, type Strategy, type StrategyVersion } from '../api/strategies'
+import { EvaluationSummary } from '../components/RunEvaluation'
+import VersionComparison from '../components/VersionComparison'
 
 function Performance({ points }: { points: PerformancePoint[] }) {
   if (!points.length) return <p>No settled results yet. Performance appears after settlement.</p>
@@ -35,6 +37,17 @@ export default function DashboardPage() {
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [strategyId, setStrategyId] = useState('')
+  const [versionId, setVersionId] = useState('')
+  const [versions, setVersions] = useState<StrategyVersion[]>([])
+  const [versionError, setVersionError] = useState(false)
+  const [versionAttempt, setVersionAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController(); setVersions([]); setVersionError(false)
+    if (strategyId) getStrategyVersions(strategyId, controller.signal).then(items => {
+      if (!controller.signal.aborted) setVersions(items.filter(item => item.strategy_id === strategyId))
+    }).catch(() => { if (!controller.signal.aborted) setVersionError(true) })
+    return () => controller.abort()
+  }, [strategyId, versionAttempt])
   const [strategies, setStrategies] = useState<Strategy[]>([])
   const [strategyError, setStrategyError] = useState(false)
   const [strategyAttempt, setStrategyAttempt] = useState(0)
@@ -51,23 +64,25 @@ export default function DashboardPage() {
   useEffect(() => {
     const controller = new AbortController()
     setData(null); setError('')
-    getDashboard(controller.signal, strategyId).then(value => {
+    getDashboard(controller.signal, strategyId, versionId).then(value => {
       if (!controller.signal.aborted) setData(value)
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Dashboard unavailable. Try again.')
     })
     return () => controller.abort()
-  }, [attempt, strategyId])
+  }, [attempt, strategyId, versionId])
   return <main><h1>Dashboard</h1><p className="intro">Saved results across independent theoretical simulations.</p>
     <div className="form-grid"><div className="dashboard-filter">
       <label htmlFor="dashboard-strategy">Strategy</label><select id="dashboard-strategy" value={strategyId} onChange={event => {
         setData(null)
+        setVersionId(''); setVersions([])
         setStrategyId(event.target.value)
       }}>
         <option value="">All strategies</option>
         {strategies.map(strategy => <option key={strategy.id} value={strategy.id}>{strategy.name}</option>)}
       </select>
-    </div></div>
+    </div><div className="dashboard-filter"><label htmlFor="dashboard-version">Version</label><select id="dashboard-version" disabled={!strategyId} value={versionId} onChange={event => { setData(null); setVersionId(event.target.value) }}><option value="">All versions</option>{versions.map(version => <option key={version.id} value={version.id}>v{version.version_number} — {version.description}</option>)}<option value="legacy">Legacy / unknown</option></select></div></div>
+    {versionError && <p role="alert">Version filters unavailable. <button onClick={() => setVersionAttempt(n => n + 1)}>Retry version filters</button></p>}
     {strategyError && <p>Strategy filters couldn’t be loaded. <button className="secondary" onClick={() => setStrategyAttempt(value => value + 1)}>Retry strategy filters</button></p>}
     {error ? <section className="state-panel error-panel"><p role="alert">{error}</p><button onClick={() => setAttempt(value => value + 1)}>Retry dashboard</button></section>
       : !data ? <p className="state-panel" role="status">Loading dashboard…</p>
@@ -87,6 +102,7 @@ export default function DashboardPage() {
           </dl><p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. ROI uses total starting bankroll across the filtered Runs.</p>
         </section>
         <section className="state-panel" aria-labelledby="performance-title"><h2 id="performance-title">Cumulative realized profit</h2><Performance points={data.performance} /></section>
+        {data.evaluation && <section className="state-panel" aria-label="Overall forecast evaluation"><h2>Overall forecast evaluation</h2><EvaluationSummary data={data.evaluation} /></section>}
         <section className="state-panel" aria-labelledby="recent-title"><h2 id="recent-title">Recent results</h2><p>Up to ten most recent settled Bets.</p>
           {!data.recent_results.length ? <p>No settled results yet.</p> : <ol className="bet-list">{data.recent_results.slice(0, 10).map(bet => <li key={bet.id}>
             <a href={`#/runs/${bet.run_id}`}>{bet.away_team} at {bet.home_team} — View saved Run</a>
@@ -96,5 +112,6 @@ export default function DashboardPage() {
           </li>)}</ol>}
         </section>
       </>}
+    {strategyId && <VersionComparison key={strategyId} strategy={strategyId} versions={versions} />}
   </main>
 }

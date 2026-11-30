@@ -68,6 +68,16 @@ export default function RunEvaluation({ id, revision }: { id: string; revision: 
   }, [id, offset, attempt, revision])
   return <section className="state-panel forecast-evaluation" aria-label="Forecast evaluation"><h2>Forecast evaluation and evidence</h2>
     {error ? <div aria-live="polite">Evaluation could not be loaded. <button onClick={() => setAttempt(n => n + 1)}>Retry evaluation</button></div> : !data ? <p>Loading evaluation…</p> : <>
+      <EvaluationSummary data={data} />
+      <h3>Saved game forecasts</h3>{!data.total && <p>No saved forecast or game rows.</p>}
+      <ul className="bet-list">{data.rows.map(row => <Forecast key={row.run_game_id} id={id} row={row} />)}</ul>
+      <Pagination data={data} setOffset={setOffset} label="forecasts" />
+    </>}
+  </section>
+}
+
+export function EvaluationSummary({ data }: { data: Evaluation }) {
+  return <>
       <p>Selected games: {data.selected_games} · Eligible games: {data.eligible_games} · Failed games: {data.failed_games} · Abstained forecasts: {data.abstained_count}</p>
       <p>Accepted / valid coverage: {ratio(data.coverage)} · Valid / eligible yield: {ratio(data.valid_yield)}</p>
       <p>Valid abstentions remain forecasts with zero stake exposure. Execution disposition and settlement outcome are separate. Missing confidence, unresolved and void outcomes are excluded from Brier; legacy pushes are evaluated separately.</p>
@@ -78,9 +88,5 @@ export default function RunEvaluation({ id, revision }: { id: string; revision: 
       <p>Saved calls: {data.search_diagnostics.reserved_calls} · Source Run reserved calls: {data.search_diagnostics.source_run_reserved_calls} · Unknown calls: {data.search_diagnostics.unknown_calls}</p>
       <p>Duplicate query rate: {ratio(data.search_diagnostics.duplicate_query_rate)} · Empty rate: {ratio(data.search_diagnostics.empty_rate)} · Failed rate: {ratio(data.search_diagnostics.failed_rate)} · Budget utilization: {ratio(data.search_diagnostics.budget_utilization)} (zero budget: —)</p>
       <p>{data.search_diagnostics.heuristic_evidence_overlap.label}: {ratio(data.search_diagnostics.heuristic_evidence_overlap)} · Evidence overlap is separate from duplicate queries.</p>
-      <h3>Saved game forecasts</h3>{!data.total && <p>No saved forecast or game rows.</p>}
-      <ul className="bet-list">{data.rows.map(row => <Forecast key={row.run_game_id} id={id} row={row} />)}</ul>
-      <Pagination data={data} setOffset={setOffset} label="forecasts" />
-    </>}
-  </section>
+  </>
 }
