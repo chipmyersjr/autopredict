@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getStrategies, getStrategyVersions, promptSections, saveStrategyVersion, VersionSaveError } from '../api/strategies'
 import type { AgentConfig, Strategy, StrategyVersion } from '../api/strategies'
+import Reflections from '../components/Reflections'
 
 export default function StrategiesPage() {
   const [strategies, setStrategies] = useState<Strategy[]>([])
@@ -8,6 +9,7 @@ export default function StrategiesPage() {
   const [attempt, setAttempt] = useState(0)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
+  const [view, setView] = useState('configuration')
   useEffect(() => {
     const controller = new AbortController()
     setLoading(true); setError('')
@@ -22,7 +24,8 @@ export default function StrategiesPage() {
       <label htmlFor="managed-strategy">Strategy</label>
       <select id="managed-strategy" value={selected} onChange={e => setSelected(e.target.value)}><option value="">Choose a strategy</option>{strategies.map(s => <option key={s.id} value={s.id}>{s.name}{s.is_active ? '' : ' (inactive)'}</option>)}</select>
     </>}
-    {strategy && <VersionEditor key={strategy.id} strategy={strategy} />}
+    {strategy && <><div aria-label="Strategy views"><button aria-pressed={view === 'configuration'} onClick={() => setView('configuration')}>Configuration and version history</button>{strategy.type === 'agent' && <button aria-pressed={view === 'reflections'} onClick={() => setView('reflections')}>Reflections</button>}</div>
+      {view === 'reflections' && strategy.type === 'agent' ? <Reflections key={strategy.id} strategy={strategy} /> : <VersionEditor key={strategy.id} strategy={strategy} />}</>}
   </main>
 }
 
