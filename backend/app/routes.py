@@ -30,10 +30,39 @@ from app.schemas import SettlementResponse
 from app.schemas import DashboardResponse
 from app.dashboard import read_dashboard
 from app.evaluation import evaluate, run_filters, searches, observations, summarize, diagnostics
+from app.reflections import ReflectionCreate, create_reflection, view as reflection_view
+from app.models import Reflection
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
 DatabaseSession = Annotated[Session, Depends(get_session)]
 GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections), joinedload(Market.current_quote))
+
+
+@router.post('/strategies/{strategy_id}/reflections', status_code=202, tags=['Strategies'])
+def start_reflection(strategy_id: UUID, body: ReflectionCreate, session: DatabaseSession,
+                     idempotency_key: Annotated[UUID, Header(alias='Idempotency-Key')]):
+    return create_reflection(session, strategy_id, local_user(session), body, idempotency_key)
+
+
+@router.get('/strategies/{strategy_id}/reflections', tags=['Strategies'])
+def reflection_history(strategy_id: UUID, session: DatabaseSession,
+                       offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    owner = local_user(session)
+    if session.get(Strategy, strategy_id) is None:
+        raise HTTPException(404, 'Strategy not found')
+    jobs = session.scalars(select(Reflection).where(Reflection.strategy_id == strategy_id,
+        Reflection.user_id == owner).order_by(Reflection.created_at.desc(), Reflection.id)
+        .offset(offset).limit(limit)).all()
+    return [reflection_view(session, job) for job in jobs]
+
+
+@router.get('/reflections/{reflection_id}', tags=['Strategies'])
+def reflection_detail(reflection_id: UUID, session: DatabaseSession):
+    job = session.scalar(select(Reflection).where(Reflection.id == reflection_id,
+        Reflection.user_id == local_user(session)))
+    if job is None:
+        raise HTTPException(404, 'Reflection not found')
+    return reflection_view(session, job)
 
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])

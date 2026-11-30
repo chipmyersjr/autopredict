@@ -196,6 +196,30 @@ def test_http_resolution_handoff(tmp_path, kind, worker):
                 assert dashboard['current_bankroll_total'] == '99.50'
                 assert dashboard['roi'] == '-0.0050'
                 assert [dashboard[k] for k in ('win_count', 'loss_count', 'push_count', 'void_count')] == [1, 1, 1, 1]
+                if kind == 'agent':
+                    reflection_path = '/api/strategies/' + strategy['id'] + '/reflections'
+                    reflection_headers = {'Idempotency-Key': str(uuid4())}
+                    reflection_input = {'source_run_id': saved['run']['id']}
+                    requested = client.post(reflection_path, json=reflection_input, headers=reflection_headers)
+                    assert requested.status_code == 202, requested.text
+                    reflection_id = requested.json()['id']
+                    deadline = time.monotonic() + 20
+                    while True:
+                        reflected = client.get('/api/reflections/' + reflection_id).json()
+                        if reflected['status'] in ('completed', 'failed'):
+                            break
+                        assert time.monotonic() < deadline
+                        time.sleep(.1)
+                    assert reflected['status'] == 'completed', reflected
+                    assert reflected['snapshot']['selected_count'] == 3  # void excluded, push retained
+                    assert reflected['result']['insufficient_evidence']
+                    eligible_games = {row['run_game_id'] for row in reflected['snapshot']['observations']}
+                    assert {trace['run_game_id'] for trace in reflected['snapshot']['searches']} == eligible_games
+                    assert len(reflected['result']['themes']) == 1
+                    assert not reflected['stale']
+                    assert client.post(reflection_path, json=reflection_input,
+                        headers=reflection_headers).json()['id'] == reflection_id
+                    assert client.get(reflection_path).json()[0]['id'] == reflection_id
                 engine = fixture.guarded_engine(metadata)
                 try:
                     with Session(engine) as session:

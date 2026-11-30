@@ -119,6 +119,54 @@ class StrategyVersion(Timestamps, Base):
     reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
 
 
+class Reflection(Timestamps, Base):
+    __tablename__ = "reflections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id", name="uq_reflection_request"),
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_reflection_status"),
+        CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_reflection_attempts"),
+        CheckConstraint("(status = 'running') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)", name="ck_reflection_owner"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id"))
+    source_run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"))
+    base_version_id: Mapped[UUID] = mapped_column(ForeignKey("strategy_versions.id"))
+    request_id: Mapped[UUID] = mapped_column(Uuid)
+    request_payload: Mapped[dict] = mapped_column(JSONB)
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    generation: Mapped[int] = mapped_column(Integer, default=0)
+    owner_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    error: Mapped[str | None] = mapped_column(String(100))
+
+
+class ReflectionTheme(Timestamps, Base):
+    __tablename__ = "reflection_themes"
+    __table_args__ = (UniqueConstraint("strategy_id", "name", name="uq_reflection_theme_name"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    aliases: Mapped[list] = mapped_column(JSONB, default=list)
+
+
+class ReflectionEvidence(Timestamps, Base):
+    __tablename__ = "reflection_evidence"
+    __table_args__ = (UniqueConstraint("theme_id", "run_game_id", "revision_key", name="uq_reflection_evidence"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    theme_id: Mapped[UUID] = mapped_column(ForeignKey("reflection_themes.id"))
+    reflection_id: Mapped[UUID] = mapped_column(ForeignKey("reflections.id"))
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id"))
+    revision_key: Mapped[str] = mapped_column(String(64))
+    evidence: Mapped[dict] = mapped_column(JSONB)
+
+
 @event.listens_for(Strategy, "after_insert")
 def create_strategy_baseline(mapper, connection, strategy):
     from app.strategy_versions import seed_baselines

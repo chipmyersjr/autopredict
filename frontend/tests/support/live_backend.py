@@ -50,6 +50,15 @@ def fixture_worker(database, ready, control_path):
         # Keep processing observable for close/reopen and worker restart checks.
         await asyncio.sleep(.3)
         messages = body['messages']
+        if body.get('format', {}).get('title') == 'ReflectionOutput':
+            context = json.loads(messages[1]['content'])['snapshot']
+            rows = context['observations']
+            refs = [dict(prediction_id=str(r['prediction_id'] or r['run_game_id']),
+                         excerpt=r['reasoning']) for r in rows]
+            output = dict(themes=[dict(name='Saved spread evidence', aliases=['Spread evidence'],
+                                      evidence=refs)] if refs else [], findings=[], replacements=[])
+            return httpx.Response(200, json=dict(model='fixture-model', done=True,
+                message=dict(role='assistant', content=json.dumps(output))))
         context = json.loads(messages[1]['content'])
         game_id = context['game_id']
         with Session(engine) as session:
@@ -91,7 +100,8 @@ def fixture_worker(database, ready, control_path):
                 ready.close()
                 await serve(engine, lambda kind, config, claim: get_predictor(
                     kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, None,
-                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model))
+                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model),
+                    reflection_client=client, reflection_model=settings.ollama_model)
     try:
         asyncio.run(run())
     finally:
@@ -246,6 +256,7 @@ def inspect_run(metadata, run_id):
             traces = session.scalars(select(PredictionSearch).join(RunGame).where(
                 RunGame.run_id == run.id).order_by(PredictionSearch.reserved_at, PredictionSearch.search_number)).all()
             from app.evaluation import evaluate
+            from app.models import Reflection
             evaluation = evaluate(session, [Run.id == run.id, Run.user_id == run.user_id])
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
                               'predictions': [record(prediction) for prediction in predictions],
@@ -253,6 +264,8 @@ def inspect_run(metadata, run_id):
                               'searches': [record(trace) for trace in traces],
                               'evaluation': evaluation,
                               'strategy_version': record(version) if version else None,
+                              'reflections': [record(job) for job in session.scalars(select(Reflection).where(
+                                  Reflection.source_run_id == run.id))],
                               'games': [record(row) for row in rows]}, default=str))
     finally:
         engine.dispose()

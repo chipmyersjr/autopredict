@@ -453,7 +453,7 @@ async def process_claim(engine, claim, predictor_factory):
             pass
 
 
-async def serve(engine, predictor_factory, *, once=False):
+async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -461,6 +461,24 @@ async def serve(engine, predictor_factory, *, once=False):
     try:
         while not stop.is_set():
             claim = claim_next(engine)
+            reflection_claim = None
+            if claim is None and reflection_client is not None:
+                from app import reflections
+                reflection_claim = reflections.claim_next(engine)
+            if reflection_claim:
+                job = asyncio.create_task(reflections.process_claim(
+                    engine, reflection_claim, reflection_client, reflection_model))
+                stopping = asyncio.create_task(stop.wait())
+                try:
+                    await asyncio.wait({job, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                    if stop.is_set():
+                        job.cancel()
+                    await job
+                except (LostClaim, asyncio.CancelledError):
+                    pass
+                finally:
+                    stopping.cancel()
+                    await asyncio.gather(stopping, return_exceptions=True)
             if claim:
                 job = asyncio.create_task(process_claim(engine, claim, predictor_factory))
                 stopping = asyncio.create_task(stop.wait())
@@ -501,7 +519,8 @@ def main():
                 search = BraveSearch(http, settings.brave_search_api_key, None, recorder=SearchRecorder(engine, claim))
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 
-            await serve(engine, predictor, once=args.once)
+            await serve(engine, predictor, once=args.once,
+                        reflection_client=client, reflection_model=settings.ollama_model)
     try:
         asyncio.run(run())
     finally:
