@@ -45,7 +45,10 @@ def test_version_config_full_and_zero_budget():
 def versions(client, strategy=RANDOM_STRATEGY_ID):
     response = client.get(f"/api/strategies/{strategy}/versions")
     assert response.status_code == 200, response.text
-    return response.json()
+    # Publication/pinning assertions compare immutable metadata; evaluation is
+    # live owner-scoped data, covered by test_evaluation.
+    return [{key: value for key, value in row.items() if key != 'evaluation'}
+            for row in response.json()]
 
 
 def publish(client, latest, **changes):

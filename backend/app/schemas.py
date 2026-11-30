@@ -230,6 +230,10 @@ class StrategyVersionResponse(TimestampResponse):
     reflection_id: UUID | None
 
 
+class StrategyVersionSummaryResponse(StrategyVersionResponse):
+    evaluation: dict
+
+
 class RunCreate(DecisionRequest):
     strategy_id: UUID
     strategy_version_id: UUID | None = None
@@ -353,6 +357,7 @@ class PerformancePoint(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    evaluation: dict = Field(default_factory=dict)
     win_percentage: Decimal | None
     run_count: int
     active_run_count: int

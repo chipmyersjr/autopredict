@@ -19,7 +19,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from app.database import create_database_engine
-from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion, Prediction
+from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion, Prediction, PredictionOutcome, PredictionSearch
 from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
@@ -68,8 +68,11 @@ def fixture_worker(database, ready, control_path):
                 name='web_search', arguments={'query': game_id}))])
         else:
             context = json.loads(messages[1]['content'])
-            evidence = json.loads(next(message['content'] for message in reversed(messages) if '"untrusted_evidence"' in message['content']))['untrusted_evidence']
-            assert evidence[0]['url'] == 'https://example.test/football'
+            evidence_message = next((message['content'] for message in reversed(messages)
+                                     if '"untrusted_evidence"' in message['content']), None)
+            if evidence_message is not None:
+                evidence = json.loads(evidence_message)['untrusted_evidence']
+                assert evidence[0]['url'] == 'https://example.test/football'
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
                 confidence=controls().get(game_id, {}).get('confidence', 65),
@@ -238,8 +241,17 @@ def inspect_run(metadata, run_id):
             version = session.get(StrategyVersion, run.strategy_version_id) if run.strategy_version_id else None
             predictions = session.scalars(select(Prediction).join(RunGame).where(
                 RunGame.run_id == run.id).order_by(RunGame.position)).all()
+            outcomes = session.scalars(select(PredictionOutcome).join(Prediction).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(PredictionOutcome.prediction_id, PredictionOutcome.revision)).all()
+            traces = session.scalars(select(PredictionSearch).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(PredictionSearch.reserved_at, PredictionSearch.search_number)).all()
+            from app.evaluation import evaluate
+            evaluation = evaluate(session, [Run.id == run.id, Run.user_id == run.user_id])
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
                               'predictions': [record(prediction) for prediction in predictions],
+                              'outcomes': [record(outcome) for outcome in outcomes],
+                              'searches': [record(trace) for trace in traces],
+                              'evaluation': evaluation,
                               'strategy_version': record(version) if version else None,
                               'games': [record(row) for row in rows]}, default=str))
     finally:

@@ -181,5 +181,6 @@ def test_snapshot_consistency_and_bounded_queries(api):
         dashboard(client)
     finally:
         event.remove(engine, 'before_cursor_execute', record)
-    assert len(statements) == 6  # READ ONLY + User + four bounded queries
+    # Financial queries plus observations, traces, run budgets and game counts.
+    assert len(statements) == 10
     assert all(s.startswith('SELECT') or s == 'SET TRANSACTION READ ONLY' for s in statements)

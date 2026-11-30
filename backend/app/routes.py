@@ -3,7 +3,7 @@
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Body
+from fastapi import APIRouter, Depends, HTTPException, Request, Body, Query
 from starlette.concurrency import run_in_threadpool
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -12,7 +12,7 @@ from app.database import get_session
 from app.models import Game, Market, Strategy, StrategyVersion
 from app.schemas import GameResponse, MarketResponse, QuoteProvenance
 from app.schemas import StrategyCreate, StrategyResponse, ExecutionResponse
-from app.schemas import StrategyVersionCreate, StrategyVersionResponse
+from app.schemas import StrategyVersionCreate, StrategyVersionResponse, StrategyVersionSummaryResponse
 from app.strategy_versions import publish_version
 from app.strategies import utc_now
 from app.run_worker import execution_snapshot
@@ -29,6 +29,7 @@ from app.runs import settle_run
 from app.schemas import SettlementResponse
 from app.schemas import DashboardResponse
 from app.dashboard import read_dashboard
+from app.evaluation import evaluate, run_filters, searches, observations, summarize, diagnostics
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
 DatabaseSession = Annotated[Session, Depends(get_session)]
@@ -36,9 +37,10 @@ GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections),
 
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])
-def dashboard(session: DatabaseSession, strategy_id: UUID | None = None):
+def dashboard(session: DatabaseSession, strategy_id: UUID | None = None,
+              strategy_version_id: str | None = None):
     """Totals across independent simulations; never refresh or settle results."""
-    return read_dashboard(session, strategy_id)
+    return read_dashboard(session, strategy_id, strategy_version_id)
 
 
 def find_game(session: Session, game_id: UUID) -> Game:
@@ -154,11 +156,81 @@ def strategy_detail(strategy_id: UUID, session: DatabaseSession):
     return find_strategy(session, strategy_id)
 
 
-@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionResponse], tags=["Strategies"])
+@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse], tags=["Strategies"])
 def strategy_versions(strategy_id: UUID, session: DatabaseSession):
     find_strategy(session, strategy_id)
-    return session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
-                           .order_by(StrategyVersion.version_number.desc())).all()
+    versions = session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
+                              .order_by(StrategyVersion.version_number.desc())).all()
+    rows = observations(session, run_filters(session, local_user(session), strategy_id))
+    result = []
+    for version in versions:
+        view = StrategyVersionSummaryResponse(**StrategyVersionResponse.model_validate(version).model_dump(),
+            evaluation=summarize([r for r in rows if r['strategy_version_id'] == version.id]))
+        result.append(view)
+    return result
+
+
+@router.get('/runs/{run_id}/evaluation', tags=['Runs'])
+def run_evaluation(run_id: UUID, session: DatabaseSession,
+                   offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    run = read_run(session, run_id)
+    result = evaluate(session, [Run.user_id == local_user(session), Run.id == run_id], offset, limit)
+    result['strategy_version_id'] = run.strategy_version_id
+    result['version'] = StrategyVersionResponse.model_validate(run.strategy_version) if run.strategy_version else None
+    return result
+
+
+@router.get('/runs/{run_id}/predictions/{prediction_id}/searches', tags=['Runs'])
+def prediction_searches(run_id: UUID, prediction_id: UUID, session: DatabaseSession,
+                        offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    return searches(session, run_id, local_user(session), prediction_id=prediction_id, offset=offset, limit=limit)
+
+
+@router.get('/runs/{run_id}/games/{game_id}/searches', tags=['Runs'])
+def game_searches(run_id: UUID, game_id: UUID, session: DatabaseSession,
+                  offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=100)):
+    return searches(session, run_id, local_user(session), game_id=game_id, offset=offset, limit=limit)
+
+
+@router.get('/strategies/{strategy_id}/comparison', tags=['Strategies'])
+def version_comparison(strategy_id: UUID, baseline_version_id: UUID, candidate_version_id: UUID,
+                       session: DatabaseSession, source_run_id: UUID | None = None):
+    owner = local_user(session)
+    baseline_filters = run_filters(session, owner, strategy_id, str(baseline_version_id))
+    candidate_filters = run_filters(session, owner, strategy_id, str(candidate_version_id))
+    if baseline_version_id == candidate_version_id:
+        raise HTTPException(422, 'Comparison requires different versions')
+    excluded_games = set()
+    if source_run_id is not None:
+        source = read_run(session, source_run_id)
+        if source.strategy_id != strategy_id:
+            raise HTTPException(422, 'Source run belongs to another strategy')
+        excluded_games = {g.game_id for g in source.games}
+    populations = [observations(session, f) for f in (baseline_filters, candidate_filters)]
+    # A quote observation identifies the complete spread pair independently of
+    # which side either version selected. Unknown provenance cannot be paired.
+    def key(row):
+        return (row['game_id'], row['observation_id'])
+    fresh = [[r for r in rows if r['game_id'] not in excluded_games] for rows in populations]
+    keys = [{key(r) for r in rows if r['observation_id'] is not None} for rows in fresh]
+    common = keys[0] & keys[1]
+    results = []
+    for version_id, original, rows in zip((baseline_version_id, candidate_version_id), populations, fresh):
+        # Repeated runs on a game are paired evidence, not independent samples.
+        paired = {}
+        for row in rows:
+            if key(row) in common:
+                paired.setdefault(key(row), row)
+        selected = list(paired.values())
+        results.append(dict(strategy_version_id=version_id, **summarize(selected),
+                            search_diagnostics=diagnostics(session, selected),
+                            source_excluded_count=len(original) - len(rows),
+                            unmatched_count=sum(key(r) not in common for r in rows),
+                            repeated_observation_count=sum(key(r) in common for r in rows) - len(selected)))
+    return dict(population='paired saved spread observations', common_game_count=len({k[0] for k in common}),
+                source_run_id=source_run_id, source_exclusion_applied=source_run_id is not None,
+                excluded_game_ids=sorted(excluded_games, key=str),
+                excluded_game_count=len(excluded_games), versions=results)
 
 
 @router.post("/strategies/{strategy_id}/versions", response_model=StrategyVersionResponse,

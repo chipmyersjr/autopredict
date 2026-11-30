@@ -101,6 +101,13 @@ def test_threshold_forecasts_and_atomic_bet_links(api, confidences, expected):
     assert corrected.json()['run'] == financial
     assert corrected.json()['bets'] == bet_evidence
     assert client.post(path).json() == corrected.json()
+    evaluation = client.get(f'/api/runs/{run_id}/evaluation').json()
+    assert evaluation['all_forecasts']['forecast_count'] == 2
+    assert evaluation['executed_only']['forecast_count'] == expected
+    assert evaluation['coverage']['numerator'] == expected
+    assert evaluation['coverage']['denominator'] == 2
+    assert all(row['settlement_revision'] == 3 for row in evaluation['rows'])
+    assert evaluation['all_forecasts']['probability_contracts']['decisive-spread-v1']['scored_count'] == 2
     with Session(engine) as session:
         for forecast in session.scalars(select(SavedPrediction).join(RunGame).where(RunGame.run_id == run_id)):
             history = session.scalars(select(PredictionOutcome).where(
