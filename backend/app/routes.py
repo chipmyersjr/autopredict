@@ -9,9 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from app.database import get_session
-from app.models import Game, Market, Strategy
+from app.models import Game, Market, Strategy, StrategyVersion
 from app.schemas import GameResponse, MarketResponse, QuoteProvenance
 from app.schemas import StrategyCreate, StrategyResponse, ExecutionResponse
+from app.schemas import StrategyVersionCreate, StrategyVersionResponse
+from app.strategy_versions import publish_version
 from app.strategies import utc_now
 from app.run_worker import execution_snapshot
 from app.ingress import current_week
@@ -150,6 +152,19 @@ def create_strategy(body: StrategyCreate, session: DatabaseSession):
 @router.get("/strategies/{strategy_id}", response_model=StrategyResponse, tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
 def strategy_detail(strategy_id: UUID, session: DatabaseSession):
     return find_strategy(session, strategy_id)
+
+
+@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionResponse], tags=["Strategies"])
+def strategy_versions(strategy_id: UUID, session: DatabaseSession):
+    find_strategy(session, strategy_id)
+    return session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
+                           .order_by(StrategyVersion.version_number.desc())).all()
+
+
+@router.post("/strategies/{strategy_id}/versions", response_model=StrategyVersionResponse,
+             status_code=201, tags=["Strategies"])
+def strategy_version_create(strategy_id: UUID, body: StrategyVersionCreate, session: DatabaseSession):
+    return publish_version(session, strategy_id, body)
 
 
 @router.post("/strategies/{strategy_id}/decisions", status_code=410, deprecated=True, tags=["Strategies"],

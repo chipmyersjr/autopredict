@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 import pytest
 from alembic import command
 from sqlalchemy import select, text
-from sqlalchemy.exc import DataError, IntegrityError
+from sqlalchemy.exc import DBAPIError, DataError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Run, StrategyVersion
@@ -13,6 +13,162 @@ from app.run_worker import begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import AGENT_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_agent_strategy, seed_strategy
 from app.strategy_versions import PROMPT_SECTION_ORDER, baseline_config, seed_baselines
 from test_runs import api, body, post
+from app.schemas import AgentVersionConfig
+from pydantic import ValidationError
+
+
+@pytest.mark.parametrize("field,value", [
+    ("max_searches_per_game", -1), ("max_searches_per_game", 4),
+    ("max_searches_per_game", True), ("max_searches_per_run", 901),
+    ("max_searches_per_run", -1), ("min_confidence", 101),
+    ("min_confidence", "50"), ("max_iterations", 0), ("max_iterations", 11),
+    ("temperature", -0.1), ("temperature", float("nan")),
+    ("reflection_temperature", 3), ("reflection_model", " "),
+    ("model", ""), ("reflection_prompt", " "),
+    ("prompt_assembly_revision", "unknown"), ("probability_contract_revision", "legacy"),
+    ("api_key", "fake-key"), ("system_prompt", {"role": "incomplete"}),
+])
+def test_version_config_rejects_unsupported_fields(field, value):
+    with pytest.raises(ValidationError):
+        AgentVersionConfig.model_validate({**baseline_config("agent", "fixture-model"), field: value})
+
+
+def test_version_config_full_and_zero_budget():
+    config = baseline_config("agent", "fixture-model")
+    config.update(max_searches_per_game=0, max_searches_per_run=0, max_iterations=1)
+    assert AgentVersionConfig.model_validate(config).model_dump() == config
+    for field in config:
+        with pytest.raises(ValidationError):
+            AgentVersionConfig.model_validate({k: v for k, v in config.items() if k != field})
+
+
+def versions(client, strategy=RANDOM_STRATEGY_ID):
+    response = client.get(f"/api/strategies/{strategy}/versions")
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def publish(client, latest, **changes):
+    payload = dict(description="  Published configuration  ", config=latest["config"],
+                   expected_latest_id=latest["id"])
+    payload.update(changes)
+    return client.post(f"/api/strategies/{latest['strategy_id']}/versions", json=payload)
+
+
+@pytest.mark.parametrize("agent", [False, True])
+def test_publish_pin_replay_and_historical_copy(api, agent):
+    client, engine, games = api
+    if agent:
+        seed_agent_strategy(engine)
+    strategy = AGENT_STRATEGY_ID if agent else RANDOM_STRATEGY_ID
+    baseline = versions(client, strategy)[0]
+    payload = {**body(games), "strategy_id": str(strategy)}
+    key = uuid4()
+    original = post(client, payload, key).json()["run"]
+    assert original["strategy_version_id"] == baseline["id"]
+    assert original["strategy_version"] == baseline
+    saved = publish(client, baseline)
+    assert saved.status_code == 201, saved.text
+    successor = saved.json()
+    assert successor["version_number"] == 2
+    assert successor["description"] == "Published configuration"
+    assert post(client, payload, key).json()["run"] == original
+    latest_run = post(client, payload).json()["run"]
+    assert latest_run["strategy_version_id"] == successor["id"]
+    historical_payload = {**payload, "strategy_version_id": baseline["id"]}
+    historical_key = uuid4()
+    historical = post(client, historical_payload, historical_key).json()["run"]
+    assert historical["strategy_version_id"] == baseline["id"]
+    copied = publish(client, successor, config=baseline["config"], parent_version_id=baseline["id"])
+    assert copied.status_code == 201, copied.text
+    assert copied.json()["version_number"] == 3
+    assert copied.json()["parent_version_id"] == baseline["id"]
+    assert copied.json()["config"] == baseline["config"]
+    assert post(client, historical_payload, historical_key).json()["run"] == historical
+    assert post(client, {**historical_payload, "strategy_version_id": successor["id"]}, historical_key).status_code == 409
+    assert client.get(f"/api/runs/{original['id']}").json() == original
+    assert any(run == original for run in client.get("/api/runs").json())
+    assert versions(client, strategy)[-1] == baseline
+
+
+def test_publication_validation_and_reference_pairing(api):
+    client, engine, games = api
+    seed_agent_strategy(engine)
+    random = versions(client)[0]
+    agent = versions(client, AGENT_STRATEGY_ID)[0]
+    assert publish(client, random, config=agent["config"]).status_code == 422
+    for changes in (dict(description=" "), dict(description="x" * 251),
+                    dict(expected_latest_id=str(uuid4())), dict(expected_latest_id=agent["id"]),
+                    dict(parent_version_id=agent["id"]), dict(parent_version_id=str(uuid4()))):
+        assert publish(client, random, **changes).status_code == 422
+    assert publish(client, agent, config={}).status_code == 422
+    assert publish(client, agent, config={**agent["config"], "temperature": 3}).status_code == 422
+    assert publish(client, random).status_code == 201
+    assert publish(client, random).status_code == 409
+    for reference in (agent["id"], str(uuid4())):
+        assert post(client, {**body(games), "strategy_version_id": reference}).status_code == 422
+    assert client.get(f"/api/strategies/{uuid4()}/versions").status_code == 404
+    assert len(versions(client)) == 2
+
+
+def test_racing_publishers_and_default_run_pin(api):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    client, engine, games = api
+    baseline = versions(client)[0]
+    barrier = Barrier(3)
+    def save():
+        barrier.wait(timeout=10)
+        return publish(client, baseline)
+    def create():
+        barrier.wait(timeout=10)
+        return post(client, body(games))
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [pool.submit(save), pool.submit(save), pool.submit(create)]
+        first, second, created = [future.result(timeout=20) for future in futures]
+    assert sorted([first.status_code, second.status_code]) == [201, 409]
+    assert created.status_code == 201, created.text
+    history = versions(client)
+    assert [v["version_number"] for v in history] == [2, 1]
+    pin = created.json()["run"]["strategy_version_id"]
+    assert pin in {v["id"] for v in history}
+    assert created.json()["run"]["strategy_version"] == next(v for v in history if v["id"] == pin)
+
+
+def test_unpinned_active_legacy_run_replay_and_execution(api):
+    from test_runs import drain
+    client, engine, games = api
+    payload, key = body(games), uuid4()
+    accepted = post(client, payload, key).json()["run"]
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE runs SET strategy_version_id=NULL WHERE id=:id"),
+                           dict(id=UUID(accepted["id"])))
+    baseline = versions(client)[0]
+    assert publish(client, baseline).status_code == 201
+    replay = post(client, payload, key)
+    assert replay.status_code == 200
+    assert replay.json()["run"]["strategy_version_id"] is None
+    assert replay.json()["run"]["strategy_version"] is None
+    drain(engine)
+    finished = post(client, payload, key).json()["run"]
+    assert finished["strategy_version_id"] is None
+    assert finished["execution_status"] == "completed"
+    assert finished["bet_count"] == 4
+
+
+@pytest.mark.parametrize("published", [False, True])
+def test_downgrade_retains_known_version_history(api, migrated_database, published):
+    client, engine, games = api
+    _, config = migrated_database
+    baseline = versions(client)[0]
+    if published:
+        assert publish(client, baseline).status_code == 201
+    else:
+        assert post(client, body(games)).status_code == 201
+    with pytest.raises(DBAPIError, match="Cannot downgrade with referenced or published strategy versions"):
+        command.downgrade(config, "0009")
+    assert versions(client)[0]["version_number"] == (2 if published else 1)
+    command.check(config)
 
 
 def test_complete_independent_baseline():
@@ -81,6 +237,10 @@ def test_populated_upgrade_preserves_legacy_run_and_bets(api, migrated_database,
             reasoning="Saved fixture evidence supports this spread." if agent else None)
         save_attempt(engine, claim, row_id, prediction=decision)
     assert finalize(engine, claim)
+    # Model a pre-version Run explicitly; downgrade must never erase a known pin.
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE runs SET strategy_version_id=NULL WHERE id=:id"),
+                           dict(id=UUID(run_id)))
     before_run = client.get(f"/api/runs/{run_id}").json()
     before_bets = client.get(f"/api/runs/{run_id}/bets").json()
     assert before_bets

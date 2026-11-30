@@ -56,9 +56,9 @@ def finished_post(client, payload, key=None):
 
 
 def legacy_execution_fixture(engine):
-    """Represent pre-worker records for historical migration-cycle tests only."""
+    """Represent unversioned pre-worker records for historical migration tests."""
     with engine.begin() as connection:
-        connection.execute(text('UPDATE runs SET execution_generation=0'))
+        connection.execute(text('UPDATE runs SET execution_generation=0, strategy_version_id=NULL'))
         connection.execute(text('UPDATE run_games SET attempts=0, prediction_input=NULL, validated_prediction=NULL'))
 
 @pytest.mark.parametrize('value',['NaN','Infinity','0','-1','1.001','10000000000.00',10,'1e2',True])

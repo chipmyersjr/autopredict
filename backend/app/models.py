@@ -146,6 +146,8 @@ class Run(Timestamps, Base):
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"), index=True)
     strategy_version_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
+    strategy_version: Mapped["StrategyVersion | None"] = relationship(
+        foreign_keys=[strategy_version_id], viewonly=True)
     request_id: Mapped[UUID] = mapped_column(Uuid)
     request_payload: Mapped[dict] = mapped_column(JSONB)
     name: Mapped[str | None] = mapped_column(String(255))

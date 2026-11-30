@@ -5,6 +5,44 @@ from sqlalchemy.dialects.postgresql import insert
 from app.models import Strategy, StrategyVersion
 from app.settings import Settings
 
+
+def latest_version(session, strategy_id):
+    return session.scalar(select(StrategyVersion).where(
+        StrategyVersion.strategy_id == strategy_id).order_by(StrategyVersion.version_number.desc()).limit(1))
+
+
+def publish_version(session, strategy_id, body):
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from app.schemas import AgentVersionConfig, StrategyVersionResponse
+
+    strategy = session.scalar(select(Strategy).where(Strategy.id == strategy_id).with_for_update())
+    if strategy is None:
+        raise HTTPException(404, "Strategy not found")
+    for reference in (body.expected_latest_id, body.parent_version_id):
+        if reference is not None and session.scalar(select(StrategyVersion.id).where(
+                StrategyVersion.id == reference, StrategyVersion.strategy_id == strategy_id)) is None:
+            raise HTTPException(422, "Version does not belong to strategy")
+    latest = latest_version(session, strategy_id)
+    if latest is None or latest.id != body.expected_latest_id:
+        raise HTTPException(409, "Latest version changed; reload before saving")
+    if strategy.type == "random":
+        if body.config != {}:
+            raise HTTPException(422, "Random versions accept no agent settings")
+        config = {}
+    else:
+        try:
+            config = AgentVersionConfig.model_validate(body.config).model_dump()
+        except ValidationError:
+            raise HTTPException(422, "Invalid or unsupported agent version configuration") from None
+    version = StrategyVersion(strategy_id=strategy_id, version_number=latest.version_number + 1,
+        description=body.description, config=config, parent_version_id=body.parent_version_id)
+    session.add(version)
+    session.flush()
+    response = StrategyVersionResponse.model_validate(version)
+    session.commit()
+    return response
+
 PROMPT_SECTION_ORDER = ("role", "research", "evidence", "prediction", "confidence", "reasoning")
 PROMPT_ASSEMBLY_REVISION = "sections-v1"
 PROBABILITY_CONTRACT_REVISION = "decisive-spread-v1"

@@ -184,8 +184,53 @@ class DecisionResponse(BaseModel):
     skipped_games: list[SkippedGame]
 
 
+class PromptSections(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role: str = Field(min_length=1, max_length=10000)
+    research: str = Field(min_length=1, max_length=10000)
+    evidence: str = Field(min_length=1, max_length=10000)
+    prediction: str = Field(min_length=1, max_length=10000)
+    confidence: str = Field(min_length=1, max_length=10000)
+    reasoning: str = Field(min_length=1, max_length=10000)
+
+
+class AgentVersionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model: str = Field(min_length=1, max_length=200)
+    temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
+    max_searches_per_game: int = Field(ge=0, le=3, strict=True)
+    max_searches_per_run: int | None = Field(ge=0, le=900, strict=True)
+    min_confidence: int = Field(ge=0, le=100, strict=True)
+    max_iterations: int = Field(ge=1, le=10, strict=True)
+    system_prompt: PromptSections
+    prompt_assembly_revision: Literal["sections-v1"]
+    probability_contract_revision: Literal["decisive-spread-v1"]
+    reflection_model: str = Field(min_length=1, max_length=200)
+    reflection_temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
+    reflection_prompt: str = Field(min_length=1, max_length=10000)
+
+
+class StrategyVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    description: str = Field(min_length=1, max_length=250)
+    config: dict
+    expected_latest_id: UUID
+    parent_version_id: UUID | None = None
+
+
+class StrategyVersionResponse(TimestampResponse):
+    id: UUID
+    strategy_id: UUID
+    version_number: int
+    description: str
+    config: dict
+    parent_version_id: UUID | None
+    reflection_id: UUID | None
+
+
 class RunCreate(DecisionRequest):
     strategy_id: UUID
+    strategy_version_id: UUID | None = None
     starting_bankroll: str
     stake_per_bet: str
     name: str | None = Field(default=None, max_length=255)
@@ -216,6 +261,8 @@ class RunResponse(TimestampResponse):
     id: UUID
     user_id: UUID
     strategy_id: UUID
+    strategy_version_id: UUID | None
+    strategy_version: StrategyVersionResponse | None = None
     name: str | None
     notes: str | None
     status: str

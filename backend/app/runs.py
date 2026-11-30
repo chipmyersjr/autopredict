@@ -5,10 +5,12 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import null, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
 
-from app.models import Bet, Game, Market, Run, RunGame, Selection, Strategy, User
+from app.models import Bet, Game, Market, Run, RunGame, Selection, Strategy, StrategyVersion, User
+from app.strategy_versions import latest_version
+from app.schemas import StrategyVersionResponse
 from app.schemas import BetDecision, BetResponse, QuoteProvenance, RunCreate, RunCreationResponse, RunResponse, SkippedGame
 from app.seed_user import LOCAL_USER_ID
 from app.strategies import resolve_candidates, utc_now
@@ -16,7 +18,7 @@ from app.schemas import StrategyCreate
 from app.settlement import SettlementError, numeric, resolve_spread
 from app.schemas import SettlementResponse, PendingGame
 
-RUN_GRAPH = (selectinload(Run.games), selectinload(Run.bets))
+RUN_GRAPH = (selectinload(Run.games), selectinload(Run.bets), joinedload(Run.strategy_version))
 
 
 def local_user(session):
@@ -34,11 +36,13 @@ def read_run(session, run_id):
 
 
 def run_response(run):
+    version = run.strategy_version
     committed = sum((b.stake for b in run.bets if b.status == "open"), Decimal("0.00"))
     terminal = [b for b in run.bets if b.status != "open"]
     current = run.starting_bankroll + (run.total_profit or Decimal("0.00"))
     return RunResponse.model_validate({
         **{field: getattr(run, field) for field in RunResponse.model_fields if hasattr(run, field)},
+        "strategy_version": StrategyVersionResponse.model_validate(version) if version is not None else None,
         "game_ids": [g.game_id for g in run.games], "bet_count": len(run.bets),
         "committed_stake": committed, "available_bankroll": current - committed,
         "current_bankroll": current,
@@ -172,7 +176,7 @@ def existing_request(session, owner, key, payload):
 
 def create_run(session: Session, body: RunCreate, key: UUID):
     owner = local_user(session)
-    payload = body.model_dump(mode="json")
+    payload = body.model_dump(mode="json", exclude={"strategy_version_id"} if body.strategy_version_id is None else set())
     prior = existing_request(session, owner, key, payload)
     if prior is not None:
         return result(prior), False
@@ -192,6 +196,12 @@ def create_run(session: Session, body: RunCreate, key: UUID):
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
     StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
+    version = (session.scalar(select(StrategyVersion).where(
+        StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))
+        if body.strategy_version_id is not None else latest_version(session, strategy.id))
+    if version is None:
+        raise HTTPException(422, "Version does not belong to strategy or baseline is missing")
+    run.strategy_version_id = version.id
     session.add(run)
     try:
         session.flush()

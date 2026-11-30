@@ -233,7 +233,9 @@ def inspect_run(metadata, run_id):
                 return {column.name: getattr(row, column.name) for column in row.__table__.columns}
             rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
                                    .order_by(RunGame.position)).all()
+            version = session.get(StrategyVersion, run.strategy_version_id) if run.strategy_version_id else None
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
+                              'strategy_version': record(version) if version else None,
                               'games': [record(row) for row in rows]}, default=str))
     finally:
         engine.dispose()
