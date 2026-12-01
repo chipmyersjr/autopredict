@@ -71,7 +71,7 @@ export function RunDetail({ id }: { id: string }) {
   const initialReadFailed = useRef(false)
   useEffect(() => () => { submission.current?.abort() }, [id, attempt])
   async function settle() {
-    if (submission.current || !outcomesReady || !data || data.run.status === 'completed' || data.run.execution_status !== 'completed' || execution?.status !== 'completed') return
+    if (submission.current || !outcomesReady || !data || data.run.execution_status !== 'completed' || execution?.status !== 'completed') return
     const controller = new AbortController()
     submission.current = controller
     setSettling(true); setNotice(''); setSettlementError('')
@@ -172,7 +172,7 @@ export function RunDetail({ id }: { id: string }) {
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {run.status === 'completed' && run.end_time && <p>Ended <time dateTime={run.end_time}>{date(run.end_time)}</time></p>}
         <p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. Available bankroll excludes open committed stakes. Settlement uses saved game results and does not refresh providers.</p>{run.notes && <p>{run.notes}</p>}
-        <button onClick={settle} disabled={settling || !outcomesReady || run.status === 'completed' || run.execution_status !== 'completed' || execution?.status !== 'completed'}>{settling ? 'Settling…' : settlementError ? 'Retry settlement safely' : 'Settle completed games'}</button>{' '}
+        <button onClick={settle} disabled={settling || !outcomesReady || run.execution_status !== 'completed' || execution?.status !== 'completed'}>{settling ? 'Settling…' : settlementError ? 'Retry settlement safely' : 'Settle completed games'}</button>{' '}
         <button className="secondary" disabled={settling} onClick={() => { setNotice(''); setSettlementError(''); setAttempt(n => n + 1) }}>Reload saved Run detail</button>
         <div ref={feedback} tabIndex={-1} aria-label="Settlement feedback">
           <p role="status" aria-live="polite">{settling ? 'Settling saved results…' : notice}</p>

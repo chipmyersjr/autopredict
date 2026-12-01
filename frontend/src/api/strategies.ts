@@ -37,7 +37,7 @@ export interface StrategyVersion {
   id: string; strategy_id: string; version_number: number; description: string
   config: AgentConfig | Record<string, never>; parent_version_id: string | null
   reflection_id: string | null; created_at: string
-  evaluation?: { all_forecasts: { forecast_count: number; probability_contracts: Record<string, { brier: number | null; scored_count: number }> } }
+  evaluation?: { all_forecasts: { forecast_count: number; probability_contracts: Record<string, { brier: { numerator: number; denominator: number; value: number | null }; scored_count: number }> } }
 }
 export const getStrategyVersions = (id: string, signal: AbortSignal) => read<StrategyVersion[]>(`/strategies/${encodeURIComponent(id)}/versions`, signal)
 export class VersionSaveError extends Error {

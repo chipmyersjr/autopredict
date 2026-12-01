@@ -97,7 +97,7 @@ function VersionEditor({ strategy }: { strategy: Strategy }) {
         <button disabled={saving} aria-pressed={snapshot.id === v.id} onClick={() => select(v)}>Copy v{v.version_number} into draft</button>
         <p>v{v.version_number}{v.id === latest?.id ? ' · Latest' : ''} — {v.description}</p>
         <p>Forecasts: {v.evaluation?.all_forecasts.forecast_count ?? '—'}</p>
-        {v.evaluation ? Object.entries(v.evaluation.all_forecasts.probability_contracts).map(([contract, metric]) => <p key={contract}>Brier ({contract === 'legacy' ? 'Legacy' : contract}; all forecasts, scored n={metric.scored_count}): {metric.brier == null ? '—' : metric.brier.toFixed(3)}</p>) : <p>Brier: —</p>}
+        {v.evaluation ? Object.entries(v.evaluation.all_forecasts.probability_contracts).map(([contract, metric]) => <p key={contract}>Brier ({contract === 'legacy' ? 'Legacy' : contract}; all forecasts, scored n={metric.scored_count}): {metric.brier.value == null ? '—' : metric.brier.value.toFixed(3)}</p>) : <p>Brier: —</p>}
       </li>)}</ul>
     </section>
     <section className="state-panel"><h2>Configuration draft from v{snapshot.version_number}</h2>

@@ -140,7 +140,7 @@
     },
     "FE-07": {
       "title": "Verify version-to-reflection flow end to end",
-      "status": "not_started"
+      "status": "in_progress"
     }
   }
 }

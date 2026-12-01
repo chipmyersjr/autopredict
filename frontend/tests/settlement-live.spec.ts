@@ -159,7 +159,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     }
     await page.reload()
     await metric('Final bankroll', '99.50')
-    await expect(page.getByRole('button', { name: 'Settle completed games', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Settle completed games', exact: true })).toBeEnabled()
     await expect(saved).toContainText('Push · Stake returned · Zero profit')
     await expect(saved).toContainText('Canceled · Void · Stake returned · Zero profit')
     await expect(saved).not.toContainText('Changed current home')

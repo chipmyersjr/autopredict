@@ -377,10 +377,11 @@ def main():
     if args.mutate_run:
         mutate(args.metadata, args.mutate_run)
         return
-    # Uvicorn replays termination signals after shutdown. Convert that replay
-    # to an exception so the outer finally always removes the test database.
+    # Uvicorn handles termination while serving, then replays the signal.
+    # Let that replay return normally so serve_fixture can stop its worker
+    # before the outer finally removes the disposable database.
     def terminate(signum, frame):
-        raise SystemExit(0)
+        pass
     signal.signal(signal.SIGTERM, terminate)
     database = 'autopredict_browser_' + uuid4().hex
     settings = Settings(_env_file=None)

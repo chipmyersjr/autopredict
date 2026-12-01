@@ -7,7 +7,7 @@ const config: AgentConfig = {
   prompt_assembly_revision: 'sections-v1', probability_contract_revision: 'decisive-spread-v1',
   reflection_model: 'reflection-double', reflection_temperature: 0.2, reflection_prompt: 'Reflect on saved evidence',
 }
-const version = (n: number, random = false) => ({ id: `v${n}`, strategy_id: random ? 'random' : 'agent', version_number: n, description: `Baseline ${n}`, config: random ? {} : structuredClone(config), parent_version_id: null, reflection_id: null, created_at: '2026-11-29T00:00:00Z', evaluation: { all_forecasts: { forecast_count: 4, probability_contracts: { 'decisive-spread-v1': { brier: 0.218, scored_count: 3 } } } } })
+const version = (n: number, random = false) => ({ id: `v${n}`, strategy_id: random ? 'random' : 'agent', version_number: n, description: `Baseline ${n}`, config: random ? {} : structuredClone(config), parent_version_id: null, reflection_id: null, created_at: '2026-11-29T00:00:00Z', evaluation: { all_forecasts: { forecast_count: 4, probability_contracts: { 'decisive-spread-v1': { brier: { numerator: 0.654, denominator: 3, value: 0.218 }, scored_count: 3 } } } } })
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/strategies', r => r.fulfill({ json: [
     { id: 'agent', name: 'Expert', type: 'agent', is_active: true },
@@ -86,6 +86,19 @@ test('history failure is retryable', async ({ page }) => {
   await page.route('**/api/strategies/agent/versions', r => r.fulfill({ json: [version(1)] }))
   await page.getByRole('button', { name: 'Retry version history' }).click()
   await expect(page.getByRole('heading', { name: 'Configuration draft from v1' })).toBeVisible()
+})
+
+test('unscored version metrics keep history and editor available', async ({ page }) => {
+  const saved = version(1)
+  await page.route('**/api/strategies/agent/versions', r => r.fulfill({ json: [{ ...saved, evaluation: {
+    all_forecasts: { forecast_count: 4, probability_contracts: {
+      'decisive-spread-v1': { brier: { numerator: 0, denominator: 0, value: null }, scored_count: 0 },
+    } },
+  } }] }))
+  await page.getByLabel('Strategy', { exact: true }).selectOption('agent')
+  await expect(page.getByText('Brier (decisive-spread-v1; all forecasts, scored n=0): —', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Copy v1 into draft', exact: true }).click()
+  await expect(page.getByLabel('Version description')).toHaveValue('Baseline 1')
 })
 
 test('strategy loading failure retries without enabling an editor', async ({ page }) => {
