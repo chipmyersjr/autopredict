@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app.agent_profiles import load_profile
 from app.agent_services import GameSearchLimit, ResearchFailure
-from app.schemas import BetDecision
+from app.schemas import MAX_SEARCHES_PER_GAME, BetDecision
 from app.strategies import ChoiceGenerator, random_decisions
 
 
@@ -99,7 +99,7 @@ class PredictionLimits:
     search_calls: int = 3
 
     def __post_init__(self):
-        if not (0 < self.seconds <= 180 and 0 < self.model_turns <= 10 and 0 <= self.search_calls <= 3):
+        if not (0 < self.seconds <= 180 and 0 < self.model_turns <= 10 and 0 <= self.search_calls <= MAX_SEARCHES_PER_GAME):
             raise ValueError("Prediction limits must be positive and within server bounds")
 
 
@@ -123,7 +123,7 @@ class AgentPredictor:
             self.profile = "\n\n".join(f"## {key}\n{sections[key]}" for key in PROMPT_SECTION_ORDER)
             self.limits = PredictionLimits(model_turns=config.max_iterations,
                 search_calls=min(config.max_searches_per_game,
-                                 config.max_searches_per_run if config.max_searches_per_run is not None else 3))
+                                 config.max_searches_per_run if config.max_searches_per_run is not None else config.max_searches_per_game))
 
     async def predict(self, input: PredictionInput) -> Prediction:
         try:

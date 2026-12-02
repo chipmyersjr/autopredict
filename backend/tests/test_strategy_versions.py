@@ -18,7 +18,7 @@ from pydantic import ValidationError
 
 
 @pytest.mark.parametrize("field,value", [
-    ("max_searches_per_game", -1), ("max_searches_per_game", 4),
+    ("max_searches_per_game", -1), ("max_searches_per_game", 11),
     ("max_searches_per_game", True), ("max_searches_per_run", 901),
     ("max_searches_per_run", -1), ("min_confidence", 101),
     ("min_confidence", "50"), ("max_iterations", 0), ("max_iterations", 11),

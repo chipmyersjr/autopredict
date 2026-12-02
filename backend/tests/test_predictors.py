@@ -235,6 +235,12 @@ def version_agent(client, **changes):
     return get_predictor("agent", config, client=client, search=Search(), model="fake")
 
 
+@pytest.mark.parametrize("run_cap,expected", [(None, 10), (5, 5)])
+def test_version_higher_game_search_budget(run_cap, expected):
+    predictor = version_agent(Client(), max_searches_per_game=10, max_searches_per_run=run_cap)
+    assert predictor.limits.search_calls == expected
+
+
 def test_version_zero_budget_and_authoritative_ordered_contract():
     from app.strategy_versions import baseline_config, PROMPT_SECTION_ORDER
     value = game()

@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, field_serializer, model_validator
 from pydantic import Field, field_validator
 
 
+MAX_SEARCHES_PER_GAME = 10
+
+
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -200,7 +203,7 @@ class AgentVersionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     model: str = Field(min_length=1, max_length=200)
     temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
-    max_searches_per_game: int = Field(ge=0, le=3, strict=True)
+    max_searches_per_game: int = Field(ge=0, le=MAX_SEARCHES_PER_GAME, strict=True)
     max_searches_per_run: int | None = Field(ge=0, le=900, strict=True)
     min_confidence: int = Field(ge=0, le=100, strict=True)
     max_iterations: int = Field(ge=1, le=10, strict=True)

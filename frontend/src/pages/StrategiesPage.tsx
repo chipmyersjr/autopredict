@@ -161,7 +161,7 @@ function VersionEditor({ strategy, publication, view, openDraft, dirty }: { stra
           <h3>Prediction settings</h3><div className="form-grid">
             <label>Model<input required maxLength={200} value={agent.model} onChange={e => update('model', e.target.value)} /></label>
             <label>Temperature<input type="number" required min={0} max={2} step="any" value={agent.temperature} onChange={e => update('temperature', e.target.value === '' ? '' : Number(e.target.value))} /></label>
-            <label>Max searches per game<input type="number" required min={0} max={3} step={1} value={agent.max_searches_per_game} onChange={e => update('max_searches_per_game', e.target.value === '' ? '' : Number(e.target.value))} /></label>
+            <label>Max searches per game<input type="number" required min={0} max={10} step={1} value={agent.max_searches_per_game} onChange={e => update('max_searches_per_game', e.target.value === '' ? '' : Number(e.target.value))} /></label>
             <label>Max searches per run<input type="number" min={0} max={900} step={1} placeholder="Derived from game count" value={agent.max_searches_per_run ?? ''} onChange={e => update('max_searches_per_run', e.target.value === '' ? null : Number(e.target.value))} /></label>
             <label>Minimum confidence (%)<input type="number" required min={0} max={100} step={1} value={agent.min_confidence} onChange={e => update('min_confidence', e.target.value === '' ? '' : Number(e.target.value))} /></label>
             <label>Maximum AI steps<input type="number" required min={1} max={10} step={1} value={agent.max_iterations} onChange={e => update('max_iterations', e.target.value === '' ? '' : Number(e.target.value))} /></label>

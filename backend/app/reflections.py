@@ -2,6 +2,8 @@
 import asyncio
 import hashlib
 import json
+import logging
+import traceback
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import Literal
@@ -453,19 +455,58 @@ async def process_claim(engine, claim, client, model):
                 'Finding groups: research_efficiency, evidence_interpretation, confidence_calibration, reasoning_themes. '
                 'No change is acceptable. Use provided section hashes for replacements. No runtime policy changes.')
             inputs = dict(snapshot=snapshot, section_hashes={k: digest(snapshot['base_prompt'][k]) for k in PROMPT_SECTION_ORDER})
+            messages = [
+                dict(role='system', content=snapshot['reflection_prompt'] + '\n' + contract +
+                     ' Keep the response concise. Copy excerpts verbatim from reasoning, including punctuation. '
+                     'Use the exact supplied IDs. Omit any claim whose evidence cannot be cited exactly.'),
+                dict(role='user', content=json.dumps(inputs)),
+            ]
+            # Corrections share the original time budget and frozen evidence.
             async with asyncio.timeout(180):
-                response = await client.chat(model=model, messages=[
-                    dict(role='system', content=snapshot['reflection_prompt'] + '\n' + contract),
-                    dict(role='user', content=json.dumps(inputs))],
-                    format=ReflectionOutput.model_json_schema(), options={'temperature': snapshot['reflection_temperature'],
-                    'num_predict': 8192})
-            message = response.message
-            if getattr(message, 'tool_calls', None) or len(message.content or '') > 100_000:
-                raise ValueError('Invalid reflection response')
-            finish(engine, claim, json.loads(message.content))
+                for response_attempt in range(2):
+                    response = await client.chat(
+                        model=model, messages=messages,
+                        format=ReflectionOutput.model_json_schema(),
+                        options={'temperature': snapshot['reflection_temperature'], 'num_predict': 8192})
+                    message = response.message
+                    if getattr(message, 'tool_calls', None) or len(message.content or '') > 100_000:
+                        raise ValueError('Invalid reflection response')
+                    try:
+                        value = json.loads(message.content)
+                        validate_output(snapshot, value)
+                    except (ValueError, TypeError) as exc:
+                        if response_attempt:
+                            raise
+                        logging.getLogger(__name__).warning(
+                            "Reflection response correction job=%s exception=%s",
+                            claim.id, type(exc).__name__,
+                        )
+                        messages.extend([
+                            dict(role='assistant', content=message.content or ''),
+                            dict(role='user', content=(
+                                'Your response failed JSON, schema or evidence validation. Return a complete corrected '
+                                'JSON object only. Every citation must use an exact supplied prediction ID '
+                                '(legacy uses run_game_id) and a verbatim substring of its reasoning. '
+                                'Themes can cite only selected observations. Copy original section hashes exactly. '
+                                'Remove unsupported citations and claims. Empty lists are valid when evidence '
+                                'does not support a finding or replacement.')),
+                        ])
+                        continue
+                    finish(engine, claim, value)
+                    break
         except LostClaim:
             raise
-        except Exception:
+        except Exception as exc:
+            # Exception messages and local variables can contain model evidence,
+            # connection credentials or raw provider responses.
+            frames = traceback.extract_tb(exc.__traceback__)
+            location = " -> ".join(
+                f"{frame.name}:{frame.lineno}" for frame in frames
+            )
+            logging.getLogger(__name__).error(
+                "Reflection attempt failed job=%s exception=%s timeout=%s frames=%s",
+                claim.id, type(exc).__name__, isinstance(exc, TimeoutError), location,
+            )
             finish(engine, claim, failed=True)
 
     pulse, task = asyncio.create_task(renew()), asyncio.create_task(work())

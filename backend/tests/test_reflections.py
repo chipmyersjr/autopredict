@@ -276,6 +276,32 @@ class LocalDouble:
         return SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=None))
 
 
+@pytest.mark.parametrize("invalid", ["json", "citation"])
+def test_worker_corrects_invalid_response_with_frozen_evidence(agent_run, invalid):
+    client, engine, run_id = agent_run
+    job = start(client, run_id).json()
+    class CorrectingClient(LocalDouble):
+        async def chat(self, **kwargs):
+            if not self.calls:
+                self.calls += 1
+                if invalid == "json":
+                    content = "{"
+                else:
+                    import json
+                    snapshot = json.loads(kwargs['messages'][1]['content'])['snapshot']
+                    value = output(snapshot['observations'])
+                    value['themes'][0]['evidence'][0]['excerpt'] = 'Fabricated excerpt'
+                    content = json.dumps(value)
+                return SimpleNamespace(message=SimpleNamespace(content=content, tool_calls=None))
+            assert len(kwargs['messages']) == 4
+            assert 'verbatim substring' in kwargs['messages'][-1]['content']
+            return await super().chat(**kwargs)
+    model = CorrectingClient()
+    execute(engine, model)
+    assert model.calls == 2
+    assert saved(engine, job['id'])['status'] == 'completed'
+
+
 def execute(engine, model=None):
     claim = reflection.claim_next(engine)
     with Session(engine) as session:
@@ -338,7 +364,7 @@ def test_api_frozen_replay_theme_dedup_and_corrections(agent_run, monkeypatch):
     assert start(client, run_id).status_code == 404
 
 
-def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run):
+def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run, caplog):
     client, engine, run_id = agent_run
     job = start(client, run_id).json()
     old = reflection.claim_next(engine)
@@ -354,6 +380,9 @@ def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run):
         configured = session.get(Reflection, fresh.id).snapshot['reflection_model']
     asyncio.run(reflection.process_claim(engine, fresh, model, configured))
     assert saved(engine, job['id'])['status'] == 'failed'
+    assert f"job={fresh.id}" in caplog.text
+    assert "exception=ValidationError" in caplog.text
+    assert "frames=" in caplog.text
     assert reflection.claim_next(engine) is None
 
 
