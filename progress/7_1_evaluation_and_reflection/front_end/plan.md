@@ -1,6 +1,6 @@
 # Design 7, part 1 — Frontend
 
-Area status: `in_progress`
+Area status: `complete`
 
 ## Objective
 
@@ -50,13 +50,13 @@ Let CHIP choose the exact strategy version for a simulation, inspect forecast ac
   - Acceptance criteria: A reviewer can publish only selected edits with a required description and at least one real change. Show the resulting version and reflection provenance. Show rejected or no-change findings when revisiting. On stale source or latest version, preserve the review for comparison and launch a fresh candidate before approval.
   - Validation: Test partial approval, edited replacement, no change, missing description, stale evidence, replay and rejection. Check keyboard operation and narrow screens.
   - Completion notes: Fixed the ambiguous partial-approval test locator and added explicit checks that the unselected confidence proposal remains intact. Whitespace check passes. Build/browser verification requires the runner: Node/npm are unavailable and Docker access is denied. No protected files or Git state changed in this attempt. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/api/reflections.ts, frontend/src/components/ReflectionReview.tsx, frontend/src/components/Reflections.tsx, frontend/src/styles.css, frontend/tests/reflections.spec.ts, progress/7_1_evaluation_and_reflection/front_end/plan.md, ralph/evaluation-frontend.progress.json. Logs: .git/ralph/24211c8fbf1e9cba/FE-06-013.*. Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.
-- [ ] FE-07 — Verify version-to-reflection flow end to end
-  - Status: in_progress
+- [x] FE-07 — Verify version-to-reflection flow end to end
+  - Status: complete
   - Scope: Use the existing Playwright disposable-backend harness with the BE-10 deterministic fixture. Drive the real APIs from the UI, from creating a labeled version through approving a successor and comparing fresh simulated outcomes.
   - Dependencies: FE-01 through FE-06, BE-10.
   - Acceptance criteria: Reopening the original Run shows its original version, accepted Bet, abstained forecast and saved research. New Runs can select the successor. Dashboard and detail agree for identical populations. All views have loading, empty, failure and retry handling appropriate to their actions.
   - Validation: Run the frontend production build and Playwright suite, including the complete workflow at desktop and narrow widths without provider credentials.
-  - Completion notes: Pending implementation.
+  - Completion notes: Completed outside Ralph during the course correction. Full isolated real-API browser suite passed 180 tests, including FE-07 at 390 and 1440 pixels. Controlled model/provider transports exercised publication, accepted and abstained forecasts, settlement, reflection, selective approval and fresh comparison. Retained-deployment smoke passed at both widths. Earlier Ralph records retain their original verification history.
 
 ## Loop log
 

@@ -14,6 +14,7 @@ test('live manager publishes a full snapshot and preserves historical configurat
   const description = `Browser snapshot ${Date.now()}`
   await page.goto('/#/strategies')
   await page.getByLabel('Strategy', { exact: true }).selectOption(agent.id)
+  await page.getByRole('button', {name:'Version History', exact:true}).click()
   await page.getByRole('button', { name: `Copy v${historical.version_number} into draft`, exact: true }).click()
   await page.getByLabel('Version description').fill(description)
   await page.getByLabel('Max searches per run').fill('0')

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { clearPending, createRun, loadPending, moneyCents, RunApiError, savePending } from '../api/runs'
 import type { PendingRun } from '../api/runs'
-import { getStrategyVersions } from '../api/strategies'
+import { getConfigurations } from '../api/strategies'
 import type { StrategyVersion } from '../api/strategies'
 import VersionSettings from './VersionSettings'
 
@@ -17,7 +17,7 @@ export default function DryRunForm({ selected, strategyId, strategyVersionId, en
     setRecoveryVersion(null)
     if (intent?.body.strategy_version_id) {
       const saved = intent.body
-      getStrategyVersions(saved.strategy_id, controller.signal).then(items => {
+      getConfigurations(saved.strategy_id, controller.signal).then(items => {
         if (!controller.signal.aborted) setRecoveryVersion(items.find(item => item.id === saved.strategy_version_id && item.strategy_id === saved.strategy_id) ?? null)
       }).catch(() => { /* Recovery can replay the saved ID even if metadata is unavailable. */ })
     }

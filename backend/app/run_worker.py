@@ -505,7 +505,8 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
 
 def main():
     import httpx
-    from app.database import create_database_engine
+    from app.database import check_database, create_database_engine, SchemaMismatch
+    from sqlalchemy.exc import SQLAlchemyError
     from app.settings import Settings
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
@@ -522,6 +523,12 @@ def main():
             await serve(engine, predictor, once=args.once,
                         reflection_client=client, reflection_model=settings.ollama_model)
     try:
+        try:
+            check_database(engine)
+        except SchemaMismatch as exc:
+            raise SystemExit(str(exc)) from None
+        except SQLAlchemyError:
+            raise SystemExit("Database unavailable. Check the worker connection settings.") from None
         asyncio.run(run())
     finally:
         engine.dispose()

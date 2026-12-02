@@ -196,6 +196,13 @@ def strategy_detail(strategy_id: UUID, session: DatabaseSession):
     return find_strategy(session, strategy_id)
 
 
+@router.get("/strategies/{strategy_id}/configurations", response_model=list[StrategyVersionResponse], tags=["Strategies"])
+def strategy_configurations(strategy_id: UUID, session: DatabaseSession):
+    find_strategy(session, strategy_id)
+    return session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
+                           .order_by(StrategyVersion.version_number.desc())).all()
+
+
 @router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse], tags=["Strategies"])
 def strategy_versions(strategy_id: UUID, session: DatabaseSession):
     find_strategy(session, strategy_id)

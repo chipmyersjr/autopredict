@@ -3,6 +3,13 @@ import { ReviewError, reviewReflection } from '../api/reflections'
 import type { EvidenceRef, ReflectionJob, ReviewRequest } from '../api/reflections'
 import type { StrategyVersion } from '../api/strategies'
 
+function EvidenceFields({value}: {value: unknown}) {
+  if (value == null) return <>—</>
+  if (Array.isArray(value)) return value.length ? <ul>{value.map((item,index) => <li key={index}><EvidenceFields value={item}/></li>)}</ul> : <>None recorded</>
+  if (typeof value === 'object') return <dl className="evidence-fields">{Object.entries(value).map(([key,item]) => <div key={key}><dt>{key.replaceAll('_',' ')}</dt><dd><EvidenceFields value={item}/></dd></div>)}</dl>
+  return <>{String(value)}</>
+}
+
 const groups = { research_efficiency: 'Research efficiency', evidence_interpretation: 'Evidence interpretation', confidence_calibration: 'Confidence calibration', reasoning_themes: 'Reasoning themes' }
 type Decision = { action: 'approve'; body: ReviewRequest } | { action: 'reject'; body: { reason: string } }
 
@@ -50,8 +57,8 @@ export default function ReflectionReview({ job, versions, onSaved, onFresh }: { 
       const scored = row && ['legacy', 'decisive-spread-v1'].includes(String(row.contract)) && (row.outcome === 'won' || row.outcome === 'lost' || (row.contract === 'legacy' && row.outcome === 'pushed'))
       const sign = row?.outcome === 'won' ? 1 : row?.outcome === 'lost' ? -1 : null
       return <details key={`${ref.prediction_id}:${i}`}><summary>Saved forecast {ref.prediction_id}</summary><blockquote>{ref.excerpt}</blockquote>
-        {row ? <><p>Signed evidence: {sign ?? '—'} · Weighted evidence: {sign !== null && p !== null ? (sign * p).toFixed(3) : '—'} · Brier: {scored && p !== null ? ((p - (row.outcome === 'won' ? 1 : 0)) ** 2).toFixed(3) : '—'}</p><pre>{JSON.stringify(row, null, 2)}</pre>
-          <details><summary>Saved search evidence</summary><pre>{JSON.stringify((job.snapshot.searches ?? []).filter(s => s.run_game_id === row.run_game_id), null, 2)}</pre></details></> : <p>Linked saved evidence unavailable.</p>}
+        {row ? <><p>Signed evidence: {sign ?? '—'} · Weighted evidence: {sign !== null && p !== null ? (sign * p).toFixed(3) : '—'} · Brier: {scored && p !== null ? ((p - (row.outcome === 'won' ? 1 : 0)) ** 2).toFixed(3) : '—'}</p><EvidenceFields value={row}/>
+          <details><summary>Saved search evidence</summary><EvidenceFields value={(job.snapshot.searches ?? []).filter(s => s.run_game_id === row.run_game_id)}/></details></> : <p>Linked saved evidence unavailable.</p>}
       </details>
     })
   }
@@ -67,15 +74,15 @@ export default function ReflectionReview({ job, versions, onSaved, onFresh }: { 
       const weighted = rows.filter(r => ['won', 'lost'].includes(String(r.outcome)) && typeof r.confidence === 'number')
       return <div key={i}><p>{t.name} · Aliases: {t.aliases.join(', ') || 'None'}</p><p>Selected-run count: {rows.length} · Wins: {wins} · Losses: {losses} · Signed total: {wins - losses} · Weighted total: {weighted.length ? weighted.reduce((sum, r) => sum + (r.outcome === 'won' ? 1 : -1) * Number(r.confidence) / 100, 0).toFixed(3) : '—'} · Weighted count: {weighted.length} · Abstained: {rows.filter(r => r.disposition === 'abstained').length} · Pushes: {rows.filter(r => r.outcome === 'pushed').length}</p>{wins > 0 && losses > 0 && <p>Conflicting outcome evidence: both wins and losses support this theme.</p>}{evidence(t.evidence)}</div>
     })}
-    <details><summary>Cumulative theme counts, signed scores and version boundaries</summary><pre>{JSON.stringify(job.snapshot.cumulative.themes ?? [], null, 2)}</pre></details>
-    {stale && <div role="alert"><p>This review is stale. Your selections and edits are retained for comparison. Generate and review a fresh candidate against the latest version before approval.</p><p>Latest: {versions[0]?.description ?? 'Unavailable'} · Base: {job.base_version_id}</p><details><summary>Compare latest prompt with saved base</summary><pre>{JSON.stringify({ saved: job.snapshot.base_prompt, latest: versions[0]?.config }, null, 2)}</pre></details></div>}
-    {proposals.map(p => <fieldset key={p.section} disabled={frozen}><legend>{p.section} section</legend><p>{p.explanation}</p><p>Expected effect: {p.expected_effect}</p><p>Uncertainty: {p.uncertainty}</p>{evidence(p.evidence)}<h5>Original</h5><pre>{job.snapshot.base_prompt?.[p.section] ?? 'Unavailable'}</pre><h5>Proposed replacement</h5><pre>{p.replacement}</pre>
+    <details><summary>Cumulative theme counts, signed scores and version boundaries</summary><EvidenceFields value={job.snapshot.cumulative.themes ?? []}/></details>
+    {stale && <div role="alert"><p>This review is stale. Your selections and edits are retained for comparison. Generate and review a fresh candidate against the latest version before approval.</p><p>Latest: {versions[0]?.description ?? 'Unavailable'} · Base: {job.base_version_id}</p><details><summary>Compare latest prompt with saved base</summary><EvidenceFields value={{ saved: job.snapshot.base_prompt, latest: versions[0]?.config }}/></details></div>}
+    {proposals.map(p => <fieldset key={p.section} disabled={frozen}><legend>{p.section} section</legend><p>{p.explanation}</p><p>Expected effect: {p.expected_effect}</p><p>Uncertainty: {p.uncertainty}</p>{evidence(p.evidence)}<h5>Original</h5><pre className="diff-old">{job.snapshot.base_prompt?.[p.section] ?? 'Unavailable'}</pre><h5>Proposed replacement</h5><pre className="diff-new">{p.replacement}</pre>
       <label><input type="checkbox" checked={!!draft.selected[p.section]} onChange={e => setDraft({ ...draft, selected: { ...draft.selected, [p.section]: e.target.checked } })} />Accept {p.section} change</label>
       <label>Replacement for {p.section}<textarea maxLength={10000} value={draft.edits[p.section] ?? p.replacement} onChange={e => setDraft({ ...draft, edits: { ...draft.edits, [p.section]: e.target.value } })} /></label>
       <button onClick={() => setDraft({ ...draft, selected: { ...draft.selected, [p.section]: false } })}>Reject {p.section} change</button>
     </fieldset>)}
     {!proposals.length && <p>No section changes proposed.</p>}
-    {job.review ? <><p role="status">Review {job.review.action} · {job.review.created_at}</p><pre>{JSON.stringify(job.review.selected_changes, null, 2)}</pre>{job.approval_version_id && <p>Resulting version: {versions.some(v => v.id === job.approval_version_id) ? versions.filter(v => v.id === job.approval_version_id).map(v => `v${v.version_number} — ${v.description}`).join('') : job.approval_version_id} · Reflection provenance: {job.id} · Base: {job.base_version_id}</p>}</> : <>
+    {job.review ? <><p role="status">Review {job.review.action} · {job.review.created_at}</p><EvidenceFields value={job.review.selected_changes}/>{job.approval_version_id && <p>Resulting version: {versions.some(v => v.id === job.approval_version_id) ? versions.filter(v => v.id === job.approval_version_id).map(v => `v${v.version_number} — ${v.description}`).join('') : job.approval_version_id} · Reflection provenance: {job.id} · Base: {job.base_version_id}</p>}</> : <>
       <label>New version description<input maxLength={250} required disabled={frozen} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></label><p>Approval requires a description and at least one actual section change. Unselected proposals remain saved for audit.</p>
       <button disabled={frozen || stale || !valid || !job.snapshot.base_prompt} onClick={() => void save({ action: 'approve', body: { selected_replacements: selected, description: draft.description.trim(), expected_latest_id: job.base_version_id } })}>Approve selected changes</button>
       <label>Rejection reason<textarea maxLength={2000} disabled={frozen} value={draft.reason} onChange={e => setDraft({ ...draft, reason: e.target.value })} /></label>

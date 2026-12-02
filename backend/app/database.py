@@ -2,6 +2,11 @@
 
 import logging
 from collections.abc import Iterator
+from pathlib import Path
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from alembic.util.exc import CommandError
 
 from fastapi import HTTPException, Request
 from sqlalchemy import Engine, create_engine, text
@@ -23,9 +28,31 @@ def create_database_engine(settings: Settings) -> Engine:
     )
 
 
+class SchemaMismatch(RuntimeError):
+    pass
+
+
+def migration_head() -> str:
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    try:
+        head = ScriptDirectory.from_config(config).get_current_head()
+    except (CommandError, OSError) as exc:
+        raise SchemaMismatch("Migration metadata unavailable. Rebuild the application.") from exc
+    if not head:
+        raise SchemaMismatch("Missing migration head. Rebuild the application.")
+    return head
+
+
 def check_database(engine: Engine) -> None:
     with engine.connect() as connection:
-        connection.execute(text("SELECT 1"))
+        expected = migration_head()
+        actual = None
+        if connection.scalar(text("SELECT to_regclass('alembic_version')")):
+            actual = connection.execute(text("SELECT version_num FROM alembic_version")).scalars().all()
+        if actual != [expected]:
+            revision = ", ".join(actual) if actual and all(value.isalnum() and len(value) <= 32 for value in actual) else "missing or invalid"
+            raise SchemaMismatch(f"Schema incompatible. Database revision {revision}, expected {expected}. "
+                                 "Run make build with the deployment ENV_FILE.")
 
 
 def get_session(request: Request) -> Iterator[Session]:

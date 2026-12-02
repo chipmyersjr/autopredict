@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.database import check_database, create_database_engine
+from app.database import SchemaMismatch, check_database, create_database_engine
 from app.settings import Settings
 from app.routes import router
 
@@ -57,6 +57,8 @@ def ready(request: Request) -> JSONResponse:
     """Report database readiness without exposing connection details."""
     try:
         check_database(request.app.state.database_engine)
+    except SchemaMismatch as exc:
+        return JSONResponse(status_code=503, content={"status": "incompatible", "detail": str(exc)})
     except SQLAlchemyError:
-        return JSONResponse(status_code=503, content={"status": "unavailable"})
+        return JSONResponse(status_code=503, content={"status": "unavailable", "detail": "Database connection unavailable. Check the database service and runtime settings."})
     return JSONResponse(content={"status": "ready"})

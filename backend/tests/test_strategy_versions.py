@@ -175,6 +175,17 @@ def test_downgrade_retains_known_version_history(api, migrated_database, publish
     command.check(config)
 
 
+def test_configuration_history_survives_unavailable_evaluation(api, monkeypatch):
+    client, _, _ = api
+    def unavailable(*args):
+        raise AssertionError("Configuration must not evaluate historical observations")
+    monkeypatch.setattr("app.routes.observations", unavailable)
+    response = client.get(f"/api/strategies/{RANDOM_STRATEGY_ID}/configurations")
+    assert response.status_code == 200
+    assert response.json()[0]["config"] == {}
+    assert "evaluation" not in response.json()[0]
+
+
 def test_complete_independent_baseline():
     config = baseline_config("agent", "fixture-local-model")
     assert config["model"] == config["reflection_model"] == "fixture-local-model"
@@ -251,10 +262,12 @@ def test_populated_upgrade_preserves_legacy_run_and_bets(api, migrated_database,
     assert before_bets
     command.downgrade(config, "0009")
     with engine.connect() as connection:
+        old_runs = connection.execute(text("SELECT to_jsonb(r) FROM runs r ORDER BY id")).scalars().all()
         before = connection.execute(text("SELECT * FROM bets ORDER BY id")).mappings().all()
     command.upgrade(config, "head")
     command.check(config)
     with engine.connect() as connection:
+        assert connection.execute(text("SELECT to_jsonb(r) - 'strategy_version_id' FROM runs r ORDER BY id")).scalars().all() == old_runs
         after = connection.execute(text("SELECT * FROM bets ORDER BY id")).mappings().all()
         assert all(row['prediction_id'] is None for row in after)
         assert [{k: v for k, v in row.items() if k != 'prediction_id'} for row in after] == before

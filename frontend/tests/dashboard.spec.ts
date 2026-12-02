@@ -30,7 +30,7 @@ const mixed = {
 test('version filters apply to all dashboard data and clear when strategy changes', async ({ page }) => {
   const strategy = 'expert', other = 'random'
   await page.route('**/api/strategies', route => route.fulfill({ json: [{ id: strategy, name: 'Expert' }, { id: other, name: 'Random' }] }))
-  await page.route('**/api/strategies/*/versions', route => route.fulfill({ json: [{ id: 'v1', strategy_id: strategy, version_number: 1, description: 'Baseline' }, { id: 'v2', strategy_id: strategy, version_number: 2, description: 'Candidate' }] }))
+  await page.route('**/api/strategies/*/configurations', route => route.fulfill({ json: [{ id: 'v1', strategy_id: strategy, version_number: 1, description: 'Baseline' }, { id: 'v2', strategy_id: strategy, version_number: 2, description: 'Candidate' }] }))
   await page.route('**/api/runs', route => route.fulfill({ json: [{ id: 'source', strategy_id: strategy, name: 'Reflected Run', execution_status: 'completed' }] }))
   await page.route(url => url.pathname === '/api/dashboard', route => {
     const query = new URL(route.request().url()).searchParams
@@ -95,7 +95,7 @@ test('late dashboard responses cannot overwrite a newer filter', async ({ page }
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   await page.route('**/api/strategies', route => route.fulfill({ json: [{ id: 'expert', name: 'Expert' }] }))
-  await page.route('**/api/strategies/*/versions', route => route.fulfill({ json: [] }))
+  await page.route('**/api/strategies/*/configurations', route => route.fulfill({ json: [] }))
   await page.route('**/api/runs', route => route.fulfill({ json: [] }))
   await page.route(url => url.pathname === '/api/dashboard', async route => {
     if (!new URL(route.request().url()).searchParams.has('strategy_id')) {

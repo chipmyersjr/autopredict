@@ -81,6 +81,8 @@ Make a simulated forecast reproducible from its saved strategy version and sprea
 
 ## Loop log
 
+- Course correction outside Ralph — Backed up the retained database and restored it to a network-isolated PostgreSQL server. Initialization twice upgraded 0009 to 0015 with two baselines. Full-row fingerprints matched for 28 Runs, 318 bets and 541 Run-game records. All 28 historical version references remained null. Alembic check passed. Applied the rehearsed supported initialization to development and started the durable worker. Backend PostgreSQL regression suite passed 540 tests without skips. Added dynamic schema readiness, worker startup refusal and independent immutable configuration retrieval. Backup retained at ~/.local/share/autopredict/backups/design7-20261201-AijJSB/pre-upgrade-0009.dump. Evidence logs are under /private/tmp/autopredict-design7.AijJSB. Subsequent user activity added completed Runs before resumed deployment acceptance, which found 14 completed agent Runs. Real provider compatibility remains outside controlled verification.
+
 - 2026-11-29 — Planning only. Reviewed design 7 against migration 0009, worker finalization, settlement and dashboard integration points. Completed task IDs: none. Implementation validation pending. No planning blockers. Start with BE-01.
 
 ### 2026-11-30 02:08 UTC — BE-01 Ralph execution

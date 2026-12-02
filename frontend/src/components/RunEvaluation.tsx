@@ -14,6 +14,11 @@ export function EvaluationPopulation({ label, data }: { label: string; data: For
       <summary>{contractLabel(contract)} · Brier: {number(group.brier.value)} · Scored: {group.scored_count} / {group.forecast_count}</summary>
       <p>Brier squared-error sum / scored forecasts: {group.brier.numerator} / {group.brier.denominator}. Lower is better. Mean confidence: {percent(group.mean_confidence)}.</p>
       <p>Outcomes: {Object.entries(group.outcomes).map(([key, value]) => `${key}: ${value}`).join(' · ') || 'None'}</p>
+      <figure className="calibration-chart"><figcaption>Confidence and observed cover rate · {contractLabel(contract)}</figcaption>
+        <p>Gray bars show mean confidence. Green bars show observed cover rate.</p>
+        {group.calibration.map(bin => <div className="calibration-row" key={bin.lower}>
+          <span>{bin.lower}–{bin.upper}%</span><div>{bin.count ? <><i style={{width: percent(bin.mean_confidence)}}/><i style={{width: percent(bin.observed_rate)}}/></> : '—'}</div><small>n={bin.count}</small>
+        </div>)}</figure>
       <div className="table-scroll"><table><caption>Calibration · {label} · {contractLabel(contract)}</caption><thead><tr><th>Confidence bin</th><th>Count</th><th>Mean confidence</th><th>Observed cover rate</th><th>Gap</th><th>Sample</th></tr></thead>
         <tbody>{group.calibration.map(bin => <tr key={bin.lower}><td>{bin.lower}–{bin.upper}%{bin.upper === 100 ? ' inclusive' : ' (upper excluded)'}</td><td>{bin.count}</td><td>{percent(bin.mean_confidence)}</td><td>{percent(bin.observed_rate)}</td><td>{percent(bin.gap)}</td><td>{bin.sparse ? 'Sparse (<30)' : '30+'}</td></tr>)}</tbody></table></div>
     </details>)}
@@ -78,6 +83,12 @@ export default function RunEvaluation({ id, revision }: { id: string; revision: 
 
 export function EvaluationSummary({ data }: { data: Evaluation }) {
   return <>
+      <dl className="quality-cards">{Object.entries({
+        'Win percentage': data.all_forecasts.win_percentage.value == null ? '—' : data.all_forecasts.win_percentage.value.toFixed(1) + '%',
+        'Brier · decisive spread': number(data.all_forecasts.probability_contracts['decisive-spread-v1']?.brier.value ?? null),
+        'Valid forecasts': data.all_forecasts.forecast_count,
+        Coverage: percent(data.coverage.value)
+      }).map(([label,value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <p>Selected games: {data.selected_games} · Eligible games: {data.eligible_games} · Failed games: {data.failed_games} · Abstained forecasts: {data.abstained_count}</p>
       <p>Accepted / valid coverage: {ratio(data.coverage)} · Valid / eligible yield: {ratio(data.valid_yield)}</p>
       <p>Valid abstentions remain forecasts with zero stake exposure. Execution disposition and settlement outcome are separate. Missing confidence, unresolved and void outcomes are excluded from Brier; legacy pushes are evaluated separately.</p>
@@ -85,6 +96,7 @@ export function EvaluationSummary({ data }: { data: Evaluation }) {
       <EvaluationPopulation label="Executed-only forecasts" data={data.executed_only} />
       <h3>Search diagnostics</h3>
       <p>Trace coverage: {ratio(data.search_diagnostics.trace_coverage)} · Calls per trace-covered forecast: {ratio(data.search_diagnostics.calls_per_forecast, false)} · Failed-game calls: {data.search_diagnostics.failed_game_calls}</p>
+      {data.search_diagnostics.trace_coverage.numerator === 0 && <p>No saved trace coverage for this population. Historical research activity is unknown.</p>}
       <p>Saved calls: {data.search_diagnostics.reserved_calls} · Source Run reserved calls: {data.search_diagnostics.source_run_reserved_calls} · Unknown calls: {data.search_diagnostics.unknown_calls}</p>
       <p>Duplicate query rate: {ratio(data.search_diagnostics.duplicate_query_rate)} · Empty rate: {ratio(data.search_diagnostics.empty_rate)} · Failed rate: {ratio(data.search_diagnostics.failed_rate)} · Budget utilization: {ratio(data.search_diagnostics.budget_utilization)} (zero budget: —)</p>
       <p>{data.search_diagnostics.heuristic_evidence_overlap.label}: {ratio(data.search_diagnostics.heuristic_evidence_overlap)} · Evidence overlap is separate from duplicate queries.</p>

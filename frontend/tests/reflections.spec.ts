@@ -13,7 +13,7 @@ async function open(page: Page) {
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/strategies', r => r.fulfill({ json: [{ id: 'agent', name: 'Expert', type: 'agent', is_active: true }] }))
-  await page.route('**/api/strategies/agent/versions', r => r.fulfill({ json: [{ id: 'v1', version_number: 1, description: 'Frozen baseline', config: {
+  await page.route('**/api/strategies/agent/{versions,configurations}', r => r.fulfill({ json: [{ id: 'v1', version_number: 1, description: 'Frozen baseline', config: {
     model: 'local-prediction-double', temperature: 0.2, max_searches_per_game: 0, max_searches_per_run: 0, min_confidence: 0, max_iterations: 10,
     system_prompt: { role: 'Role', research: 'Research', evidence: 'Evidence', prediction: 'Prediction', confidence: 'Confidence', reasoning: 'Reasoning' },
     reflection_model: snapshot.reflection_model, reflection_temperature: snapshot.reflection_temperature, reflection_prompt: snapshot.reflection_prompt,
@@ -27,6 +27,16 @@ test.beforeEach(async ({ page }) => {
   })
   await page.route('**/api/strategies/agent/reflections?*', r => r.fulfill({ json: [] }))
   await page.route('**/api/reflections/job-1', r => r.fulfill({ json: job('completed') }))
+})
+
+test('failed completed Runs load preserves history and retries independently', async ({page}) => {
+  await page.route('**/api/runs', route => route.fulfill({status:503,json:{}}))
+  await open(page)
+  await expect(page.getByText('No completed Runs available.')).toHaveCount(0)
+  await expect(page.getByText('No saved reflections.')).toBeVisible()
+  await page.route('**/api/runs', route => route.fulfill({json:[]}))
+  await page.getByRole('button',{name:'Retry completed Runs'}).click()
+  await expect(page.getByText('No completed Runs available.')).toBeVisible()
 })
 
 for (const count of [0, 29, 30]) test(`eligible sample ${count} has the correct warning and permits launch`, async ({ page }) => {
@@ -61,7 +71,7 @@ test('uncertain delivery survives navigation and replays the original key', asyn
   await expect(page.getByRole('button', { name: 'Launch reflection', exact: true })).toBeEnabled()
   await page.getByRole('button', { name: 'Launch reflection', exact: true }).dblclick()
   await expect(page.getByRole('button', { name: 'Retry saved submission' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Configuration and version history' }).click()
+  await page.getByRole('button', { name: 'Configuration' }).click()
   await page.getByRole('button', { name: 'Reflections', exact: true }).click()
   await page.getByRole('button', { name: 'Retry saved submission' }).click()
   await expect(page.getByRole('article')).toContainText('Status: completed')
@@ -77,7 +87,7 @@ test('history reopening polls queued and running jobs without posting, then reco
   await open(page)
   await page.getByRole('button', { name: 'Open reflection job-1' }).click()
   await expect(page.getByRole('article')).toContainText('Status: running')
-  await page.getByRole('button', { name: 'Configuration and version history' }).click()
+  await page.getByRole('button', { name: 'Configuration' }).click()
   await page.getByRole('button', { name: 'Reflections', exact: true }).click()
   await page.getByRole('button', { name: 'Open reflection job-1' }).click()
   await expect(page.getByRole('article')).toContainText('Controlled model failure')

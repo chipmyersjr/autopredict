@@ -20,7 +20,7 @@ function game(extra: Partial<Game> = {}): Game {
 test('renders paired signed spreads, exact odds and Pacific kickoff', async ({ page }) => {
   const requests: string[] = []
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
-    if (new URL(route.request().url()).pathname === `/api/strategies/${randomStrategy.id}/versions`) { await route.fallback(); return }
+    if (new URL(route.request().url()).pathname === `/api/strategies/${randomStrategy.id}/configurations`) { await route.fallback(); return }
     if (route.request().url().endsWith('/api/strategies')) { await route.fulfill({ json: [randomStrategy] }); return }
     requests.push(route.request().url())
     await route.fulfill({ json: [game()] })

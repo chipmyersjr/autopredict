@@ -169,6 +169,8 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     await expect(reflection.getByRole('status')).toContainText('Status: completed', { timeout: 30000 })
     await expect(reflection).toContainText('Cumulative eligible predictions:')
     await expect(reflection.getByRole('button', { name: 'Approve selected changes' })).toBeDisabled()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    if (process.env.ACCEPTANCE_SCREENSHOTS) await page.screenshot({path: join(process.env.ACCEPTANCE_SCREENSHOTS, `review-${width}.png`), fullPage:true})
     await reflection.getByLabel('Accept confidence change', { exact: true }).check()
     await reflection.getByLabel('New version description', { exact: true }).fill(`Reviewed successor ${width}`)
     await reflection.getByRole('button', { name: 'Approve selected changes', exact: true }).click()

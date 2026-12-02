@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { getDashboard, type Dashboard, type PerformancePoint } from '../api/dashboard'
 import { formatLine, formatRatio } from '../format'
-import { getStrategies, getStrategyVersions, type Strategy, type StrategyVersion } from '../api/strategies'
+import { getStrategies, getConfigurations, type Strategy, type StrategyVersion } from '../api/strategies'
 import { EvaluationSummary } from '../components/RunEvaluation'
 import VersionComparison from '../components/VersionComparison'
 
@@ -43,7 +43,7 @@ export default function DashboardPage() {
   const [versionAttempt, setVersionAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController(); setVersions([]); setVersionError(false)
-    if (strategyId) getStrategyVersions(strategyId, controller.signal).then(items => {
+    if (strategyId) getConfigurations(strategyId, controller.signal).then(items => {
       if (!controller.signal.aborted) setVersions(items.filter(item => item.strategy_id === strategyId))
     }).catch(() => { if (!controller.signal.aborted) setVersionError(true) })
     return () => controller.abort()
@@ -88,6 +88,7 @@ export default function DashboardPage() {
       : !data ? <p className="state-panel" role="status">Loading dashboard…</p>
       : <>
         {data.run_count === 0 && <p className="state-panel">No simulations yet. <a href="#/games">Choose games</a> to start a Run.</p>}
+        {data.evaluation && <section className="state-panel" aria-label="Overall forecast evaluation"><h2>Overall forecast evaluation</h2><EvaluationSummary data={data.evaluation} /></section>}
         <section className="state-panel" aria-labelledby="totals-title"><h2 id="totals-title">Simulation totals</h2>
           <p>Bankroll totals sum independent simulations. Each Run has its own starting bankroll; these totals do not represent a shared wallet.</p>
           <dl className="metrics">
@@ -102,7 +103,6 @@ export default function DashboardPage() {
           </dl><p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. ROI uses total starting bankroll across the filtered Runs.</p>
         </section>
         <section className="state-panel" aria-labelledby="performance-title"><h2 id="performance-title">Cumulative realized profit</h2><Performance points={data.performance} /></section>
-        {data.evaluation && <section className="state-panel" aria-label="Overall forecast evaluation"><h2>Overall forecast evaluation</h2><EvaluationSummary data={data.evaluation} /></section>}
         <section className="state-panel" aria-labelledby="recent-title"><h2 id="recent-title">Recent results</h2><p>Up to ten most recent settled Bets.</p>
           {!data.recent_results.length ? <p>No settled results yet.</p> : <ol className="bet-list">{data.recent_results.slice(0, 10).map(bet => <li key={bet.id}>
             <a href={`#/runs/${bet.run_id}`}>{bet.away_team} at {bet.home_team} — View saved Run</a>

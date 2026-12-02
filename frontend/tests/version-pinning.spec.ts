@@ -29,7 +29,7 @@ test.beforeEach(async ({ page }) => {
     { id: strategyId, name: 'Expert', type: 'agent', is_active: true },
     { id: otherId, name: 'Other', type: 'random', is_active: true },
   ] }))
-  await page.route('**/api/strategies/*/versions', r => r.fulfill({ json: r.request().url().includes(otherId) ? [{ ...version(3, otherId), config: {} }] : [version(1), version(2)] }))
+  await page.route('**/api/strategies/*/configurations', r => r.fulfill({ json: r.request().url().includes(otherId) ? [{ ...version(3, otherId), config: {} }] : [version(1), version(2)] }))
 })
 
 test('latest defaults, historical selection stays pinned across new saves and uncertain replay', async ({ page }) => {
@@ -44,7 +44,7 @@ test('latest defaults, historical selection stays pinned across new saves and un
   await expect(review).toContainText('3 (derived from 1 selected games)')
   await expect(review).toContainText('local-double')
   // A save elsewhere must never re-resolve the already reviewed selection.
-  await page.route(`**/api/strategies/${strategyId}/versions`, r => r.fulfill({ json: [version(4), version(2), version(1)] }))
+  await page.route(`**/api/strategies/${strategyId}/configurations`, r => r.fulfill({ json: [version(4), version(2), version(1)] }))
   const sent: { key: string; body: unknown }[] = []
   await page.route('**/api/runs', async r => {
     sent.push({ key: r.request().headers()['idempotency-key'], body: r.request().postDataJSON() })
@@ -64,7 +64,7 @@ test('switch clears incompatible pin and late responses cannot replace the new s
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
   let requested = false
-  await page.route(`**/api/strategies/${strategyId}/versions`, async r => {
+  await page.route(`**/api/strategies/${strategyId}/configurations`, async r => {
     requested = true; await gate
     await r.fulfill({ json: [version(2)] }).catch(() => {})
   })
@@ -82,12 +82,12 @@ test('switch clears incompatible pin and late responses cannot replace the new s
 })
 
 test('version failures and empty histories block creation and retry', async ({ page }) => {
-  await page.route(`**/api/strategies/${strategyId}/versions`, r => r.fulfill({ status: 503 }))
+  await page.route(`**/api/strategies/${strategyId}/configurations`, r => r.fulfill({ status: 503 }))
   await page.goto('/')
   await page.getByRole('radio', { name: 'Expert' }).check()
   await expect(page.getByRole('alert')).toContainText('Versions couldn’t be loaded')
   await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()
-  await page.route(`**/api/strategies/${strategyId}/versions`, r => r.fulfill({ json: [] }))
+  await page.route(`**/api/strategies/${strategyId}/configurations`, r => r.fulfill({ json: [] }))
   await page.getByRole('button', { name: 'Retry versions' }).click()
   await expect(page.getByText('No saved versions available.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getGames, refreshGames } from '../api/games'
-import { getStrategies, getStrategyVersions } from '../api/strategies'
+import { getStrategies, getConfigurations } from '../api/strategies'
 import type { Strategy, StrategyVersion } from '../api/strategies'
 import type { Game } from '../api/games'
 import DryRunForm from '../components/DryRunForm'
@@ -92,7 +92,7 @@ export default function GamesPage() {
   useEffect(() => {
     const controller = new AbortController()
     setVersions(null); setVersionId(undefined); setVersionError(false)
-    if (strategyId) getStrategyVersions(strategyId, controller.signal).then(items => {
+    if (strategyId) getConfigurations(strategyId, controller.signal).then(items => {
       if (controller.signal.aborted) return
       const compatible = items.filter(item => item.strategy_id === strategyId).sort((a, b) => b.version_number - a.version_number)
       setVersions(compatible); setVersionId(compatible[0]?.id)
