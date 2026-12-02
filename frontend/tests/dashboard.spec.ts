@@ -27,6 +27,90 @@ const mixed = {
   ],
 }
 
+test('version filters apply to all dashboard data and clear when strategy changes', async ({ page }) => {
+  const strategy = 'expert', other = 'random'
+  await page.route('**/api/strategies', route => route.fulfill({ json: [{ id: strategy, name: 'Expert' }, { id: other, name: 'Random' }] }))
+  await page.route('**/api/strategies/*/configurations', route => route.fulfill({ json: [{ id: 'v1', strategy_id: strategy, version_number: 1, description: 'Baseline' }, { id: 'v2', strategy_id: strategy, version_number: 2, description: 'Candidate' }] }))
+  await page.route('**/api/runs', route => route.fulfill({ json: [{ id: 'source', strategy_id: strategy, name: 'Reflected Run', execution_status: 'completed' }] }))
+  await page.route(url => url.pathname === '/api/dashboard', route => {
+    const query = new URL(route.request().url()).searchParams
+    expect(!query.has('strategy_version_id') || query.get('strategy_id') === strategy).toBe(true)
+    return route.fulfill({ json: query.has('strategy_version_id') ? empty : mixed })
+  })
+  await page.goto('/#/dashboard')
+  await page.getByLabel('Strategy', { exact: true }).selectOption(strategy)
+  await page.getByLabel('Version', { exact: true }).selectOption('v1')
+  await expect(page.getByRole('region', { name: 'Simulation totals' })).toContainText('Simulations0')
+  await expect(page.getByRole('region', { name: 'Recent results' }).getByRole('listitem')).toHaveCount(0)
+  await expect(page.getByRole('img')).toHaveCount(0)
+  await page.getByLabel('Version', { exact: true }).selectOption('legacy')
+  await expect(page.getByRole('region', { name: 'Simulation totals' })).toContainText('Simulations0')
+  await page.getByLabel('Version', { exact: true }).selectOption('')
+  await expect(page.getByRole('region', { name: 'Simulation totals' })).toContainText('299.50')
+  await page.getByLabel('Baseline version').selectOption('v1')
+  await page.getByLabel('Candidate version').selectOption('v1')
+  await expect(page.getByRole('alert')).toContainText('Choose different')
+  await page.route('**/api/strategies/expert/comparison?*', route => {
+    expect(new URL(route.request().url()).searchParams.get('source_run_id')).toBe('source')
+    return route.fulfill({ json: { population: 'paired saved spread observations', common_game_count: 0, source_exclusion_applied: true, excluded_game_count: 3, versions: [] } })
+  })
+  await page.getByLabel('Candidate version').selectOption('v2')
+  await page.getByLabel('Reflected source Run to exclude').selectOption('source')
+  await expect(page.getByRole('region', { name: 'Fresh version comparison' })).toContainText('Excluded reflected games: 3')
+  await expect(page.getByText('No fresh comparable shared games yet.')).toBeVisible()
+  await page.getByLabel('Strategy', { exact: true }).selectOption(other)
+  await expect(page.getByLabel('Version', { exact: true })).toHaveValue('')
+  await expect(page.getByLabel('Version', { exact: true }).getByRole('option', { name: 'v1 — Baseline' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: 'Simulation totals' })).toContainText('299.50')
+})
+
+test('dashboard calibration preserves contracts, empty bins and resource denominators', async ({ page }) => {
+  const metric = (n: number, d: number) => ({ numerator: n, denominator: d, value: d ? n / d : null })
+  const group = { forecast_count: 2, scored_count: 1, brier: metric(1, 1), mean_confidence: 1, outcomes: { lost: 1, unresolved: 1 }, calibration: [
+    { lower: 0, upper: 10, count: 0, mean_confidence: null, observed_rate: null, gap: null, sparse: true },
+    { lower: 90, upper: 100, count: 1, mean_confidence: 1, observed_rate: 0, gap: 1, sparse: true },
+  ] }
+  const population = { forecast_count: 2, win_percentage: metric(0, 1), probability_contracts: { legacy: group, 'decisive-spread-v1': group } }
+  const evaluation = { selected_games: 4, eligible_games: 3, failed_games: 1, abstained_count: 1, coverage: metric(1, 2), valid_yield: metric(2, 3), all_forecasts: population, executed_only: { ...population, forecast_count: 1 }, search_diagnostics: {
+    trace_coverage: metric(1, 2), calls_per_forecast: metric(2, 1), failed_game_calls: 3, reserved_calls: 5, source_run_reserved_calls: 5, unknown_calls: 1,
+    duplicate_query_rate: metric(1, 5), empty_rate: metric(0, 5), failed_rate: metric(3, 5), budget_utilization: metric(0, 0), heuristic_evidence_overlap: { label: 'Repeated URL heuristic', ...metric(0, 0) },
+  } }
+  await page.route('**/api/strategies', route => route.fulfill({ json: [] }))
+  await page.route(url => url.pathname === '/api/dashboard', route => route.fulfill({ json: { ...mixed, evaluation } }))
+  await page.goto('/#/dashboard')
+  const view = page.getByRole('region', { name: 'Overall forecast evaluation' })
+  await expect(view).toContainText('Accepted / valid coverage: 50.00% (1 / 2)')
+  await expect(view).toContainText('Trace coverage: 50.00% (1 / 2)')
+  await expect(view).toContainText('Failed-game calls: 3')
+  await expect(view).toContainText('Budget utilization: — (0 / 0)')
+  await view.locator('summary').first().click()
+  const table = view.getByRole('table').first()
+  await expect(table).toContainText('0–10% (upper excluded)0———Sparse (<30)')
+  await expect(table).toContainText('90–100% inclusive1100.00%0.00%100.00%Sparse (<30)')
+  await expect(view).toContainText('Legacy probability: push counts as non-cover')
+  await expect(view).toContainText('Decisive spread probability: excludes pushes and voids')
+})
+
+test('late dashboard responses cannot overwrite a newer filter', async ({ page }) => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/strategies', route => route.fulfill({ json: [{ id: 'expert', name: 'Expert' }] }))
+  await page.route('**/api/strategies/*/configurations', route => route.fulfill({ json: [] }))
+  await page.route('**/api/runs', route => route.fulfill({ json: [] }))
+  await page.route(url => url.pathname === '/api/dashboard', async route => {
+    if (!new URL(route.request().url()).searchParams.has('strategy_id')) {
+      await gate
+      await route.fulfill({ json: mixed }).catch(() => {})
+    } else await route.fulfill({ json: empty })
+  })
+  await page.goto('/#/dashboard')
+  await page.getByLabel('Strategy', { exact: true }).selectOption('expert')
+  const totals = page.getByRole('region', { name: 'Simulation totals' })
+  await expect(totals).toContainText('Simulations0')
+  release()
+  await expect(totals).toContainText('Current bankroll total0.00')
+})
+
 test('strategy filter updates totals and chart and restores all strategies', async ({ page }) => {
   const id = '40000000-0000-4000-8000-000000000002'
   await page.route('**/api/strategies', route => route.fulfill({ json: [

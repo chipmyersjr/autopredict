@@ -84,7 +84,10 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     }
     const settle = async () => {
       const response = page.waitForResponse(r => r.url().endsWith(`${path}/settle`))
-      await page.getByRole('button', { name: 'Settle completed games', exact: true }).focus()
+      const button = page.getByRole('button', { name: 'Settle completed games', exact: true })
+      await expect(button).toBeEnabled()
+      await button.focus()
+      await expect(button).toBeFocused()
       await page.keyboard.press('Enter')
       return await (await response).json() as SettlementResult
     }
@@ -159,7 +162,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     }
     await page.reload()
     await metric('Final bankroll', '99.50')
-    await expect(page.getByRole('button', { name: 'Settle completed games', exact: true })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Settle completed games', exact: true })).toBeEnabled()
     await expect(saved).toContainText('Push · Stake returned · Zero profit')
     await expect(saved).toContainText('Canceled · Void · Stake returned · Zero profit')
     await expect(saved).not.toContainText('Changed current home')

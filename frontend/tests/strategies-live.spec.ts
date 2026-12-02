@@ -1,5 +1,29 @@
 import { test, expect } from '@playwright/test'
 import type { Strategy } from '../src/api/strategies'
+import type { StrategyVersion } from '../src/api/strategies'
+
+test('live manager publishes a full snapshot and preserves historical configuration', async ({ page, request }) => {
+  test.skip(!process.env.LIVE_API, 'Requires seeded PostgreSQL backend')
+  const base = process.env.TEST_API_BASE_URL ?? 'http://127.0.0.1:8003'
+  const identities = await request.get(`${base}/api/strategies`)
+  const strategies: Strategy[] = await identities.json()
+  const agent = strategies.find(s => s.type === 'agent' && s.is_active)!
+  const historyUrl = `${base}/api/strategies/${agent.id}/versions`
+  const before: StrategyVersion[] = await (await request.get(historyUrl)).json()
+  const historical = before[before.length - 1]
+  const description = `Browser snapshot ${Date.now()}`
+  await page.goto('/#/strategies')
+  await page.getByLabel('Strategy', { exact: true }).selectOption(agent.id)
+  await page.getByRole('button', {name:'Version History', exact:true}).click()
+  await page.getByRole('button', { name: `Copy v${historical.version_number} into draft`, exact: true }).click()
+  await page.getByLabel('Version description').fill(description)
+  await page.getByLabel('Max searches per run').fill('0')
+  await page.getByRole('button', { name: 'Save new version' }).click()
+  await expect(page.getByRole('status')).toContainText(description)
+  const after: StrategyVersion[] = await (await request.get(historyUrl)).json()
+  expect(after[0]).toMatchObject({ description, parent_version_id: historical.id, version_number: before[0].version_number + 1, config: { ...historical.config, max_searches_per_run: 0 } })
+  expect(after.find(v => v.id === historical.id)).toEqual(historical)
+})
 
 for (const width of [375, 1280]) test(`live shared strategies and retired preview at ${width}px`, async ({ page, request }) => {
   test.skip(!process.env.LIVE_API, 'Requires seeded PostgreSQL backend')

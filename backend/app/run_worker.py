@@ -9,14 +9,15 @@ import signal
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
-from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy
+from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
+from app.models import Prediction as SavedPrediction
 from pydantic import ValidationError
 
 from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
@@ -100,7 +101,9 @@ def decode_input(value):
                            tuple(BetDecision.model_validate(s) for s in value["selections"]))
 
 
-def reserve_search(engine, claim):
+def reserve_search(engine, claim, query="Legacy research query unavailable", purpose="General research"):
+    from app.agent_services import validate_research, redact_evidence
+    validate_research(query, purpose)
     # Charge before dispatch so a lost response or expired lease cannot reset the cap.
     with Session(engine) as session, session.begin():
         run, now = owned(session, claim)
@@ -110,11 +113,18 @@ def reserve_search(engine, claim):
             RunGame.run_id == run.id, RunGame.state == "analysing").with_for_update())
         if game is None:
             raise LostClaim()
-        if game.search_calls >= GAME_SEARCH_LIMIT:
+        config = execution_config(session, run)
+        per_game = config.get("max_searches_per_game", GAME_SEARCH_LIMIT)
+        if game.search_calls >= per_game:
             raise GameSearchLimit()
         game_count = session.scalar(select(func.count()).select_from(RunGame).where(RunGame.run_id == run.id))
-        if run.search_calls >= GAME_SEARCH_LIMIT * game_count:
-            raise StopRunResearch("This Run reached its search budget of three per selected game.")
+        budget = game_count * per_game
+        if config.get("max_searches_per_run") is not None:
+            budget = min(budget, config["max_searches_per_run"])
+        if run.search_calls >= budget:
+            if run.strategy_version_id is None:
+                raise StopRunResearch("This Run reached its search budget of three per selected game.")
+            raise GameSearchLimit()
         # All strategies/workers share one locked counter. Include 32 UTC dates
         # so even a 31-day provider billing period overlapping UTC midnight fits.
         account = session.get(Strategy, AGENT_STRATEGY_ID, with_for_update=True)
@@ -130,6 +140,62 @@ def reserve_search(engine, claim):
         account.brave_daily_usage = daily
         run.search_calls += 1
         game.search_calls += 1
+        attempt_id = uuid5(game.id, str(game.attempts))
+        number = session.scalar(select(func.count()).select_from(PredictionSearch).where(
+            PredictionSearch.execution_attempt_id == attempt_id)) + 1
+        trace = PredictionSearch(run_game_id=game.id, execution_attempt_id=attempt_id,
+            search_number=number, query=redact_evidence(query.strip())[:500],
+            research_purpose=redact_evidence(purpose.strip())[:160], reserved_at=now, results=[])
+        session.add(trace)
+        session.flush()
+        return trace.id
+
+
+class SearchRecorder:
+    def __init__(self, engine, claim):
+        self.engine, self.claim = engine, claim
+        self._reserved = set()
+        self._dispatched = set()
+
+    def reserve(self, query, purpose):
+        trace_id = reserve_search(self.engine, self.claim, query, purpose)
+        self._reserved.add(trace_id)
+        return trace_id
+
+    def dispatch(self, trace_id):
+        if trace_id not in self._reserved:
+            raise LostClaim()
+        self._reserved.remove(trace_id)
+        with Session(self.engine) as session, session.begin():
+            _, now = owned(session, self.claim)
+            trace = self._trace(session, trace_id)
+            if trace.status != "reserved":
+                raise LostClaim()  # A charged reservation can never be redispatched.
+            trace.status, trace.executed_at = "unknown", now
+        self._dispatched.add(trace_id)
+
+    def _trace(self, session, trace_id):
+        trace = session.scalar(select(PredictionSearch).join(RunGame).where(
+            PredictionSearch.id == trace_id, RunGame.run_id == self.claim.run_id).with_for_update())
+        if trace is None:
+            raise LostClaim()
+        return trace
+
+    def finish(self, trace_id, status, results):
+        from app.agent_services import permitted_metadata
+        if status not in {"successful", "empty", "failed"}:
+            raise ValueError("Invalid search status")
+        if trace_id not in self._dispatched:
+            raise LostClaim()
+        with Session(self.engine) as session, session.begin():
+            _, now = owned(session, self.claim)
+            trace = self._trace(session, trace_id)
+            if trace.status != "unknown":
+                raise LostClaim()
+            trace.status, trace.completed_at = status, now
+            trace.results = permitted_metadata(results)
+            trace.evidence_complete = False
+        self._dispatched.remove(trace_id)
 
 
 def stop_research(engine, claim, message):
@@ -138,13 +204,26 @@ def stop_research(engine, claim, message):
         run.research_stop_message = message
 
 
+def execution_config(session, run):
+    """Resolve only the immutable creation pin; null pins keep legacy semantics."""
+    if run.strategy_version_id is None:
+        return session.get(Strategy, run.strategy_id).config or {}
+    version = session.get(StrategyVersion, run.strategy_version_id)
+    if version is None or version.strategy_id != run.strategy_id:
+        raise ValueError("Invalid Run version pin")
+    if session.get(Strategy, run.strategy_id).type == "agent":
+        from app.schemas import AgentVersionConfig
+        return AgentVersionConfig.model_validate(version.config).model_dump()
+    return version.config
+
+
 def begin_attempt(engine, claim):
     with Session(engine) as session, session.begin():
         run, now = owned(session, claim)
         rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
                                .order_by(RunGame.position).with_for_update()).all()
         for row in rows:
-            if row.state in {"predicted", "bet_created", "skipped"}:
+            if row.state in {"predicted", "bet_created", "abstained", "skipped"}:
                 continue
             if run.research_stop_message:
                 row.state, row.skip_reason = "skipped", "research_failed"
@@ -164,7 +243,7 @@ def begin_attempt(engine, claim):
             row.prediction_input = encode_input(value)
             row.validated_prediction = None
             strategy = session.get(Strategy, run.strategy_id)
-            return row.id, value, strategy.type, strategy.config
+            return row.id, value, strategy.type, execution_config(session, run)
         return None
 
 
@@ -222,7 +301,8 @@ def finalize(engine, claim):
         for game in games:
             set_committed_value(game, "markets", [m for m in markets if m.game_id == game.id])
         by_id = {g.id: g for g in games}
-        decisions, retry = [], False
+        decisions, forecasts, retry = [], [], False
+        config = execution_config(session, run)
         for row in rows:
             if row.state == "skipped":
                 continue
@@ -241,18 +321,53 @@ def finalize(engine, claim):
                 else:
                     row.state, row.skip_reason = "skipped", "quote_changed"
                 continue
-            decisions.append(BetDecision.model_validate(row.validated_prediction))
+            decision = BetDecision.model_validate(row.validated_prediction)
+            # Revalidate staged decisions against the captured selection envelope.
+            # Agent confidence remains required; historical Random nulls stay null.
+            kind = session.get(Strategy, run.strategy_id).type
+            prediction = (AgentDecision if kind == "agent" else Prediction).model_validate(
+                dict(selection_id=decision.selection_id, reasoning=decision.reasoning,
+                     confidence=decision.confidence))
+            if resolve_prediction(fresh, prediction) != decision:
+                raise ValueError("Staged forecast differs from saved quote")
+            accepted = (kind != "agent" or decision.confidence >= config.get("min_confidence", 0))
+            forecasts.append((row, decision, accepted))
+            if accepted:
+                decisions.append(decision)
         if retry:
             return False
         # Acceptance reserved the maximum stake. Recheck before any Bet writes.
         if len(decisions) * run.stake_per_bet > run.starting_bankroll:
             raise ValueError("Run stake exceeds starting bankroll")
+        links = {}
+        for row, decision, accepted in forecasts:
+            game = by_id[row.game_id]
+            provenance = decision.quote_provenance
+            forecast = SavedPrediction(id=uuid4(), run_game_id=row.id,
+                execution_attempt_id=uuid5(row.id, str(row.attempts)),
+                disposition="accepted" if accepted else "abstained",
+                effective_model=config.get("model"),
+                prompt_assembly_revision=config.get("prompt_assembly_revision"),
+                probability_contract_revision=config.get("probability_contract_revision",
+                    "legacy-spread-v1" if decision.confidence is not None else None),
+                selection_id=decision.selection_id, market_id=decision.market_id,
+                side=decision.side, line=decision.line, price=decision.price,
+                confidence=decision.confidence, reasoning=decision.reasoning,
+                home_team=game.home_team, away_team=game.away_team,
+                kickoff_at_prediction=game.start_time, predicted_at=now,
+                observation_id=provenance.observation_id if provenance else None,
+                bookmaker=provenance.bookmaker if provenance else None,
+                source_timestamp=provenance.source_timestamp if provenance else None,
+                fetched_at=provenance.fetched_at if provenance else None)
+            session.add(forecast)
+            links[row.game_id] = forecast.id
+            row.state = "bet_created" if accepted else "abstained"
+        session.flush()  # Forecasts precede the nullable Bet foreign keys.
         DryRunAdapter().record(run, decisions, by_id, run.stake_per_bet, now)
-        for row in rows:
-            if row.state == "predicted":
-                row.state = "bet_created"
-        run.execution_status = "completed" if decisions else "failed"
-        run.execution_message = run.research_stop_message or (None if decisions else "No Bets could be created; see per-game skip reasons.")
+        for bet in run.bets:
+            bet.prediction_id = links[bet.game_id]
+        run.execution_status = "completed" if forecasts else "failed"
+        run.execution_message = run.research_stop_message or (None if forecasts else "No Bets could be created; see per-game skip reasons.")
         run.execution_finished_at = now
         run.execution_owner_token = run.execution_lease_expires_at = None
         return True
@@ -271,8 +386,9 @@ def execution_snapshot(session, run_id, owner):
              for _, g, home, away in records if g is not None]
     states = [g["state"] for g in games]
     return dict(run_id=run.id, status=run.execution_status, total_games=len(games),
-                completed_games=sum(s in {"predicted", "bet_created", "skipped"} for s in states),
-                predicted_games=sum(s in {"predicted", "bet_created"} for s in states),
+                completed_games=sum(s in {"predicted", "bet_created", "abstained", "skipped"} for s in states),
+                predicted_games=sum(s in {"predicted", "bet_created", "abstained"} for s in states),
+                accepted_games=states.count("bet_created"), abstained_games=states.count("abstained"),
                 skipped_games=states.count("skipped"), retrying_games=states.count("retrying"),
                 queued_games=states.count("queued"), games=games, message=run.research_stop_message or run.execution_message)
 
@@ -337,7 +453,7 @@ async def process_claim(engine, claim, predictor_factory):
             pass
 
 
-async def serve(engine, predictor_factory, *, once=False):
+async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -345,6 +461,24 @@ async def serve(engine, predictor_factory, *, once=False):
     try:
         while not stop.is_set():
             claim = claim_next(engine)
+            reflection_claim = None
+            if claim is None and reflection_client is not None:
+                from app import reflections
+                reflection_claim = reflections.claim_next(engine)
+            if reflection_claim:
+                job = asyncio.create_task(reflections.process_claim(
+                    engine, reflection_claim, reflection_client, reflection_model))
+                stopping = asyncio.create_task(stop.wait())
+                try:
+                    await asyncio.wait({job, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                    if stop.is_set():
+                        job.cancel()
+                    await job
+                except (LostClaim, asyncio.CancelledError):
+                    pass
+                finally:
+                    stopping.cancel()
+                    await asyncio.gather(stopping, return_exceptions=True)
             if claim:
                 job = asyncio.create_task(process_claim(engine, claim, predictor_factory))
                 stopping = asyncio.create_task(stop.wait())
@@ -371,7 +505,8 @@ async def serve(engine, predictor_factory, *, once=False):
 
 def main():
     import httpx
-    from app.database import create_database_engine
+    from app.database import check_database, create_database_engine, SchemaMismatch
+    from sqlalchemy.exc import SQLAlchemyError
     from app.settings import Settings
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true")
@@ -382,11 +517,18 @@ def main():
     async def run():
         async with httpx.AsyncClient(timeout=10, trust_env=False) as http, local_model_client(settings) as client:
             def predictor(kind, config, claim):
-                search = BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim))
+                search = BraveSearch(http, settings.brave_search_api_key, None, recorder=SearchRecorder(engine, claim))
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 
-            await serve(engine, predictor, once=args.once)
+            await serve(engine, predictor, once=args.once,
+                        reflection_client=client, reflection_model=settings.ollama_model)
     try:
+        try:
+            check_database(engine)
+        except SchemaMismatch as exc:
+            raise SystemExit(str(exc)) from None
+        except SQLAlchemyError:
+            raise SystemExit("Database unavailable. Check the worker connection settings.") from None
         asyncio.run(run())
     finally:
         engine.dispose()

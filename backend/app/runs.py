@@ -5,10 +5,12 @@ from uuid import UUID
 from fastapi import HTTPException
 from sqlalchemy import null, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, selectinload, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
 
-from app.models import Bet, Game, Market, Run, RunGame, Selection, Strategy, User
+from app.models import Bet, Game, Market, Prediction, PredictionOutcome, Run, RunGame, Selection, Strategy, StrategyVersion, User
+from app.strategy_versions import latest_version
+from app.schemas import StrategyVersionResponse
 from app.schemas import BetDecision, BetResponse, QuoteProvenance, RunCreate, RunCreationResponse, RunResponse, SkippedGame
 from app.seed_user import LOCAL_USER_ID
 from app.strategies import resolve_candidates, utc_now
@@ -16,7 +18,7 @@ from app.schemas import StrategyCreate
 from app.settlement import SettlementError, numeric, resolve_spread
 from app.schemas import SettlementResponse, PendingGame
 
-RUN_GRAPH = (selectinload(Run.games), selectinload(Run.bets))
+RUN_GRAPH = (selectinload(Run.games), selectinload(Run.bets), joinedload(Run.strategy_version))
 
 
 def local_user(session):
@@ -34,11 +36,13 @@ def read_run(session, run_id):
 
 
 def run_response(run):
+    version = run.strategy_version
     committed = sum((b.stake for b in run.bets if b.status == "open"), Decimal("0.00"))
     terminal = [b for b in run.bets if b.status != "open"]
     current = run.starting_bankroll + (run.total_profit or Decimal("0.00"))
     return RunResponse.model_validate({
         **{field: getattr(run, field) for field in RunResponse.model_fields if hasattr(run, field)},
+        "strategy_version": StrategyVersionResponse.model_validate(version) if version is not None else None,
         "game_ids": [g.game_id for g in run.games], "bet_count": len(run.bets),
         "committed_stake": committed, "available_bankroll": current - committed,
         "current_bankroll": current,
@@ -70,13 +74,15 @@ def result(run):
 
 
 def settle_run(session: Session, run_id: UUID):
-    """Lock Games before Run/Bets; terminal rows are the retry boundary."""
+    """Lock Games before Run/Bets; append revisions without regrading money."""
     owner = local_user(session)
     # Discover immutable references without taking a Run lock ahead of Games.
     exists = session.scalar(select(Run.id).where(Run.id == run_id, Run.user_id == owner))
     if exists is None:
         raise HTTPException(404, "Run not found")
-    game_ids = select(Bet.game_id).where(Bet.run_id == run_id)
+    game_ids = select(Bet.game_id).where(Bet.run_id == run_id).union(
+        select(RunGame.game_id).join(Prediction, Prediction.run_game_id == RunGame.id)
+        .where(RunGame.run_id == run_id))
     games = session.scalars(select(Game).where(Game.id.in_(game_ids)).order_by(Game.id)
                            .with_for_update().execution_options(populate_existing=True)).all()
     run = session.scalar(select(Run).where(Run.id == run_id, Run.user_id == owner)
@@ -94,6 +100,31 @@ def settle_run(session: Session, run_id: UUID):
     try:
         with localcontext() as context:
             context.prec = 40
+            unresolved_forecasts = set()
+            forecasts = session.execute(select(Prediction, RunGame.game_id).join(
+                RunGame, Prediction.run_game_id == RunGame.id).where(RunGame.run_id == run_id)
+                .order_by(Prediction.id)).all()
+            for forecast, game_id in forecasts:
+                game = by_id[game_id]
+                # A unit stake reuses the exact spread rules without exposing
+                # abstentions to money or consulting mutable quote data.
+                resolution = resolve_spread(
+                    side=forecast.side, home_team=forecast.home_team, away_team=forecast.away_team,
+                    line=forecast.line, price=Decimal('2'), stake=Decimal('1'),
+                    game_status=game.status, home_score=game.home_score, away_score=game.away_score)
+                outcome = resolution.result if resolution else 'unresolved'
+                if resolution is None:
+                    unresolved_forecasts.add(game_id)
+                evidence = (outcome, game.status, game.home_score, game.away_score)
+                previous = session.scalar(select(PredictionOutcome).where(
+                    PredictionOutcome.prediction_id == forecast.id)
+                    .order_by(PredictionOutcome.revision.desc()).limit(1))
+                if previous is None or evidence != (previous.outcome, previous.game_status,
+                                                     previous.home_score, previous.away_score):
+                    session.add(PredictionOutcome(
+                        prediction_id=forecast.id, revision=previous.revision + 1 if previous else 1,
+                        outcome=outcome, game_status=game.status, home_score=game.home_score,
+                        away_score=game.away_score, recorded_at=now))
             for bet in bets:
                 if bet.status != "open":
                     continue
@@ -111,7 +142,8 @@ def settle_run(session: Session, run_id: UUID):
                 bet.settlement_away_score = resolution.settlement_away_score
                 bet.settled_at = now
                 newly_settled.add(bet.id)
-            if newly_settled:
+            if newly_settled or (forecasts and not bets and not unresolved_forecasts
+                                and run.total_profit is None):
                 profit = sum((b.profit for b in bets if b.status != "open"), Decimal("0.00"))
                 current = run.starting_bankroll + profit
                 roi = (profit / run.starting_bankroll).quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
@@ -126,7 +158,8 @@ def settle_run(session: Session, run_id: UUID):
             ordered = ordered_bets(run)
             pending = [PendingGame(game_id=g.game_id, reason=(
                 "final_scores_missing" if by_id[g.game_id].status == "completed" else "game_not_final"))
-                for g in run.games if any(b.game_id == g.game_id and b.status == "open" for b in bets)]
+                for g in run.games if g.game_id in unresolved_forecasts or
+                any(b.game_id == g.game_id and b.status == "open" for b in bets)]
             response = SettlementResponse(run=run_response(run), bets=ordered,
                 settled_bet_ids=[b.id for b in ordered if b.id in newly_settled], pending_games=pending)
             session.commit()
@@ -172,7 +205,7 @@ def existing_request(session, owner, key, payload):
 
 def create_run(session: Session, body: RunCreate, key: UUID):
     owner = local_user(session)
-    payload = body.model_dump(mode="json")
+    payload = body.model_dump(mode="json", exclude={"strategy_version_id"} if body.strategy_version_id is None else set())
     prior = existing_request(session, owner, key, payload)
     if prior is not None:
         return result(prior), False
@@ -192,6 +225,12 @@ def create_run(session: Session, body: RunCreate, key: UUID):
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
     StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
+    version = (session.scalar(select(StrategyVersion).where(
+        StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))
+        if body.strategy_version_id is not None else latest_version(session, strategy.id))
+    if version is None:
+        raise HTTPException(422, "Version does not belong to strategy or baseline is missing")
+    run.strategy_version_id = version.id
     session.add(run)
     try:
         session.flush()
