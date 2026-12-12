@@ -1,0 +1,155 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/backend/plan.md",
+  "progress_file": "ralph/basketball-expert-backend.progress.json",
+  "context": [
+    "design/9_basketball_expert.html",
+    "design/6_agent_strategy.html",
+    "design/7_evaluation_rag_props_versioning_self_reflection.html",
+    "design/8_1_ncaa_basketball_ingress.html",
+    "design/4_shared_strategies.html",
+    "progress/9_1_basketball_expert/front_end/plan.md"
+  ],
+  "allowed_paths": [
+    "backend/app/*",
+    "backend/tests/*",
+    "migrations/versions/*",
+    "README.md"
+  ],
+  "protected_paths": [
+    "backend/Dockerfile",
+    "frontend/Dockerfile",
+    ".dockerignore",
+    "migrations/versions/0001_create_games_markets_and_selections.py",
+    "migrations/versions/0002_create_strategies.py",
+    "migrations/versions/0003_create_runs_bets.py",
+    "migrations/versions/0004_add_ingress_persistence.py",
+    "migrations/versions/0005_add_settlement_evidence.py",
+    "migrations/versions/0001_create_games_markets_and_selections.py",
+    "migrations/versions/0002_create_strategies.py",
+    "migrations/versions/0003_create_runs_bets.py",
+    "migrations/versions/0004_add_ingress_persistence.py",
+    "migrations/versions/0005_add_settlement_evidence.py",
+    "migrations/versions/0006_agent_execution.py",
+    "migrations/versions/0007_run_research_budget.py",
+    "migrations/versions/0008_game_search_budget.py",
+    "migrations/versions/0009_bet_confidence.py",
+    "migrations/versions/0010_strategy_versions.py",
+    "migrations/versions/0011_prediction_searches.py",
+    "migrations/versions/0012_predictions.py",
+    "migrations/versions/0013_prediction_outcomes.py",
+    "migrations/versions/0014_reflections.py",
+    "migrations/versions/0015_reflection_reviews.py",
+    "migrations/versions/0016_ncaa_basketball_ingress.py"
+  ],
+  "environment": {
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model",
+    "ENV_FILE": ".env",
+    "BRAVE_SEARCH_API_KEY": ""
+  },
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement only the selected BasketballExpert task from Design 9 and its settled plan. Preserve football/random behavior, historical snapshots, manual league selection, existing runtime contracts and the shared Brave budget lock anchored to the football strategy ID. Use controlled Ollama/Brave responses and disposable PostgreSQL databases; no live provider calls, credentials or model downloads. Keep existing migrations and approved visual baselines unchanged. Do not edit design, progress, runner configuration or Git state; the runner owns progress mirrors and one local commit per verified task.",
+  "completion_note": "Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 15
+    },
+    {
+      "name": "Start sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 120
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "build",
+        "backend"
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "Backend regressions with disposable PostgreSQL databases",
+      "argv": [
+        "docker",
+        "compose",
+        "run",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--rm",
+        "--no-deps",
+        "--volume",
+        "{repo}/backend/tests:/app/backend/tests:ro",
+        "--volume",
+        "{repo}/frontend/tests/support:/app/frontend/tests/support:ro",
+        "--env",
+        "RUN_POSTGRES_TESTS=1",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "backend",
+        "python",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-q"
+      ],
+      "timeout": 900
+    }
+  ],
+  "tasks": [
+    {
+      "id": "BE-01",
+      "dependencies": []
+    },
+    {
+      "id": "BE-02",
+      "dependencies": [
+        "BE-01"
+      ]
+    },
+    {
+      "id": "BE-03",
+      "dependencies": [
+        "BE-02"
+      ]
+    },
+    {
+      "id": "BE-04",
+      "dependencies": [
+        "BE-03"
+      ]
+    },
+    {
+      "id": "BE-05",
+      "dependencies": [
+        "BE-04"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/front_end/plan.md",
+  "progress_file": "ralph/basketball-expert-frontend.progress.json",
+  "context": [
+    "design/9_basketball_expert.html",
+    "design/6_agent_strategy.html",
+    "design/7_evaluation_rag_props_versioning_self_reflection.html",
+    "design/8_1_ncaa_basketball_ingress.html",
+    "design/4_shared_strategies.html",
+    "progress/9_1_basketball_expert/backend/plan.md"
+  ],
+  "allowed_paths": [
+    "frontend/src/*",
+    "frontend/tests/*"
+  ],
+  "protected_paths": [
+    "backend/Dockerfile",
+    "frontend/Dockerfile",
+    "docker-compose.yml",
+    "Makefile",
+    ".dockerignore",
+    "frontend/tests/ncaa-baselines",
+    "frontend/tests/ncaa-games-visual.spec.ts-snapshots",
+    "frontend/playwright.config.ts"
+  ],
+  "environment": {
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model",
+    "ENV_FILE": ".env",
+    "BRAVE_SEARCH_API_KEY": ""
+  },
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement only the selected BasketballExpert task from Design 9 and its settled plan. Preserve football/random behavior, historical snapshots, manual league selection, existing runtime contracts and the shared Brave budget lock anchored to the football strategy ID. Use controlled Ollama/Brave responses and disposable PostgreSQL databases; no live provider calls, credentials or model downloads. Keep existing migrations and approved visual baselines unchanged. Do not edit design, progress, runner configuration or Git state; the runner owns progress mirrors and one local commit per verified task.",
+  "completion_note": "Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 15
+    },
+    {
+      "name": "Start sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 120
+    },
+    {
+      "name": "Build current backend and fixture dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "build",
+        "backend"
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "Build shared isolated browser image",
+      "argv": [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "build",
+        "ralph-browser"
+      ],
+      "timeout": 900
+    },
+    {
+      "name": "Frontend build and controlled browser regressions",
+      "argv": [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "run",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "ralph-browser"
+      ],
+      "timeout": 600
+    }
+  ],
+  "tasks": [
+    {
+      "id": "FE-01",
+      "dependencies": []
+    },
+    {
+      "id": "FE-02",
+      "dependencies": [
+        "FE-01"
+      ]
+    },
+    {
+      "id": "FE-03",
+      "dependencies": [
+        "FE-02"
+      ]
+    },
+    {
+      "id": "FE-04",
+      "dependencies": [
+        "FE-03"
+      ],
+      "checks": [
+        {
+          "name": "Frontend build and real API/worker PostgreSQL browser acceptance",
+          "argv": [
+            "docker",
+            "compose",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "ralph/slice4-checks.compose.yml",
+            "run",
+            "--env",
+            "BRAVE_SEARCH_API_KEY=",
+            "--rm",
+            "--no-deps",
+            "--env",
+            "OLLAMA_API_KEY=",
+            "--env",
+            "OLLAMA_HOST=http://127.0.0.1:9",
+            "ralph-browser",
+            "python",
+            "/checks/browser_check.py",
+            "--live",
+            "--backend-arg=--agent-worker"
+          ],
+          "timeout": 900
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/front_end/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "FE-01": {
+      "title": "Accept basketball identities in the API client",
+      "status": "not_started"
+    },
+    "FE-02": {
+      "title": "Verify basketball selection and configuration in existing views",
+      "status": "not_started"
+    },
+    "FE-03": {
+      "title": "Verify basketball Run execution and saved results",
+      "status": "not_started"
+    },
+    "FE-04": {
+      "title": "Validate integration with seeded API and worker",
+      "status": "not_started"
+    }
+  }
+}

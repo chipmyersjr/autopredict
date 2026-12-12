@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/backend/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "BE-01": {
+      "title": "Register basketball profile and expand identity validation",
+      "status": "not_started"
+    },
+    "BE-02": {
+      "title": "Create profile-aware immutable V1 snapshots",
+      "status": "not_started"
+    },
+    "BE-03": {
+      "title": "Execute basketball through pinned and legacy agent paths",
+      "status": "not_started"
+    },
+    "BE-04": {
+      "title": "Verify strategy isolation and shared search accounting",
+      "status": "not_started"
+    },
+    "BE-05": {
+      "title": "Validate upgrade and standard initialization end to end",
+      "status": "not_started"
+    }
+  }
+}

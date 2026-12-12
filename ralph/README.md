@@ -109,6 +109,22 @@ make ralph RALPH_CONFIG=ralph/ncaa-basketball.json
 make ralph RALPH_CONFIG=ralph/ncaa-basketball.json RALPH_ARGS="--resume"
 ```
 
+## BasketballExpert
+
+Run from the repository root inside the Docker Sandbox after committing setup changes and confirming the working tree is clean:
+
+```sh
+make ralph-preview RALPH_CONFIG=ralph/basketball-expert.json
+make ralph RALPH_CONFIG=ralph/basketball-expert.json
+make ralph RALPH_CONFIG=ralph/basketball-expert.json RALPH_ARGS="--resume"
+```
+
+The sequence runs all five backend tasks, then all four frontend tasks from `progress/9_1_basketball_expert/`. Backend failure stops frontend execution. Each task has three attempts, a one-hour limit, independent checks and one local commit; the runner maintains plan/progress mirrors. Existing migration files and approved basketball visual baselines are protected.
+
+Backend checks run the full PostgreSQL-enabled suite against disposable databases. Every frontend task builds and runs controlled browser regressions; FE-04 additionally runs the real API/worker browser fixture with mocked Ollama/Brave responses. Provider keys are blank and no live model or search service is required. Live provider compatibility and analytical quality remain separate from automated acceptance.
+
+For a single area or task range, select `ralph/basketball-expert-backend.json` or `ralph/basketball-expert-frontend.json`; use the combined config to enforce backend-before-frontend order. Do not use range arguments with the combined sequence.
+
 ## Stop, inspect, resume
 
 The loop has three attempts and a one-hour wall limit per task per launch. Failed checks feed their logs to another fresh Codex session. Exhausted limits, blocked work, unexpected file/Git edits, failed commits, or Ctrl+C stop the loop without discarding changes. Inspect the files, then use `--resume` to grant another bounded attempt allowance.

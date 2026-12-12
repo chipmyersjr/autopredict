@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "configs": [
+    "ralph/basketball-expert-backend.json",
+    "ralph/basketball-expert-frontend.json"
+  ]
+}
