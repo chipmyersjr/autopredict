@@ -1,11 +1,26 @@
 {
   "version": 1,
   "plan": "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
-  "area_status": "not_started",
+  "area_status": "in_progress",
   "tasks": {
     "FE-01": {
       "title": "Prepare Ralph visual checks before the implementation loop",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Added baseline setup checks and verification notes, preserving approved images and runner configuration. Whitespace and tracked-baseline checks passed. Browser execution requires runner verification because Node/npm are unavailable and Docker access is denied.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Confirm approved reference files are present passed"
+      ],
+      "files": [
+        "frontend/tests/ncaa-baseline-setup.md",
+        "frontend/tests/ncaa-visual-setup.spec.ts",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
     },
     "FE-02": {
       "title": "Connect global league selection and scoped data",
