@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "FE-01": {
+      "title": "Prepare Ralph visual checks before the implementation loop",
+      "status": "not_started"
+    },
+    "FE-02": {
+      "title": "Connect global league selection and scoped data",
+      "status": "not_started"
+    },
+    "FE-03": {
+      "title": "Implement reference shell and Games cards",
+      "status": "not_started"
+    },
+    "FE-04": {
+      "title": "Exercise both leagues through the existing run flow",
+      "status": "not_started"
+    },
+    "FE-05": {
+      "title": "Gate desktop and mobile visual acceptance",
+      "status": "not_started"
+    }
+  }
+}

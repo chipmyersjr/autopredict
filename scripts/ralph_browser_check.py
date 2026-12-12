@@ -18,11 +18,42 @@ from urllib.request import urlopen
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true")
+    parser.add_argument("--visual", action="store_true",
+                        help="Run the required NCAA visual spec explicitly")
+    parser.add_argument("--capture-ncaa-reference", action="store_true",
+                        help="Capture Design 8 reference candidates in test-results")
     parser.add_argument("--backend-arg", action="append", default=[],
                         help="Extra argument for the guarded live backend fixture (repeatable)")
     args = parser.parse_args()
     if args.backend_arg and not args.live:
         parser.error("--backend-arg requires --live")
+    if args.capture_ncaa_reference:
+        subprocess.run(["node", "--input-type=module", "-e", """
+import { chromium } from 'playwright';
+import { mkdir } from 'node:fs/promises';
+const browser = await chromium.launch();
+try {
+  await mkdir('test-results/reference-candidates', { recursive: true });
+  for (const [name, width, height] of [['desktop', 1280, 900], ['mobile', 390, 844]]) {
+    const page = await browser.newPage({
+      viewport: { width, height }, deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles',
+    });
+    await page.goto('file:///design/8_1_ncaa_basketball_ingress.html?reference=1&league=ncaab&page=Games');
+    await page.evaluate(() => document.fonts.ready);
+    await page.locator('#visual-reference').screenshot({
+      path: 'test-results/reference-candidates/' + name + '.png', animations: 'disabled',
+    });
+    await page.close();
+  }
+} finally {
+  await browser.close();
+}
+"""], check=True)
+        return
+    if args.visual:
+        for name in ("desktop", "mobile"):
+            if not Path(f"tests/ncaa-baselines/{name}.png").is_file():
+                parser.error(f"Missing approved NCAA baseline: {name}.png")
     env = {**os.environ, "CFBD_API_KEY": "", "ODDS_API_KEY": "",
            "LIVE_API": "", "LIVE_RUN_DB_FILE": "", "TEST_FRONTEND_PORT": "5175",
            "TEST_API_BASE_URL": "http://127.0.0.1:8017", "PLAYWRIGHT_CHANNEL": "chromium"}
@@ -58,7 +89,9 @@ def main():
                         raise RuntimeError("Disposable browser backend readiness timed out")
                     time.sleep(0.2)
                 env.update(LIVE_API="1", LIVE_RUN_DB_FILE=str(metadata))
-            subprocess.run(["npm", "test"], check=True, env=env)
+            test_args = ["--", "tests/ncaa-games-visual.spec.ts",
+                         "--output=test-results/visual-gate"] if args.visual else []
+            subprocess.run(["npm", "test", *test_args], check=True, env=env)
         finally:
             if server is not None:
                 if server.poll() is None:

@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "BE-01": {
+      "title": "Migrate existing ingress data",
+      "status": "not_started"
+    },
+    "BE-02": {
+      "title": "Normalize basketball provider events",
+      "status": "not_started"
+    },
+    "BE-03": {
+      "title": "Persist spread and result updates",
+      "status": "not_started"
+    },
+    "BE-04": {
+      "title": "Dispatch through shared refresh admission",
+      "status": "not_started"
+    },
+    "BE-05": {
+      "title": "Scope reads, simulation and reporting",
+      "status": "not_started"
+    },
+    "BE-06": {
+      "title": "Verify provider compatibility and regressions",
+      "status": "not_started"
+    }
+  }
+}
