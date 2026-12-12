@@ -16,13 +16,13 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
   - Validation: Exercise a populated football upgrade, constraint violations, football-only downgrade and basketball downgrade guard.
   - Completion notes: Fixed the football demo-loader regression: unset league now uses the ncaaf default. Added a persistence assertion. Whitespace passed; focused checks: 5 passed, 66 PostgreSQL checks skipped. Docker access denied; full local suite also lacks ollama. Ready for runner verification. No Git or progress changes made. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/models.py, backend/app/seed.py, backend/tests/test_ingress_persistence.py, backend/tests/test_seed.py, backend/tests/test_settlement_persistence.py, migrations/versions/0016_ncaa_basketball_ingress.py, progress/8_1_ncaa_basketball_ingress/backend/plan.md, ralph/ncaa-basketball-backend.progress.json. Logs: .git/ralph/dfee48701057c620/BE-01-002.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
-- [ ] BE-02 — Normalize basketball provider events
-  - Status: not_started
+- [x] BE-02 — Normalize basketball provider events
+  - Status: complete
   - Scope: Add a basketball importer using the existing Odds API key. Upsert events and eligible odds rows by provider event ID. Apply Monday–Sunday Pacific boundaries locally, set week null and use season ending year with July 1 rollover.
   - Dependencies: BE-01.
   - Acceptance criteria: Games without odds persist. Replays and same-ID reschedules preserve identity. Conflicting participants are quarantined. Missing events do not cancel games.
   - Validation: Fixture-test duplicate responses, conflicting teams, odds-only discovery, reschedules and Pacific week/season boundaries.
-  - Completion notes: Pending.
+  - Completion notes: Implemented basketball event normalization and identity-preserving upserts with Pacific week/season boundaries, conflict quarantine, and fixture coverage. Scoped football lookups against cross-league collisions. Focused checks: 39 passed, 50 PostgreSQL tests skipped; whitespace passed. Docker unavailable; runner verification required. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/basketball_import.py, backend/app/odds_import.py, backend/tests/test_basketball_import.py. Logs: .git/ralph/dfee48701057c620/BE-02-003.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
 - [ ] BE-03 — Persist spread and result updates
   - Status: not_started
@@ -65,4 +65,11 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
 - Completed tasks: BE-01.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Fixed the football demo-loader regression: unset league now uses the ncaaf default. Added a persistence assertion. Whitespace passed; focused checks: 5 passed, 66 PostgreSQL checks skipped. Docker access denied; full local suite also lacks ollama. Ready for runner verification. No Git or progress changes made.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 21:30 UTC — BE-02 Ralph execution
+
+- Completed tasks: BE-02.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Implemented basketball event normalization and identity-preserving upserts with Pacific week/season boundaries, conflict quarantine, and fixture coverage. Scoped football lookups against cross-league collisions. Focused checks: 39 passed, 50 PostgreSQL tests skipped; whitespace passed. Docker unavailable; runner verification required. No protected files or Git state changed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

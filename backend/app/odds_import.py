@@ -141,7 +141,7 @@ class OddsImporter:
             # An empty successful scope must fence late responses even when no
             # event link or quote has ever existed. Retain its watermark in the
             # durable stage audit rather than fabricate an event/observation.
-            for prior in session.scalars(select(RefreshRun)):
+            for prior in session.scalars(select(RefreshRun).where(RefreshRun.league == "ncaaf")):
                 scope = (prior.stage_outcomes or {}).get("odds", {})
                 if (scope.get("window_start") == window.start.isoformat()
                         and scope.get("window_end") == window.end.isoformat()
@@ -163,7 +163,8 @@ class OddsImporter:
                     if not window.contains(kickoff) or kickoff <= self.owner.clock():
                         continue
                     link = session.scalar(select(ProviderGameLink).where(
-                        ProviderGameLink.provider == "odds", ProviderGameLink.external_id == external))
+                        ProviderGameLink.provider == "odds", ProviderGameLink.league == "ncaaf",
+                        ProviderGameLink.external_id == external))
                     candidates = []
                     for game in games:
                         aliases = list(session.scalars(select(TeamAlias).where(
