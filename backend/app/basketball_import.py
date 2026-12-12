@@ -1,0 +1,224 @@
+"""Basketball discovery normalization for admitted Odds API refresh stages.
+
+Events and odds use the same provider identity, without aliases or fuzzy joins.
+Discovery never infers results or cancellations. Scores only update known IDs;
+spread projections reuse the shared OddsImporter with league="ncaab".
+"""
+
+from sqlalchemy import select
+
+from app.cfbd_import import identity, name, timestamp
+from app.ingress import PACIFIC, ProviderError
+from app.models import Game, GameResultChange, ProviderGameLink, QuoteObservation
+from app.odds_import import OddsImporter, quota_metadata
+from app.refresh_admission import AdmissionRejected
+
+
+def completed_scores(row):
+    """Validate an explicit final and two integer scores in provider team order."""
+    if row.get("completed") is not True:
+        return None
+    home, away = name(row["home_team"]), name(row["away_team"])
+    scores = row["scores"]
+    if (home == away or not isinstance(scores, list) or len(scores) != 2
+            or {item["name"] for item in scores} != {home, away}):
+        raise ValueError("invalid_final_scores")
+    values = {}
+    for item in scores:
+        value = item["score"]
+        if isinstance(value, str) and value.isascii() and value.isdigit():
+            value = int(value)
+        if type(value) is not int or not 0 <= value < 2**31:
+            raise ValueError("invalid_final_scores")
+        values[item["name"]] = value
+    return values[home], values[away]
+
+
+def normalize(row):
+    external = identity(row["id"])
+    if row.get("sport_key", "basketball_ncaab") != "basketball_ncaab":
+        raise ValueError("wrong_sport")
+    home, away = name(row["home_team"]), name(row["away_team"])
+    if home == away:
+        raise ValueError("ambiguous_teams")
+    kickoff = timestamp(row["commence_time"])
+    local = kickoff.astimezone(PACIFIC)
+    return dict(external=external, home=home, away=away, kickoff=kickoff,
+                season=local.year + (local.month >= 7))
+
+
+class BasketballImporter:
+    def __init__(self, owner):
+        self.owner = owner
+
+    async def run_stage(self, clients, stage, window):
+        """Each stage has independent admission, accounting and durable writes."""
+        try:
+            call = self.owner.reserve_call("odds", "basketball/" + stage,
+                cost={"events": 0, "scores": 2, "odds": 1}[stage],
+                configured=clients.odds_configured)
+            self.owner.dispatch(call)
+            try:
+                rows, headers = await clients.basketball(stage, window)
+            except ProviderError as error:
+                self.owner.finish_call(call, succeeded=False, http_status=error.status,
+                    **quota_metadata(error.quota, self.owner.clock()))
+                raise
+            self.owner.finish_call(call, succeeded=True,
+                **quota_metadata(headers, self.owner.clock()))
+            if stage == "scores":
+                outcome = self.apply_scores(rows)
+            elif stage == "odds":
+                outcome = OddsImporter(self.owner, clients, league="ncaab").apply(rows, window)
+            else:
+                outcome = self.apply(rows, window)
+        except (ProviderError, AdmissionRejected) as error:
+            outcome = dict(status="quota-blocked" if isinstance(error, AdmissionRejected) else "failed",
+                           reason=error.reason)
+            if isinstance(error, AdmissionRejected) and error.retry_at is not None:
+                outcome["retry_at"] = error.retry_at.isoformat()
+        with self.owner.transaction() as (_, run):
+            run.stage_outcomes = {**(run.stage_outcomes or {}), stage: outcome}
+        return outcome
+
+    def apply_scores(self, rows, *, fetched_at=None):
+        """Apply confirmed results independently of the discovery week.
+
+        Missing/incomplete results preserve saved state. Audit timestamps fence
+        corrections independently of event discovery; no bet settlement occurs.
+        """
+        if not isinstance(rows, list):
+            raise ProviderError("invalid_scores")
+        fetched = fetched_at or self.owner.clock()
+        outcome = dict(status="fetched-and-applied", applied=0, excluded=0, quarantined=0)
+        indexed, invalid = {}, []
+        for index, row in enumerate(rows):
+            try:
+                data = normalize(row)
+                scores = completed_scores(row)
+                source = timestamp(row["last_update"]) if row.get("last_update") else None
+                indexed.setdefault(data["external"], []).append((index, data, scores, source))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                invalid.append(dict(provider="odds", league="ncaab", index=index,
+                                    reason="invalid_score_record"))
+        with self.owner.transaction() as (session, run):
+            failures = list(run.item_failures or []) + invalid
+            outcome["quarantined"] = len(invalid)
+            for external, entries in indexed.items():
+                _, data, scores, source = entries[0]
+                link = session.scalar(select(ProviderGameLink).where(
+                    ProviderGameLink.provider == "odds", ProviderGameLink.league == "ncaab",
+                    ProviderGameLink.external_id == external))
+                if (any(entry[1:] != entries[0][1:] for entry in entries)
+                        or (link and (link.home_identity, link.away_identity)
+                            != (data["home"], data["away"]))):
+                    failures.extend(dict(provider="odds", league="ncaab", index=entry[0],
+                                         reason="conflicting_score_identity") for entry in entries)
+                    outcome["quarantined"] += len(entries)
+                    continue
+                if link is None or scores is None:
+                    outcome["excluded"] += 1
+                    continue
+                history = list(session.scalars(select(GameResultChange).where(
+                    GameResultChange.game_id == link.game_id)))
+                if any(change.fetched_at >= fetched or
+                       (change.source_timestamp is not None and
+                        (source is None or change.source_timestamp > source)) for change in history):
+                    continue
+                game = session.get(Game, link.game_id)
+                old = game.status, game.home_score, game.away_score
+                new = "completed", *scores
+                if old != new:
+                    session.add(GameResultChange(game_id=game.id, run_id=run.id,
+                        old_status=old[0], old_home_score=old[1], old_away_score=old[2],
+                        new_status=new[0], new_home_score=new[1], new_away_score=new[2],
+                        source_state="completed", source_timestamp=source, fetched_at=fetched))
+                    game.status, game.home_score, game.away_score = new
+                    run.data_changed = True
+                for market in game.markets:
+                    market.status = "closed"
+                    for selection in market.selections:
+                        selection.is_active = False
+                for quote in session.scalars(select(QuoteObservation).where(
+                        QuoteObservation.game_id == game.id, QuoteObservation.is_current)):
+                    quote.is_current = False
+                outcome["applied"] += 1
+            run.item_failures = failures
+        if outcome["quarantined"]:
+            outcome["status"] = "rejected/quarantined"
+        return outcome
+
+    def apply(self, rows, window, *, fetched_at=None):
+        """Upsert a successful events or odds response in a fenced transaction.
+
+        Only current-week rows discover new games. Known IDs can move outside
+        the window. Identical duplicate identities are collapsed; contradictory
+        duplicate identities or tipoffs are quarantined before any writes.
+        Missing rows leave stored games untouched. Bookmakers are intentionally
+        irrelevant to discovery, so games without usable odds still persist.
+        """
+        if not isinstance(rows, list):
+            raise ProviderError("invalid_events")
+        fetched = fetched_at or self.owner.clock()
+        outcome = dict(status="fetched-and-applied", applied=0, excluded=0, quarantined=0)
+        indexed, invalid = {}, []
+        for index, row in enumerate(rows):
+            try:
+                data = normalize(row)
+                indexed.setdefault(data["external"], []).append((index, data))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                invalid.append(dict(provider="odds", league="ncaab", index=index,
+                                    reason="invalid_required_field"))
+        with self.owner.transaction() as (session, run):
+            failures = list(run.item_failures or []) + invalid
+            outcome["quarantined"] = len(invalid)
+            for external, entries in indexed.items():
+                data = entries[0][1]
+                reason = None
+                if any(other != data for _, other in entries):
+                    reason = "conflicting_event"
+                link = session.scalar(select(ProviderGameLink).where(
+                    ProviderGameLink.provider == "odds", ProviderGameLink.league == "ncaab",
+                    ProviderGameLink.external_id == external))
+                if link and (link.home_identity, link.away_identity) != (data["home"], data["away"]):
+                    reason = "identity_conflict"
+                if reason:
+                    failures.extend(dict(provider="odds", league="ncaab", index=index, reason=reason)
+                                    for index, _ in entries)
+                    outcome["quarantined"] += len(entries)
+                    continue
+                if link is None and not window.contains(data["kickoff"]):
+                    outcome["excluded"] += 1
+                    continue
+                if link and link.fetched_at >= fetched:
+                    continue
+                game = session.get(Game, link.game_id) if link else Game(
+                    league="ncaab", status="scheduled", home_team=data["home"], away_team=data["away"])
+                changed = link is None or game.start_time != data["kickoff"] or game.season != data["season"]
+                if link and game.start_time != data["kickoff"]:
+                    # A saved quote described the old tipoff. Preserve its audit
+                    # and selection IDs while withdrawing the old projection.
+                    for market in game.markets:
+                        if market.status == "active":
+                            market.status = "closed"
+                        for selection in market.selections:
+                            selection.is_active = False
+                    for quote in session.scalars(select(QuoteObservation).where(
+                            QuoteObservation.game_id == game.id, QuoteObservation.is_current)):
+                        quote.is_current = False
+                game.start_time, game.season, game.week = data["kickoff"], data["season"], None
+                session.add(game)
+                session.flush()
+                if link is None:
+                    link = ProviderGameLink(provider="odds", league="ncaab", external_id=external,
+                                            game_id=game.id, home_identity=data["home"],
+                                            away_identity=data["away"], source_state="discovered")
+                    session.add(link)
+                link.season, link.week = data["season"], None
+                link.source_kickoff, link.fetched_at = data["kickoff"], fetched
+                run.data_changed = run.data_changed or changed
+                outcome["applied"] += 1
+            run.item_failures = failures
+        if outcome["quarantined"]:
+            outcome["status"] = "rejected/quarantined"
+        return outcome

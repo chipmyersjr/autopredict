@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "configs": [
+    "ralph/ncaa-basketball-backend.json",
+    "ralph/ncaa-basketball-frontend.json"
+  ]
+}

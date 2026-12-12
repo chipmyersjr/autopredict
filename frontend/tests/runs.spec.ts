@@ -47,6 +47,7 @@ test('creation sends IDs and strings once, saves identity first, then renders sn
     return r.fulfill({ status: 201, json: result })
   })
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()
   await finalize(page)
   await page.getByLabel('Run name (optional)').fill('My Run')

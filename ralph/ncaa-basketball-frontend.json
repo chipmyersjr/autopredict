@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+  "progress_file": "ralph/ncaa-basketball-frontend.progress.json",
+  "context": [
+    "design/8_1_ncaa_basketball_ingress.html",
+    "design/8_2_desktop_reference.png",
+    "design/3_game_info_ingress.html",
+    "design/4_shared_strategies.html",
+    "progress/8_1_ncaa_basketball_ingress/backend/plan.md"
+  ],
+  "allowed_paths": [
+    "frontend/src/*",
+    "frontend/tests/*",
+    "frontend/playwright.config.ts"
+  ],
+  "protected_paths": [
+    "frontend/tests/ncaa-baselines",
+    "frontend/playwright.config.ts"
+  ],
+  "environment": {
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model",
+    "ENV_FILE": ".env",
+    "BRAVE_SEARCH_API_KEY": ""
+  },
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement the selected Design 8 task. FE-01 verifies setup lead approval and checks wiring. Use the committed owner-approved reference captures in frontend/tests/ncaa-baselines and retain Playwright artifacts under test-results. FE-05 must add tests/ncaa-games-visual.spec.ts and use the two supplied baselines with the specified crop and tolerance. Preserve existing functional coverage. The setup lead owns runner and baselines. The runner owns progress and Git state.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 15
+    },
+    {
+      "name": "Start sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 120
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "build",
+        "backend"
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "Build isolated Chromium image",
+      "argv": [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "build",
+        "ralph-browser"
+      ],
+      "timeout": 900
+    },
+    {
+      "name": "Frontend build and controlled Playwright suite",
+      "argv": [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "run",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--volume",
+        "{repo}/frontend/test-results/ncaa:/app/frontend/test-results",
+        "ralph-browser",
+        "python",
+        "/checks/browser_check.py"
+      ],
+      "timeout": 900
+    }
+  ],
+  "tasks": [
+    {
+      "id": "FE-01",
+      "dependencies": [],
+      "checks": [
+        {
+          "name": "Confirm approved reference files are present",
+          "argv": ["git", "ls-files", "--error-unmatch", "frontend/tests/ncaa-baselines/desktop.png", "frontend/tests/ncaa-baselines/mobile.png"],
+          "timeout": 15
+        }
+      ]
+    },
+    {
+      "id": "FE-02",
+      "dependencies": [
+        "FE-01"
+      ]
+    },
+    {
+      "id": "FE-03",
+      "dependencies": [
+        "FE-02"
+      ]
+    },
+    {
+      "id": "FE-04",
+      "dependencies": [
+        "FE-03"
+      ],
+      "checks": [
+        {
+          "name": "Live API browser regression",
+          "argv": [
+            "docker",
+            "compose",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "ralph/slice4-checks.compose.yml",
+            "run",
+            "--rm",
+            "--no-deps",
+            "--env",
+            "BRAVE_SEARCH_API_KEY=",
+            "--env",
+            "OLLAMA_API_KEY=",
+            "--env",
+            "OLLAMA_HOST=http://127.0.0.1:9",
+            "--volume",
+            "{repo}/frontend/test-results/ncaa:/app/frontend/test-results",
+            "ralph-browser",
+            "python",
+            "/checks/browser_check.py",
+            "--live"
+          ],
+          "timeout": 900
+        }
+      ]
+    },
+    {
+      "id": "FE-05",
+      "dependencies": [
+        "FE-04"
+      ],
+      "checks": [
+        {
+          "name": "Required visual spec",
+          "argv": [
+            "docker",
+            "compose",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "ralph/slice4-checks.compose.yml",
+            "run",
+            "--rm",
+            "--no-deps",
+            "--env",
+            "BRAVE_SEARCH_API_KEY=",
+            "--env",
+            "OLLAMA_API_KEY=",
+            "--env",
+            "OLLAMA_HOST=http://127.0.0.1:9",
+            "--volume",
+            "{repo}/frontend/test-results/ncaa:/app/frontend/test-results",
+            "ralph-browser",
+            "python",
+            "/checks/browser_check.py",
+            "--visual"
+          ],
+          "timeout": 900
+        }
+      ]
+    }
+  ]
+}

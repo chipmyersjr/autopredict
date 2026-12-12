@@ -87,6 +87,28 @@ Frontend checks reuse the shared browser image/Compose overlay originally introd
 
 To run a single area/range, select `ralph/agent-strategy-backend.json` or `ralph/agent-strategy-frontend.json` with the usual arguments. Use the combined config for the full backend-before-frontend dependency order.
 
+## NCAA basketball ingress
+
+In the Docker Sandbox, preview the sequence and capture desktop and mobile reference candidates in the same Chromium image used for acceptance.
+
+```sh
+make ralph-preview RALPH_CONFIG=ralph/ncaa-basketball.json
+make setup
+docker compose build backend
+docker compose -f docker-compose.yml -f ralph/slice4-checks.compose.yml build ralph-browser
+docker compose -f docker-compose.yml -f ralph/slice4-checks.compose.yml run --rm --no-deps \
+  --volume "$PWD/design:/design:ro" \
+  --volume "$PWD/frontend/test-results/ncaa:/app/frontend/test-results" \
+  ralph-browser python /checks/browser_check.py --capture-ncaa-reference
+```
+
+After CHIP approves the candidates under `frontend/test-results/ncaa/reference-candidates/`, place them in `frontend/tests/ncaa-baselines/` as `desktop.png` and `mobile.png`. Commit the approved images, plans and Ralph setup before launching the sequence. The final visual check keeps failures and test attachments under `frontend/test-results/ncaa/visual-gate/`. Attach actual desktop and mobile captures on passing runs as well. BE-06 stays open for separate credentialed provider verification.
+
+```sh
+make ralph RALPH_CONFIG=ralph/ncaa-basketball.json
+make ralph RALPH_CONFIG=ralph/ncaa-basketball.json RALPH_ARGS="--resume"
+```
+
 ## Stop, inspect, resume
 
 The loop has three attempts and a one-hour wall limit per task per launch. Failed checks feed their logs to another fresh Codex session. Exhausted limits, blocked work, unexpected file/Git edits, failed commits, or Ctrl+C stop the loop without discarding changes. Inspect the files, then use `--resume` to grant another bounded attempt allowance.

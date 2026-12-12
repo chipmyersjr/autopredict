@@ -78,6 +78,7 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     }]))))
     const create = async (version: StrategyVersion, selected: Game[], name: string) => {
       await page.goto('/#/games')
+      await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
       await page.getByRole('radio', { name: new RegExp(agent.name) }).check()
       await page.getByLabel('Strategy version').selectOption(version.id)
       await page.getByRole('button', { name: 'Continue to Games', exact: true }).click()

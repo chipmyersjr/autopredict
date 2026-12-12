@@ -1,0 +1,128 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+  "area_status": "complete",
+  "tasks": {
+    "FE-01": {
+      "title": "Prepare Ralph visual checks before the implementation loop",
+      "status": "complete",
+      "summary": "Added baseline setup checks and verification notes, preserving approved images and runner configuration. Whitespace and tracked-baseline checks passed. Browser execution requires runner verification because Node/npm are unavailable and Docker access is denied.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Confirm approved reference files are present passed"
+      ],
+      "files": [
+        "frontend/tests/ncaa-baseline-setup.md",
+        "frontend/tests/ncaa-visual-setup.spec.ts",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
+    },
+    "FE-02": {
+      "title": "Connect global league selection and scoped data",
+      "status": "complete",
+      "summary": "Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/dashboard.ts",
+        "frontend/src/api/games.ts",
+        "frontend/src/api/league.ts",
+        "frontend/src/api/runs.ts",
+        "frontend/src/components/VersionComparison.tsx",
+        "frontend/src/pages/DashboardPage.tsx",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/RunsPage.tsx",
+        "frontend/tests/games.spec.ts",
+        "frontend/tests/ncaa-league.spec.ts",
+        "frontend/tests/refresh.spec.ts",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
+    },
+    "FE-03": {
+      "title": "Implement reference shell and Games cards",
+      "status": "complete",
+      "summary": "FE-03 shell and Games cards are ready for independent verification. Fixed the pending Refresh accessible name and keyboard-focus test identified by prior failures. Whitespace check passed; build/Playwright require runner execution because npm is unavailable and Docker access is denied. No progress or Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/games.ts",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/agent-live.spec.ts",
+        "frontend/tests/evaluation-flow-live.spec.ts",
+        "frontend/tests/guided-creation.spec.ts",
+        "frontend/tests/ncaa-games-shell.spec.ts",
+        "frontend/tests/runs-live.spec.ts",
+        "frontend/tests/runs.spec.ts",
+        "frontend/tests/strategies-live.spec.ts",
+        "frontend/tests/strategies.spec.ts",
+        "frontend/tests/support/guided.ts",
+        "frontend/tests/version-pinning.spec.ts",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
+    },
+    "FE-04": {
+      "title": "Exercise both leagues through the existing run flow",
+      "status": "complete",
+      "summary": "Retained FE-04\u2019s two-league run-flow implementation and coverage. Fixed the reported live regression by enabling the disposable fixture\u2019s mock-backed worker by default. Whitespace and Python syntax checks passed; build and browser checks require the runner because npm is unavailable and Docker access is denied. No progress or Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Live API browser regression passed"
+      ],
+      "files": [
+        "frontend/src/api/runs.ts",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/RunsPage.tsx",
+        "frontend/tests/guided-creation.spec.ts",
+        "frontend/tests/settlement-live.spec.ts",
+        "frontend/tests/support/live_backend.py",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
+    },
+    "FE-05": {
+      "title": "Gate desktop and mobile visual acceptance",
+      "status": "complete",
+      "summary": "Restored reference footer spacing and corrected pixel-rounded crop assertions. Preserved approved baselines, 2% tolerance, and functional coverage. Whitespace passed; browser verification requires the runner because Node/npm are unavailable and Docker access is denied.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Required visual spec passed"
+      ],
+      "files": [
+        "frontend/src/styles.css",
+        "frontend/tests/ncaa-games-visual.spec.ts",
+        "frontend/tests/ncaa-games-visual.spec.ts-snapshots/desktop.png",
+        "frontend/tests/ncaa-games-visual.spec.ts-snapshots/mobile.png",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
+    }
+  }
+}

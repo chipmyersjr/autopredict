@@ -1,0 +1,137 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+  "progress_file": "ralph/ncaa-basketball-backend.progress.json",
+  "context": [
+    "design/8_1_ncaa_basketball_ingress.html",
+    "design/8_2_desktop_reference.png",
+    "design/3_game_info_ingress.html",
+    "design/4_shared_strategies.html",
+    "progress/8_1_ncaa_basketball_ingress/front_end/plan.md"
+  ],
+  "allowed_paths": [
+    "backend/app/*",
+    "backend/tests/*",
+    "migrations/versions/*"
+  ],
+  "protected_paths": [
+    "backend/Dockerfile",
+    "frontend/Dockerfile",
+    ".dockerignore",
+    "migrations/versions/0001_create_games_markets_and_selections.py",
+    "migrations/versions/0002_create_strategies.py",
+    "migrations/versions/0003_create_runs_bets.py",
+    "migrations/versions/0004_add_ingress_persistence.py",
+    "migrations/versions/0005_add_settlement_evidence.py"
+  ],
+  "environment": {
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model",
+    "ENV_FILE": ".env",
+    "BRAVE_SEARCH_API_KEY": ""
+  },
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement the selected Design 8 task. Preserve football behavior. Use controlled responses and disposable databases. The setup lead owns the credentialed smoke test. Leave design, progress, runner files and Git state to the setup lead and runner.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 15
+    },
+    {
+      "name": "Start sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 120
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "build",
+        "backend"
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "Backend regressions with disposable PostgreSQL databases",
+      "argv": [
+        "docker",
+        "compose",
+        "run",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--rm",
+        "--no-deps",
+        "--volume",
+        "{repo}/backend/tests:/app/backend/tests:ro",
+        "--volume",
+        "{repo}/frontend/tests/support:/app/frontend/tests/support:ro",
+        "--env",
+        "RUN_POSTGRES_TESTS=1",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "backend",
+        "python",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-q"
+      ],
+      "timeout": 900
+    }
+  ],
+  "tasks": [
+    {
+      "id": "BE-01",
+      "dependencies": []
+    },
+    {
+      "id": "BE-02",
+      "dependencies": [
+        "BE-01"
+      ]
+    },
+    {
+      "id": "BE-03",
+      "dependencies": [
+        "BE-02"
+      ]
+    },
+    {
+      "id": "BE-04",
+      "dependencies": [
+        "BE-03"
+      ]
+    },
+    {
+      "id": "BE-05",
+      "dependencies": [
+        "BE-04"
+      ]
+    }
+  ],
+  "completion_note": "BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence."
+}

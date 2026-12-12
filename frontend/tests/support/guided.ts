@@ -5,6 +5,9 @@ import type { RunResult } from '../../src/api/runs'
 export const randomStrategy = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', is_active: true }
 
 export async function chooseGames(page: Page, strategy = 'Random Strategy') {
+  const create = page.getByRole('button', { name: 'Create simulated run', exact: true })
+  await expect(create.or(page.getByRole('radio', { name: strategy }))).toBeVisible()
+  if (await create.isVisible()) await create.click()
   await page.getByRole('radio', { name: strategy }).check()
   await page.getByRole('button', { name: 'Continue to Games' }).click()
 }

@@ -10,7 +10,7 @@ import type { Dashboard } from '../src/api/dashboard'
 
 // Each viewport owns a generated database. No production result endpoints,
 // provider requests, or shared development data are involved.
-for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery at ${width}px`, async ({ page, request }) => {
+for (const league of ['ncaaf', 'ncaab'] as const) for (const width of [375, 1280]) test(`PostgreSQL ${league} resolution oracle and recovery at ${width}px`, async ({ page, request }) => {
   test.skip(!process.env.LIVE_API || !process.env.LIVE_RUN_DB_FILE, 'Opt-in disposable PostgreSQL acceptance')
   test.setTimeout(90000)
   const directory = mkdtempSync(join(tmpdir(), 'settlement-browser-'))
@@ -23,9 +23,9 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
   const port = address.port
   await new Promise<void>(done => socket.close(() => done()))
   const base = `http://127.0.0.1:${port}`
-  const env = { ...process.env, CFBD_API_KEY: '', ODDS_API_KEY: '', PYTHONDONTWRITEBYTECODE: '1' }
+  const env = { ...process.env, CFBD_API_KEY: '', ODDS_API_KEY: '', BRAVE_SEARCH_API_KEY: '', OLLAMA_API_KEY: '', OLLAMA_HOST: 'http://127.0.0.1:9', PYTHONDONTWRITEBYTECODE: '1' }
   const origin = new URL(test.info().project.use.baseURL!).origin
-  const child = spawn(python, [helper, '--metadata', metadata, '--port', String(port), '--origin', origin, '--agent-worker'], { env })
+  const child = spawn(python, [helper, '--metadata', metadata, '--port', String(port), '--origin', origin, '--agent-worker', '--league', league], { env })
   let logs = ''
   child.stdout.on('data', data => { logs += data }); child.stderr.on('data', data => { logs += data })
   try {
@@ -33,7 +33,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
       if (child.exitCode !== null) throw new Error(logs)
       try { return existsSync(metadata) && (await request.get(`${base}/api/ready`)).ok() } catch { return false }
     }, { timeout: 45000 }).toBe(true)
-    const gamesResponse = await request.get(`${base}/api/games?window=current`)
+    const gamesResponse = await request.get(`${base}/api/games?window=current&league=${league}`)
     expect(gamesResponse.ok()).toBe(true)
     expect(await gamesResponse.json()).toHaveLength(5)
     // Forward every browser API call to this real server; no fabricated responses.
@@ -55,12 +55,17 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     })
     await page.setViewportSize({ width, height: 1000 })
     const gamesLoaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/games')
+    await page.addInitScript(value => localStorage.setItem('autopredict.league', value), league)
     await page.goto('/')
     await chooseGames(page)
     const browserGames = await gamesLoaded
     expect(browserGames.ok()).toBe(true)
     expect(await browserGames.json()).toEqual(await gamesResponse.json())
     await expect(page.getByRole('checkbox')).toHaveCount(5)
+    if (league === 'ncaab') {
+      await expect(page.getByRole('article').first()).toContainText('Tipoff')
+      await expect(page.getByRole('main')).not.toContainText('Week null')
+    }
     for (const box of await page.getByRole('checkbox').all()) if (await box.isEnabled()) {
       await expect(box).toBeChecked()
     }
@@ -72,6 +77,8 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     await page.getByRole('button', { name: 'Create Run', exact: true }).click()
     const accepted: RunResult = await (await creation).json()
     const created = await completedRun(request, base, accepted.run.id)
+    expect(created.run.league).toBe(league)
+    expect(created.run.strategy_version_id).toBeTruthy()
     await page.reload()
     expect(created.bets).toHaveLength(4)
     expect(created.run).toMatchObject({ starting_bankroll: '100.00', committed_stake: '40.00', available_bankroll: '60.00', total_profit: null, roi: null, final_bankroll: null })
@@ -79,6 +86,7 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     const path = `/api/runs/${created.run.id}`
     const summary = page.getByRole('region', { name: 'Run summary' })
     const saved = page.getByRole('region', { name: 'Saved Bets', exact: true })
+    await expect(saved).toContainText(`Saved ${league === 'ncaab' ? 'tipoff' : 'kickoff'} (Pacific)`)
     const metric = async (label: string, value: string) => {
       await expect(summary.locator('dl > div').filter({ has: page.getByText(label, { exact: true }) }).locator('dd')).toHaveText(value)
     }
@@ -168,10 +176,15 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     await expect(saved).not.toContainText('Changed current home')
     await expect(saved).not.toContainText('3.1234')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: `test-results/settlement-live-${width}.png`, fullPage: true })
+    await page.screenshot({ path: `test-results/settlement-live-${league}-${width}.png`, fullPage: true })
     await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
     await page.reload()
-    const dashboard: Dashboard = await (await request.get(`${base}/api/dashboard`)).json()
+    const dashboard: Dashboard = await (await request.get(`${base}/api/dashboard?league=${league}`)).json()
+    const other: Dashboard = await (await request.get(`${base}/api/dashboard?league=${league === 'ncaab' ? 'ncaaf' : 'ncaab'}`)).json()
+    expect(other.run_count).toBe(0)
+    expect(other.recent_results).toEqual([])
+    expect(dashboard.evaluation?.all_forecasts).toEqual((await (await request.get(`${base}${path}/evaluation`)).json()).all_forecasts)
+    await expect(page.getByRole('region', { name: 'Overall forecast evaluation' })).toContainText(`Valid forecasts${dashboard.evaluation!.all_forecasts.forecast_count}`)
     expect(dashboard).toMatchObject({ run_count: 1, completed_run_count: 1, realized_profit: '-0.50', roi: '-0.0050', current_bankroll_total: '99.50', available_bankroll_total: '99.50', committed_stake_total: '0.00', win_count: 1, loss_count: 1, push_count: 1, void_count: 1 })
     expect(dashboard.performance).toEqual([{ date: complete.bets[0].settled_at!.slice(0, 10), profit: '-0.50', cumulative_profit: '-0.50' }])
     expect(dashboard.recent_results.map(b => b.id).sort()).toEqual(complete.bets.map(b => b.id).sort())
@@ -182,11 +195,12 @@ for (const width of [375, 1280]) test(`PostgreSQL resolution oracle and recovery
     await page.getByRole('region', { name: 'Performance values' }).focus()
     await expect(page.getByRole('region', { name: 'Performance values' })).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    await page.screenshot({ path: `test-results/settlement-dashboard-live-${width}.png`, fullPage: true })
+    await page.screenshot({ path: `test-results/settlement-dashboard-live-${league}-${width}.png`, fullPage: true })
     await page.getByRole('link', { name: /View saved Run/ }).first().click()
     await metric('Final bankroll', '99.50')
     await page.getByRole('link', { name: 'All Runs' }).click()
     await expect(page.getByRole('main')).toContainText('Final bankroll: 99.50')
+    await expect(page.getByRole('main')).toContainText(league === 'ncaab' ? 'NCAA Basketball' : 'NCAA Football')
   } finally {
     const exited = new Promise<void>((done, reject) => {
       child.once('exit', () => done())

@@ -313,8 +313,13 @@ def main():
     parser.add_argument('--metadata', type=Path, required=True)
     parser.add_argument('--port', type=int, default=8017)
     parser.add_argument('--origin', default='http://127.0.0.1:5187')
-    parser.add_argument('--agent-worker', action='store_true',
-                        help='Run the durable worker with controlled local model/search transports')
+    parser.add_argument('--league', choices=('ncaaf', 'ncaab'), default='ncaaf',
+                        help='League for the disposable fictional game fixtures')
+    # All guided Runs now execute asynchronously, including Random. A plain
+    # --live invocation must therefore own a worker as well as the API. Keep
+    # the explicit flag compatible with existing isolated fixture callers.
+    parser.add_argument('--agent-worker', action='store_true', default=True,
+                        help='Run the durable worker with controlled local model/search transports (default)')
     parser.add_argument('--saved-quotes', action='store_true',
                         help='Seed paired fictional quote provenance for comparable populations')
     parser.add_argument('--mutate-run')
@@ -402,6 +407,10 @@ def main():
         # Fit even late Sunday into the current Pacific week, before its end.
         kickoff = now + (current_week(now).end - now) / 2
         for game in games:
+            game.league = args.league
+            if args.league == 'ncaab':
+                game.week = None
+                game.season = kickoff.year + (kickoff.month >= 7)
             game.start_time = kickoff
             for market in game.markets:
                 for selection in market.selections:

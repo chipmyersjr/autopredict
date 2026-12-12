@@ -1,0 +1,112 @@
+{
+  "version": 1,
+  "plan": "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+  "area_status": "in_progress",
+  "tasks": {
+    "BE-01": {
+      "title": "Migrate existing ingress data",
+      "status": "complete",
+      "summary": "Fixed the football demo-loader regression: unset league now uses the ncaaf default. Added a persistence assertion. Whitespace passed; focused checks: 5 passed, 66 PostgreSQL checks skipped. Docker access denied; full local suite also lacks ollama. Ready for runner verification. No Git or progress changes made.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/seed.py",
+        "backend/tests/test_ingress_persistence.py",
+        "backend/tests/test_seed.py",
+        "backend/tests/test_settlement_persistence.py",
+        "migrations/versions/0016_ncaa_basketball_ingress.py",
+        "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+        "ralph/ncaa-basketball-backend.progress.json"
+      ]
+    },
+    "BE-02": {
+      "title": "Normalize basketball provider events",
+      "status": "complete",
+      "summary": "Implemented basketball event normalization and identity-preserving upserts with Pacific week/season boundaries, conflict quarantine, and fixture coverage. Scoped football lookups against cross-league collisions. Focused checks: 39 passed, 50 PostgreSQL tests skipped; whitespace passed. Docker unavailable; runner verification required. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/odds_import.py",
+        "backend/tests/test_basketball_import.py"
+      ]
+    },
+    "BE-03": {
+      "title": "Persist spread and result updates",
+      "status": "complete",
+      "summary": "Implemented basketball spread persistence using shared quote handling and explicit final-score updates with result-change audits. Added controlled regression coverage. Checks: 109 passed, 64 PostgreSQL tests skipped; whitespace passed. Docker access denied, so disposable PostgreSQL verification remains for the runner. Protected files and Git state were left untouched.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/odds_import.py",
+        "backend/tests/test_basketball_import.py",
+        "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+        "ralph/ncaa-basketball-backend.progress.json"
+      ]
+    },
+    "BE-04": {
+      "title": "Dispatch through shared refresh admission",
+      "status": "complete",
+      "summary": "Implemented league-aware refresh dispatch through shared admission, basketball stages with 0/2/1 estimated credits, quota reconciliation, and league/stage response fields. Added controlled regression tests. Local checks: 43 passed, 53 PostgreSQL tests skipped; whitespace and compilation passed. Docker access denied; runner verification required. Protected files and Git state left untouched.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/ingress.py",
+        "backend/app/main.py",
+        "backend/app/refresh.py",
+        "backend/app/refresh_admission.py",
+        "backend/app/routes.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_basketball_refresh.py",
+        "backend/tests/test_ingress_api.py",
+        "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+        "ralph/ncaa-basketball-backend.progress.json"
+      ]
+    },
+    "BE-05": {
+      "title": "Scope reads, simulation and reporting",
+      "status": "complete",
+      "summary": "Implemented league-scoped games, runs, dashboard and evaluation; exposed league, nullable week and result availability; rejected mixed runs before persistence. Added basketball execution and settlement regression coverage. Local checks: 92 passed, whitespace/syntax/ORM checks passed. PostgreSQL tests require runner verification; Docker access denied. No protected files or Git operations changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/dashboard.py",
+        "backend/app/models.py",
+        "backend/app/routes.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_games_api.py",
+        "backend/tests/test_league_reads.py",
+        "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+        "ralph/ncaa-basketball-backend.progress.json"
+      ]
+    },
+    "BE-06": {
+      "title": "Verify provider compatibility and regressions",
+      "status": "not_started"
+    }
+  }
+}

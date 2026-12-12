@@ -25,7 +25,7 @@ from fastapi import Header, Response
 from app.models import Run, Bet
 from app.schemas import RunCreate, RunResponse, RunCreationResponse, BetResponse
 from app.runs import create_run, read_run, run_response, ordered_bets, bet_response, local_user, RUN_GRAPH
-from app.runs import settle_run
+from app.runs import settle_run, league_filter
 from app.schemas import SettlementResponse
 from app.schemas import DashboardResponse
 from app.dashboard import read_dashboard
@@ -78,9 +78,9 @@ def reject_reflection(reflection_id: UUID, body: ReflectionReject, session: Data
 
 @router.get("/dashboard", response_model=DashboardResponse, tags=["Dashboard"])
 def dashboard(session: DatabaseSession, strategy_id: UUID | None = None,
-              strategy_version_id: str | None = None):
+              strategy_version_id: str | None = None, league: Literal["ncaaf", "ncaab"] = "ncaaf"):
     """Totals across independent simulations; never refresh or settle results."""
-    return read_dashboard(session, strategy_id, strategy_version_id)
+    return read_dashboard(session, strategy_id, strategy_version_id, league)
 
 
 def find_game(session: Session, game_id: UUID) -> Game:
@@ -91,14 +91,15 @@ def find_game(session: Session, game_id: UUID) -> Game:
 
 
 @router.get("/games", response_model=list[GameResponse], tags=["Games"])
-def list_games(session: DatabaseSession, window: Literal["current"] | None = None):
+def list_games(session: DatabaseSession, window: Literal["current"] | None = None,
+               league: Literal["ncaaf", "ncaab"] = "ncaaf"):
     """Read stored games only; window=current selects the server's Pacific week.
 
     Without window, include demo and historical games. Kickoff availability is
     derived from one server timestamp without changing provider-confirmed status.
     """
     now = utc_now()
-    statement = select(Game).options(GAME_GRAPH).order_by(Game.start_time.desc(), Game.id)
+    statement = select(Game).where(Game.league == league).options(GAME_GRAPH).order_by(Game.start_time.desc(), Game.id)
     if window == "current":
         week = current_week(now)
         statement = statement.where(Game.start_time >= week.start, Game.start_time < week.end)
@@ -108,6 +109,7 @@ def list_games(session: DatabaseSession, window: Literal["current"] | None = Non
 def game_view(game, now=None):
     """Derive availability without writing stale source state back to storage."""
     view = GameResponse.model_validate(game)
+    view.result_available = game.status == "completed" and game.home_score is not None and game.away_score is not None
     unavailable = game.status != "scheduled" or game.start_time <= (now if now is not None else utc_now())
     for market, stored in zip(view.markets, game.markets, strict=True):
         quote = stored.current_quote
@@ -147,7 +149,7 @@ async def refresh_games(request: Request, response: Response,
         result.body["message"] = "Refresh failed: query parameters are not supported."
         response.status_code = 422
     else:
-        result = await service.run()
+        result = await service.run(league=body.league if body else "ncaaf")
         response.status_code = result.http_status
     return RefreshResponse.model_validate(result.body)
 
@@ -313,9 +315,9 @@ def run_execution(run_id: UUID, session: DatabaseSession):
 
 
 @router.get("/runs", response_model=list[RunResponse], tags=["Runs"])
-def runs_list(session: DatabaseSession):
+def runs_list(session: DatabaseSession, league: Literal["ncaaf", "ncaab"] = "ncaaf"):
     owner = local_user(session)
-    runs = session.scalars(select(Run).where(Run.user_id == owner).options(*RUN_GRAPH).order_by(Run.start_time.desc(), Run.id)).all()
+    runs = session.scalars(select(Run).where(Run.user_id == owner, league_filter(league)).options(*RUN_GRAPH).order_by(Run.start_time.desc(), Run.id)).all()
     return [run_response(run) for run in runs]
 
 

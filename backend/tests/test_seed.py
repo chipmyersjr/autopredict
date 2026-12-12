@@ -36,6 +36,7 @@ def test_seed_preserves_existing_and_different_anchor(migrated_database):
     anchor = date(2026, 10, 1)
     assert seed_demo(engine, demo_games(anchor)) == 5
     with Session(engine) as session:
+        assert session.scalars(select(Game.league)).all() == ["ncaaf"] * 5
         game = session.scalar(select(Game).order_by(Game.start_time))
         game.notes = "Keep this edit"
         kickoff = game.start_time

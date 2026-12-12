@@ -1,3 +1,4 @@
+import type { League } from './league'
 interface Timestamps { created_at: string; updated_at: string }
 export interface Selection extends Timestamps {
   id: string; market_id: string; side: string; line: string | null
@@ -9,7 +10,8 @@ export interface Market extends Timestamps {
   description: string | null; selections: Selection[]
 }
 export interface Game extends Timestamps {
-  id: string; season: number; week: number; home_team: string; away_team: string
+  result_available?: boolean
+  id: string; league: League; season: number; week: number | null; home_team: string; away_team: string
   start_time: string; status: string; home_score: number | null; away_score: number | null
   venue: string | null; notes: string | null; markets: Market[]
 }
@@ -19,8 +21,11 @@ export async function getGame(id: string, signal: AbortSignal): Promise<Game> {
   if (!response.ok) throw new Error('Unable to load game')
   return response.json()
 }
-export async function getGames(signal: AbortSignal, window?: 'current'): Promise<Game[]> {
-  const response = await fetch(`${baseUrl}/api/games${window ? '?window=current' : ''}`, { signal })
+export async function getGames(signal: AbortSignal, window?: 'current', league: League = 'ncaaf'): Promise<Game[]> {
+  const query = new URLSearchParams()
+  if (window) query.set('window', window)
+  if (league !== 'ncaaf') query.set('league', league)
+  const response = await fetch(`${baseUrl}/api/games${query.size ? `?${query}` : ''}`, { signal })
   if (!response.ok) throw new Error('Unable to load games')
   return response.json()
 }
@@ -30,8 +35,10 @@ export interface RefreshResult {
   remaining_refreshes: number | null; reserved_for_sunday: number
   retry_at: string | null; data_changed: boolean; run_id: string | null
 }
-export async function refreshGames(signal: AbortSignal): Promise<RefreshResult> {
-  const response = await fetch(`${baseUrl}/api/games/refresh`, { method: 'POST', signal })
+export async function refreshGames(signal: AbortSignal, league: League = 'ncaaf'): Promise<RefreshResult> {
+  const response = await fetch(`${baseUrl}/api/games/refresh`, {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ league }),
+  })
   const value = await response.json()
   const nullableString = (v: unknown) => v === null || typeof v === 'string'
   const count = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0

@@ -45,7 +45,9 @@ class RefreshAdmission:
         self.engine, self.clock = engine, clock
 
     @contextmanager
-    def acquire(self):
+    def acquire(self, *, league="ncaaf"):
+        if league not in ("ncaaf", "ncaab"):
+            raise ValueError("invalid_league")
         connection = self.engine.connect()
         locked = False
         owner = None
@@ -56,7 +58,7 @@ class RefreshAdmission:
                     raise AdmissionRejected("refresh_in_progress")
                 pid = connection.scalar(text("SELECT pg_backend_pid()"))
             owner = RefreshOwner(connection, pid, self.clock)
-            owner.initialize()
+            owner.initialize(league=league)
             yield owner
         finally:
             # Cleanup does not refund dispatched work, including cancellation.
@@ -111,7 +113,7 @@ class RefreshOwner:
             if run is not None and not allow_expired and self.clock() >= run.deadline_at:
                 raise OwnershipLost()
 
-    def initialize(self):
+    def initialize(self, *, league="ncaaf"):
         now = self.clock()
         window = current_week(now)
         with self.transaction() as (session, _):
@@ -129,7 +131,7 @@ class RefreshOwner:
                 session.add(bucket)
                 session.flush()
             self._weekly_check(session, bucket, now)
-            run = RefreshRun(bucket_id=bucket.id, started_at=now,
+            run = RefreshRun(bucket_id=bucket.id, league=league, started_at=now,
                              deadline_at=now + timedelta(seconds=REFRESH_SECONDS), status="running")
             session.add(run)
             session.flush()
@@ -172,7 +174,7 @@ class RefreshOwner:
         """Reserve each metadata/data call separately; no attempt charged yet."""
         if not configured:
             raise AdmissionRejected("configuration_error")
-        if provider not in FREE_ALLOWANCES or type(cost) is not int or cost <= 0:
+        if provider not in FREE_ALLOWANCES or type(cost) is not int or cost < 0:
             raise ValueError("Invalid provider/cost")
         if not endpoint or len(endpoint) > 64 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_/-" for c in endpoint):
             raise ValueError("Endpoint must be a safe label")

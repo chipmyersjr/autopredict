@@ -40,6 +40,7 @@ for (const width of [375, 1280]) test(`live shared strategies and retired previe
   page.on('request', r => { if (r.url().includes('/decisions')) predictions.push(r.url()) })
   await page.setViewportSize({ width, height: 1000 })
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Create a Run', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Preview decisions' })).toHaveCount(0)
   expect(predictions).toEqual([])

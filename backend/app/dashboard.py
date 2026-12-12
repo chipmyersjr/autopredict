@@ -4,18 +4,19 @@ from decimal import Decimal, ROUND_HALF_UP, localcontext
 from sqlalchemy import Date, cast, func, select, text
 
 from app.models import Bet, Run
-from app.runs import bet_response, local_user
+from app.runs import bet_response, local_user, league_filter
 from app.schemas import DashboardResponse, PerformancePoint
 from app.evaluation import run_filters, evaluate
 
 
-def read_dashboard(session, strategy_id=None, strategy_version_id=None):
+def read_dashboard(session, strategy_id=None, strategy_version_id=None, league="ncaaf"):
     # Set isolation before the first query, including local-user resolution.
     # All subsequent statements see the same committed state without row locks.
     session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     session.execute(text("SET TRANSACTION READ ONLY"))
     owner = local_user(session)
     filters = run_filters(session, owner, strategy_id, strategy_version_id)
+    filters.append(league_filter(league))
     zero = Decimal("0.00")
     run_count, active, completed, starting = session.execute(select(
         func.count(Run.id),

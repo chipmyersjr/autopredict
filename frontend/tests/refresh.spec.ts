@@ -30,7 +30,7 @@ for (const outcome of [
   await page.route('**/api/games/refresh', async r => {
     posts++
     expect(r.request().method()).toBe('POST')
-    expect(r.request().postData()).toBeNull()
+    expect(r.request().postDataJSON()).toEqual({ league: 'ncaaf' })
     expect(new URL(r.request().url()).search).toBe('')
     await gate
     changed = true

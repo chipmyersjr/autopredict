@@ -73,6 +73,7 @@ for (const width of [390, 1440]) test(`guided Agent PostgreSQL lifecycle at ${wi
     const prepare = async (name: string) => {
       const count = posts
       await page.goto('/#/games')
+      await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
       await expect(page.getByRole('radio', { name: 'FootballAnalysisExpert' })).not.toBeChecked()
       const capture = name.startsWith('Agent recovery')
       await page.getByRole('radio', { name: 'FootballAnalysisExpert' }).check()

@@ -14,7 +14,7 @@ function market(id: string, selections: Selection[], extra: Partial<Market> = {}
   return { ...timestamps, id, game_id: 'game', type: 'spread', status: 'active', description: null, selections, ...extra }
 }
 function game(extra: Partial<Game> = {}): Game {
-  return { ...timestamps, id: 'game', season: 2026, week: 5, home_team: 'USC', away_team: 'UCLA', start_time: '2026-10-02T19:00:00+00:00', status: 'scheduled', home_score: null, away_score: null, venue: null, notes: 'Demo data: fictional matchup', markets: [market('market', [selection('home', 'USC', '-3.50'), selection('away', 'UCLA', '3.50')])], ...extra }
+  return { ...timestamps, id: 'game', league: 'ncaaf', season: 2026, week: 5, home_team: 'USC', away_team: 'UCLA', start_time: '2026-10-02T19:00:00+00:00', status: 'scheduled', home_score: null, away_score: null, venue: null, notes: 'Demo data: fictional matchup', markets: [market('market', [selection('home', 'USC', '-3.50'), selection('away', 'UCLA', '3.50')])], ...extra }
 }
 
 test('renders paired signed spreads, exact odds and Pacific kickoff', async ({ page }) => {
