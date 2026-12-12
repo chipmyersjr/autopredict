@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
-from app.models import Bet, Game, Run, User
+from app.models import Bet, Game, Run, StrategyVersion, User
 from app.seed_user import LOCAL_USER_ID
 from test_runs import api, body, finished_post as post
 from test_run_settlement import create, finals
@@ -44,7 +44,11 @@ def test_strategy_filter_scopes_totals_results_and_performance(api):
     saved, _, _ = create(client, games)
     other = post(client, {**body(games), 'starting_bankroll': '900.00'}).json()
     with Session(engine) as session, session.begin():
-        session.get(Run, UUID(other['run']['id'])).strategy_id = AGENT_STRATEGY_ID
+        version_id = session.scalar(select(StrategyVersion.id).where(
+            StrategyVersion.strategy_id == AGENT_STRATEGY_ID))
+        run = session.get(Run, UUID(other['run']['id']))
+        run.strategy_id = AGENT_STRATEGY_ID
+        run.strategy_version_id = version_id
     finals(engine, saved)
     assert client.post('/api/runs/' + saved['run']['id'] + '/settle').status_code == 200
     random = client.get('/api/dashboard', params={'strategy_id': str(RANDOM_STRATEGY_ID)}).json()
@@ -177,5 +181,6 @@ def test_snapshot_consistency_and_bounded_queries(api):
         dashboard(client)
     finally:
         event.remove(engine, 'before_cursor_execute', record)
-    assert len(statements) == 6  # READ ONLY + User + four bounded queries
+    # Financial queries plus observations, traces, run budgets and game counts.
+    assert len(statements) == 10
     assert all(s.startswith('SELECT') or s == 'SET TRANSACTION READ ONLY' for s in statements)

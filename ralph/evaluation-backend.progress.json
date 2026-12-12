@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "plan": "progress/7_1_evaluation_and_reflection/backend/plan.md",
+  "area_status": "complete",
+  "tasks": {
+    "BE-01": {
+      "title": "Store immutable versions and seed baselines",
+      "status": "complete",
+      "summary": "Implemented immutable strategy versions, idempotent baselines, nullable legacy Run references, database constraints, and acceptance tests. Local checks: 7 passed, 34 PostgreSQL tests skipped; whitespace and mapper checks passed. Runner verification remains required: Docker access is denied, and the local environment lacks ollama. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/seed_strategy.py",
+        "backend/app/strategy_versions.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_strategy_versions.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0010_strategy_versions.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-02": {
+      "title": "Publish versions and pin Run creation",
+      "status": "complete",
+      "summary": "Fixed the reported dashboard fixture autoflush failure while preserving strategy/version pairing. Existing BE-02 implementation is ready for independent verification. Whitespace and Python syntax checks pass. PostgreSQL regressions could not run because Docker is unavailable; local pytest is absent. No progress files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/routes.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/app/strategy_versions.py",
+        "backend/tests/test_dashboard.py",
+        "backend/tests/test_runs.py",
+        "backend/tests/test_strategy_versions.py",
+        "frontend/tests/support/live_backend.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-03": {
+      "title": "Execute the pinned analytical prompt and limits",
+      "status": "complete",
+      "summary": "Fixed the acceptance fixture\u2019s model mismatch so pinned versions match the injected local worker. Existing BE-03 implementation retained. Syntax and whitespace checks pass. Docker access is denied and local pytest is unavailable; runner regression verification remains required. No protected files or Git state edited.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/predictors.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_predictors.py",
+        "backend/tests/test_run_worker.py",
+        "frontend/tests/support/live_backend.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-04": {
+      "title": "Record prediction-time search evidence",
+      "status": "complete",
+      "summary": "Implemented durable, fenced search traces with quota-atomic reservations, replay protection, bounded purpose labels, redacted metadata, and immutable completed evidence. Snippet storage remains disabled. Focused checks: 47 passed; syntax, ORM mappings, and whitespace passed. Docker/PostgreSQL verification requires the runner; local ollama dependency is unavailable. No progress or Git-state edits made.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/agent_services.py",
+        "backend/app/models.py",
+        "backend/app/predictors.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_agent_services.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_run_worker.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0011_prediction_searches.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-05": {
+      "title": "Persist accepted and abstained forecasts",
+      "status": "complete",
+      "summary": "Fixed the legacy-upgrade fixture causing both reported failures while preserving immutable forecast retention. Whitespace and Python syntax checks pass. Docker is unavailable locally; PostgreSQL regressions require runner verification. No protected files or Git state changed in this attempt.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/run_worker.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_forecasts.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_run_finalization.py",
+        "backend/tests/test_runs.py",
+        "backend/tests/test_settlement_persistence.py",
+        "backend/tests/test_strategy_versions.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0012_predictions.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-06": {
+      "title": "Settle forecasts and track outcome revisions",
+      "status": "complete",
+      "summary": "Fixed spread-pair fixture setup and settlement replay assertions. Focused validation: 39 passed, 20 PostgreSQL tests skipped; whitespace passed. Full verification remains with the runner: Docker access is denied and local ollama is missing. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/runs.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_forecasts.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_run_settlement.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0013_prediction_outcomes.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-07": {
+      "title": "Serve pooled evaluation, traces and comparable populations",
+      "status": "complete",
+      "summary": "Implemented pooled evaluation, version filtering and summaries, paginated forecasts/traces, and comparable populations. Extended acceptance fixtures and tests: 27 passed, 31 PostgreSQL tests skipped; whitespace passed. Full verification remains with the runner because Docker access is denied and local ollama is missing. No Git or progress operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/dashboard.py",
+        "backend/app/evaluation.py",
+        "backend/app/routes.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_dashboard.py",
+        "backend/tests/test_evaluation.py",
+        "backend/tests/test_forecasts.py",
+        "backend/tests/test_strategy_versions.py",
+        "frontend/tests/support/live_backend.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-08": {
+      "title": "Run durable reflections against frozen evidence",
+      "status": "complete",
+      "summary": "Fixed the reported downgrade regression by asserting preservation of the starting migration revision. Whitespace and syntax checks pass. PostgreSQL regressions await runner verification because Docker access is denied and local pytest is unavailable. No progress files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/reflections.py",
+        "backend/app/routes.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_reflections.py",
+        "backend/tests/test_resolution_handoff.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0014_reflections.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-09": {
+      "title": "Review and publish a reflection successor",
+      "status": "complete",
+      "summary": "Implemented selective reflection approval, immutable rejection audit, stale-review checks, and atomic successor publication with replay protection. Extended acceptance fixtures and concurrency tests. Focused checks: 37 passed, 28 PostgreSQL tests skipped; whitespace passed. Runner verification required: Docker access denied locally; full suite encounters missing ollama dependency. No Git operations or protected-file edits performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/models.py",
+        "backend/app/reflections.py",
+        "backend/app/routes.py",
+        "backend/tests/test_migrations.py",
+        "backend/tests/test_reflections.py",
+        "backend/tests/test_resolution_handoff.py",
+        "frontend/tests/support/live_backend.py",
+        "migrations/versions/0015_reflection_reviews.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    },
+    "BE-10": {
+      "title": "Verify the full simulation and held-out comparison",
+      "status": "complete",
+      "summary": "Added full simulation and held-out comparison acceptance coverage with deterministic model/search doubles, saved quote provenance, abstention, failed trace, corrected outcome, and immutable source checks. Whitespace passes; focused tests: 9 passed, 7 skipped. Full verification awaits runner: Docker unavailable locally and ollama dependency missing. No protected files or Git state edited.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/tests/test_resolution_handoff.py",
+        "frontend/tests/support/live_backend.py",
+        "progress/7_1_evaluation_and_reflection/backend/plan.md",
+        "ralph/evaluation-backend.progress.json"
+      ]
+    }
+  }
+}

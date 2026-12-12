@@ -114,9 +114,10 @@ def test_downgrade_refuses_incompatible_data(api, migrated_database, statement):
     assert post(client, body(games)).status_code == 200
     legacy_execution_fixture(engine)
     with engine.begin() as connection:
+        starting_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
         connection.execute(text(statement))
     with pytest.raises(DBAPIError, match="incompatible Agent execution data"):
         command.downgrade(config, "0005")
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0009"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == starting_revision
     command.check(config)

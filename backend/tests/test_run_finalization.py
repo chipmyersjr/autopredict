@@ -10,6 +10,7 @@ from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from app.models import Bet, Game, RunGame, Selection
+from app.models import Prediction as SavedPrediction
 from app.predictors import AgentDecision, Prediction
 from app.run_worker import (LostClaim, begin_attempt, claim_next, finalize,
                             process_claim, release, save_attempt)
@@ -109,6 +110,7 @@ def test_finalization_rollback_retains_predictions_and_recovery(api, monkeypatch
             finalize(engine, claim)
     with Session(engine) as session:
         assert session.scalars(select(Bet)).all() == []
+        assert session.scalars(select(SavedPrediction)).all() == []
         assert all(row.state == 'predicted' for row in session.scalars(select(RunGame)))
     assert finalize(engine, claim) is True
     saved = post(client, body(games[:2]), key).json()
@@ -134,6 +136,8 @@ def test_final_commit_failure_and_expired_writer_recovery(api):
     finally:
         event.remove(Session, 'before_commit', fail)
     assert client.get('/api/runs/'+accepted['run']['id']+'/bets').json() == []
+    with Session(engine) as session:
+        assert session.scalars(select(SavedPrediction)).all() == []
     release(engine, claim)
     replacement = claim_next(engine)
     with pytest.raises(LostClaim):

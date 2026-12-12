@@ -6,32 +6,31 @@ from sqlalchemy import Date, cast, func, select, text
 from app.models import Bet, Run
 from app.runs import bet_response, local_user
 from app.schemas import DashboardResponse, PerformancePoint
+from app.evaluation import run_filters, evaluate
 
 
-def read_dashboard(session, strategy_id=None):
+def read_dashboard(session, strategy_id=None, strategy_version_id=None):
     # Set isolation before the first query, including local-user resolution.
     # All subsequent statements see the same committed state without row locks.
     session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
     session.execute(text("SET TRANSACTION READ ONLY"))
     owner = local_user(session)
-    run_filters = [Run.user_id == owner]
-    if strategy_id is not None:
-        run_filters.append(Run.strategy_id == strategy_id)
+    filters = run_filters(session, owner, strategy_id, strategy_version_id)
     zero = Decimal("0.00")
     run_count, active, completed, starting = session.execute(select(
         func.count(Run.id),
         func.count().filter(Run.status == "open"),
         func.count().filter(Run.status == "completed"),
         func.sum(Run.starting_bankroll),
-    ).where(*run_filters)).one()
-    owned_bets = (Bet.run_id == Run.id, *run_filters)
+    ).where(*filters)).one()
+    owned_bets = (Bet.run_id == Run.id, *filters)
     counts = [func.count().filter(Bet.status == status)
               for status in ("open", "won", "lost", "pushed", "void")]
     bet_count, opened, wins, losses, pushes, voids, committed, profit = session.execute(
         select(func.count(), *counts,
                func.sum(Bet.stake).filter(Bet.status == "open"),
                func.sum(Bet.profit).filter(Bet.status != "open"))
-        .select_from(Bet).join(Run, Bet.run_id == Run.id).where(*run_filters)
+        .select_from(Bet).join(Run, Bet.run_id == Run.id).where(*filters)
     ).one()
     recent = session.scalars(select(Bet).join(Run, Bet.run_id == Run.id)
         .where(*owned_bets, Bet.status != "open")
@@ -39,7 +38,7 @@ def read_dashboard(session, strategy_id=None):
     day = cast(func.timezone("UTC", Bet.settled_at), Date)
     daily = session.execute(select(day, func.sum(Bet.profit))
         .select_from(Bet).join(Run, Bet.run_id == Run.id)
-        .where(*run_filters, Bet.status != "open")
+        .where(*filters, Bet.status != "open")
         .group_by(day).order_by(day)).all()
     with localcontext() as context:
         context.prec = 50
@@ -51,6 +50,7 @@ def read_dashboard(session, strategy_id=None):
             cumulative += amount
             performance.append(PerformancePoint(date=date, profit=amount, cumulative_profit=cumulative))
         return DashboardResponse(
+            evaluation=evaluate(session, filters, limit=0),
             win_percentage=(Decimal(wins) * 100 / (wins + losses)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) if wins + losses else None,
             run_count=run_count, active_run_count=active, completed_run_count=completed,
             starting_bankroll_total=starting, current_bankroll_total=current,

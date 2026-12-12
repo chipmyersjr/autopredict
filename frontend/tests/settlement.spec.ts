@@ -75,7 +75,7 @@ for (const width of [375, 1280]) test(`mixed settlement oracle, no-op and persis
   await expect(page.getByRole('status')).toContainText('Game not final')
   await expect(summary).toContainText('89.50')
   await settle.click(); await expect(summary).toContainText('Completed')
-  await expect(settle).toBeDisabled(); await expect(summary).toContainText('Final bankroll99.50')
+  await expect(settle).toBeEnabled(); await expect(summary).toContainText('Final bankroll99.50')
   await expect(savedRegion).toContainText('Canceled · Void · Stake returned')
   await page.reload(); await expect(summary).toContainText('Final bankroll99.50')
   await expect(savedRegion).toContainText('Saved Book'); expect(calls).toBe(3)
@@ -152,7 +152,7 @@ test('lost response can recover completed saved results by reload without resubm
   await expect(page.getByRole('alert')).toContainText('may have been saved')
   await page.getByRole('button', { name: 'Reload saved Run detail' }).click()
   await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('Final bankroll99.50')
-  await expect(page.getByRole('button', { name: 'Settle completed games' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Settle completed games' })).toBeEnabled()
   expect(calls).toBe(1)
 })
 

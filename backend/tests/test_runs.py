@@ -56,10 +56,23 @@ def finished_post(client, payload, key=None):
 
 
 def legacy_execution_fixture(engine):
-    """Represent pre-worker records for historical migration-cycle tests only."""
+    """Represent unversioned pre-worker records for historical migration tests."""
     with engine.begin() as connection:
-        connection.execute(text('UPDATE runs SET execution_generation=0'))
+        legacy_forecast_fixture(connection)
+        connection.execute(text('UPDATE runs SET execution_generation=0, strategy_version_id=NULL'))
         connection.execute(text('UPDATE run_games SET attempts=0, prediction_input=NULL, validated_prediction=NULL'))
+
+
+def legacy_forecast_fixture(connection):
+    """Backdate disposable fixture data to before forecasts existed.
+
+    This is fixture construction only: production downgrade must refuse to
+    discard immutable forecasts. The trigger is restored in this transaction.
+    """
+    connection.execute(text('UPDATE bets SET prediction_id=NULL'))
+    connection.execute(text('ALTER TABLE predictions DISABLE TRIGGER predictions_immutable'))
+    connection.execute(text('DELETE FROM predictions'))
+    connection.execute(text('ALTER TABLE predictions ENABLE TRIGGER predictions_immutable'))
 
 @pytest.mark.parametrize('value',['NaN','Infinity','0','-1','1.001','10000000000.00',10,'1e2',True])
 def test_money(value):

@@ -10,6 +10,8 @@ Open Docker Desktop, then run Make commands from the repository root:
 make build
 ```
 
+After changing branches or pulling migrations, run `ENV_FILE="$HOME/.config/autopredict/runtime.env" make build`. This rebuilds services, runs the single initialization container, and starts the API and durable worker against the upgraded schema. Back up retained data before upgrading. The API liveness check is `/api/health`. Readiness and worker startup compare the database revision with the checked-out Alembic head. A schema mismatch requires initialization.
+
 To use a private settings file outside the project, run `export ENV_FILE="$HOME/.config/autopredict/runtime.env"` in your terminal before using Make. All Make commands use that file; without the override they use the local development `.env`.
 
 | Command | What it does |

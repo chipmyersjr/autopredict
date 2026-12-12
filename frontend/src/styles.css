@@ -60,6 +60,17 @@ input:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 a { color: #176451; overflow-wrap: anywhere; }
 a:focus-visible { outline: 3px solid #2563eb; outline-offset: 4px; }
 .main-nav { max-width: 1040px; margin: auto; padding: 20px 24px 0; display: flex; gap: 24px; }
+.main-nav { flex-wrap: wrap; }
+.strategy-manager label { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.strategy-manager input, .strategy-manager select, .strategy-manager textarea { min-width: 0; max-width: 100%; padding: 10px; border: 1px solid #9bacb5; border-radius: 6px; font: inherit; color: inherit; background: white; }
+.strategy-manager textarea { width: 100%; min-height: 120px; resize: vertical; }
+.strategy-manager fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.strategy-manager h3 { margin-top: 24px; }
+.strategy-manager button { margin-right: 12px; }
+.version-history { padding-left: 20px; overflow-wrap: anywhere; }
+.version-history li { margin-bottom: 20px; }
+.conflict-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 400px; overflow: auto; }
+textarea:focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 .main-nav a { padding: 8px 0; text-decoration: none; }
 .main-nav a[aria-current] { font-weight: 700; border-bottom: 2px solid #176451; }
 .form-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 20px 0 12px; }
@@ -92,6 +103,10 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .performance-table caption { text-align: left; margin-bottom: 8px; }
 .performance-table th, .performance-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dce3e8; }
 .state-panel { overflow-wrap: anywhere; }
+.reflection-review { min-width: 0; }
+.reflection-review pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 28rem; overflow: auto; }
+.reflection-review fieldset { margin-block: 20px; }
+.reflection-review blockquote { margin-inline: 12px; white-space: pre-wrap; }
 @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .main-nav { padding-left: 16px; } }
 .stepper { display: grid; grid-template-columns: repeat(3, 1fr); padding: 0; margin: 24px 0 0; gap: 8px; list-style: none; }
 .stepper li { display: flex; align-items: center; gap: 8px; padding: 10px; border-bottom: 2px solid #c8d4cf; text-transform: capitalize; color: #475d55; }
@@ -136,3 +151,52 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
   .game-card .spreads { margin: 0; border-top: 0; border-left: 1px solid #e5eaee; }
   .selections li { grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; }
 }
+.forecast-evaluation { overflow-wrap: anywhere; }
+.forecast-evaluation .table-scroll { overflow-x: auto; }
+.forecast-evaluation table { width: 100%; border-collapse: collapse; }
+.forecast-evaluation th, .forecast-evaluation td { padding: .5rem; text-align: left; }
+/* Strategy and evaluation workspaces */
+.workspace-header { padding: clamp(1rem,3vw,2rem); color:white; background:#183d51; border-radius:12px; margin-bottom:1.25rem }
+.workspace-header h1,.workspace-header p {color:inherit;margin:.25rem 0}
+.workspace-tabs {display:flex;flex-wrap:wrap;gap:.35rem;border-bottom:1px solid #bccdd3;margin:1rem 0}
+.workspace-tabs button {background:transparent;color:#284651;border-radius:0;border:0;border-bottom:3px solid transparent}
+.workspace-tabs button[aria-pressed=true] {background:#eaf4f2;border-color:#176451;color:#104c40}
+.version-heading {display:flex;gap:1rem;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.version-heading h2 {margin:.1rem 0}
+.quality-cards,.prompt-grid {display:grid;gap:.8rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.quality-cards>div,.prompt-grid>div {padding:1rem;border:1px solid #d6e0e7;border-radius:8px;background:white}
+.quality-cards dt {font-size:.86rem;color:#455d69}
+.quality-cards dd {margin:0;color:#176451;font-size:1.6rem;font-weight:700}
+.prompt-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+.prompt-grid textarea {min-height:8rem}
+.calibration-chart {max-width:44rem;margin:1rem 0;padding:1rem;background:#f5f8fa;border-radius:8px}
+.calibration-row {display:grid;grid-template-columns:6rem 1fr 4rem;gap:.5rem;align-items:center;min-height:1.6rem}
+.calibration-row i {display:block;background:#708490;height:5px;margin:2px 0}
+.calibration-row i+i {background:#18765b}
+.reflection-review .diff-old,.reflection-review .diff-new {white-space:pre-wrap;padding:1rem;border-left:4px solid #ac5552;background:#fff3f2;color:#713936}
+.reflection-review .diff-new {border-color:#277957;background:#eef8f1;color:#174e37}
+.strategy-manager .prompt-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+.prompt-grid small {display:block;color:#536575;margin:.25rem 0 .5rem}
+.strategy-manager pre {white-space:pre-wrap;overflow-wrap:anywhere}
+.strategy-manager [role="alert"] {padding:.75rem 1rem;border-left:3px solid #a77626;background:#fff8e9}
+.strategy-manager .reflection-review>section {padding:.85rem 0;border-top:1px solid #d6e0e7}
+.strategy-manager .reflection-review fieldset {padding:1rem;margin:1rem 0;border:1px solid #d6e0e7;border-radius:8px}
+.strategy-manager .reflection-review legend {font-weight:700;text-transform:capitalize}
+.evidence-fields dt {font-weight:600;text-transform:capitalize}
+.evidence-fields dd {margin:0 0 .6rem}
+.strategy-manager .version-history {list-style:none;padding:0}
+.published-at {display:block;margin:.5rem 0}
+.version-history h3 {font-size:1rem;letter-spacing:normal;text-transform:none;margin-top:0}
+.version-history>li {padding:1rem;border:1px solid #d6e0e7;border-radius:8px}
+@media (min-width:701px) {.strategy-manager .form-grid {grid-template-columns:repeat(2,minmax(0,1fr))}}
+.quality-cards>div {min-width:0;overflow-wrap:anywhere}
+.calibration-chart {min-width:0;overflow-wrap:anywhere}
+main {overflow-wrap:anywhere}
+.table-scroll {max-width:100%;overflow-x:auto}
+.calibration-row>div {min-width:0}
+.calibration-row i {max-width:100%}
+.forecast-evaluation, [aria-label="Overall forecast evaluation"] {min-width:0;max-width:100%}
+details {min-width:0}
+table {max-width:100%}
+.form-grid>div {min-width:0}
+.form-grid select {width:100%;max-width:100%}

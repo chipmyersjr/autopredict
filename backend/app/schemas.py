@@ -9,6 +9,9 @@ from pydantic import BaseModel, ConfigDict, field_serializer, model_validator
 from pydantic import Field, field_validator
 
 
+MAX_SEARCHES_PER_GAME = 10
+
+
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -144,7 +147,7 @@ class BetDecision(BaseModel):
 
 
 ExecutionStatus = Literal["queued", "running", "completed", "failed"]
-GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "skipped"]
+GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
                      "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"]
 
@@ -169,6 +172,8 @@ class ExecutionResponse(BaseModel):
     total_games: int
     completed_games: int
     predicted_games: int
+    accepted_games: int = 0
+    abstained_games: int = 0
     skipped_games: int
     retrying_games: int
     queued_games: int
@@ -184,8 +189,57 @@ class DecisionResponse(BaseModel):
     skipped_games: list[SkippedGame]
 
 
+class PromptSections(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    role: str = Field(min_length=1, max_length=10000)
+    research: str = Field(min_length=1, max_length=10000)
+    evidence: str = Field(min_length=1, max_length=10000)
+    prediction: str = Field(min_length=1, max_length=10000)
+    confidence: str = Field(min_length=1, max_length=10000)
+    reasoning: str = Field(min_length=1, max_length=10000)
+
+
+class AgentVersionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model: str = Field(min_length=1, max_length=200)
+    temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
+    max_searches_per_game: int = Field(ge=0, le=MAX_SEARCHES_PER_GAME, strict=True)
+    max_searches_per_run: int | None = Field(ge=0, le=900, strict=True)
+    min_confidence: int = Field(ge=0, le=100, strict=True)
+    max_iterations: int = Field(ge=1, le=10, strict=True)
+    system_prompt: PromptSections
+    prompt_assembly_revision: Literal["sections-v1"]
+    probability_contract_revision: Literal["decisive-spread-v1"]
+    reflection_model: str = Field(min_length=1, max_length=200)
+    reflection_temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
+    reflection_prompt: str = Field(min_length=1, max_length=10000)
+
+
+class StrategyVersionCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    description: str = Field(min_length=1, max_length=250)
+    config: dict
+    expected_latest_id: UUID
+    parent_version_id: UUID | None = None
+
+
+class StrategyVersionResponse(TimestampResponse):
+    id: UUID
+    strategy_id: UUID
+    version_number: int
+    description: str
+    config: dict
+    parent_version_id: UUID | None
+    reflection_id: UUID | None
+
+
+class StrategyVersionSummaryResponse(StrategyVersionResponse):
+    evaluation: dict
+
+
 class RunCreate(DecisionRequest):
     strategy_id: UUID
+    strategy_version_id: UUID | None = None
     starting_bankroll: str
     stake_per_bet: str
     name: str | None = Field(default=None, max_length=255)
@@ -216,6 +270,8 @@ class RunResponse(TimestampResponse):
     id: UUID
     user_id: UUID
     strategy_id: UUID
+    strategy_version_id: UUID | None
+    strategy_version: StrategyVersionResponse | None = None
     name: str | None
     notes: str | None
     status: str
@@ -249,6 +305,7 @@ class RunResponse(TimestampResponse):
 
 
 class BetResponse(TimestampResponse):
+    prediction_id: UUID | None = None
     confidence: int | None
     id: UUID
     run_id: UUID
@@ -303,6 +360,7 @@ class PerformancePoint(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    evaluation: dict = Field(default_factory=dict)
     win_percentage: Decimal | None
     run_count: int
     active_run_count: int

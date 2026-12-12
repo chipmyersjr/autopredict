@@ -8,7 +8,7 @@ from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.models import Bet, Game, Selection
+from app.models import Bet, Game, PredictionOutcome, Selection
 from test_runs import api, body, finished_post as post
 
 
@@ -103,6 +103,10 @@ def test_concurrent_and_independent_runs(api):
         responses = list(pool.map(lambda _: client.post(path), range(2)))
     assert all(r.status_code == 200 for r in responses)
     assert sorted(len(r.json()['settled_bet_ids']) for r in responses) == [0,3]
+    with Session(engine) as session:
+        outcomes = session.scalars(select(PredictionOutcome)).all()
+        assert len(outcomes) == 4
+        assert all(outcome.revision == 1 for outcome in outcomes)
     assert client.get('/api/runs/'+other['run']['id']).json()['total_profit'] is None
     assert client.post('/api/runs/'+other['run']['id']+'/settle').status_code == 200
 
@@ -135,6 +139,7 @@ def test_atomic_rollback(api, monkeypatch, failure):
     assert response.status_code == (503 if failure == 'database' else 409), response.text
     with Session(engine) as session:
         assert all(b.status == 'open' and b.profit is None for b in session.scalars(select(Bet)))
+        assert session.scalars(select(PredictionOutcome)).all() == []
     assert client.get('/api/runs/'+saved['run']['id']).json()['total_profit'] is None
 
 

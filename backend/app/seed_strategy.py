@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert
 from app.database import create_database_engine
 from app.models import Strategy
 from app.settings import Settings
+from app.strategy_versions import seed_baselines
 
 RANDOM_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000001")
 AGENT_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000002")
@@ -19,7 +20,9 @@ def seed_agent_strategy(engine: Engine) -> bool:
             description="Evidence-driven college football spread analysis with local inference and web research.",
             is_active=True, config={"profile": "FootballAnalysisExpert"},
         ).on_conflict_do_nothing(index_elements=[Strategy.id]).returning(Strategy.id))
-        return result.scalar_one_or_none() is not None
+        inserted = result.scalar_one_or_none() is not None
+        seed_baselines(connection, strategy_id=AGENT_STRATEGY_ID)
+        return inserted
 
 
 def seed_strategy(engine: Engine) -> bool:
@@ -29,7 +32,9 @@ def seed_strategy(engine: Engine) -> bool:
             description="Uniform random selection from eligible stored spread selections.",
             is_active=True, config=None,
         ).on_conflict_do_nothing(index_elements=[Strategy.id]).returning(Strategy.id))
-        return result.scalar_one_or_none() is not None
+        inserted = result.scalar_one_or_none() is not None
+        seed_baselines(connection, strategy_id=RANDOM_STRATEGY_ID)
+        return inserted
 
 
 def main():

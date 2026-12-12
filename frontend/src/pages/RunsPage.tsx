@@ -5,6 +5,10 @@ import { getStrategies } from '../api/strategies'
 import { formatLine } from './GamesPage'
 import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
+import { versionLabel } from '../components/VersionSettings'
+import RunEvaluation from '../components/RunEvaluation'
+
+const runVersionLabel = (run: Run) => !run.strategy_version_id ? 'Legacy / unknown' : run.strategy_version ? versionLabel(run.strategy_version) : `Version ${run.strategy_version_id} · Metadata unavailable`
 
 const date = (value: string) => new Date(value).toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' })
 const pacificKickoff = (value: string) => new Date(value).toLocaleString('en-US', {
@@ -41,6 +45,7 @@ export function RunsPage() {
     {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> : <ul className="history-list">{runs.map(run => <li key={run.id}><article className="state-panel">
       <h2><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a></h2>
       <p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
+      <p>Version: {runVersionLabel(run)}</p>
       <p>Execution: {run.execution_status}</p>
       <p><time dateTime={run.start_time}>{date(run.start_time)}</time> · <span className="badge">{run.status}</span> · {run.bet_count} Bets</p>
       <p>{accountingState(run)} · Realized profit: {run.total_profit ?? 'Not settled'} · ROI: {formatRatio(run.roi)}</p>
@@ -66,7 +71,7 @@ export function RunDetail({ id }: { id: string }) {
   const initialReadFailed = useRef(false)
   useEffect(() => () => { submission.current?.abort() }, [id, attempt])
   async function settle() {
-    if (submission.current || !outcomesReady || !data || data.run.status === 'completed' || data.run.execution_status !== 'completed' || execution?.status !== 'completed') return
+    if (submission.current || !outcomesReady || !data || data.run.execution_status !== 'completed' || execution?.status !== 'completed') return
     const controller = new AbortController()
     submission.current = controller
     setSettling(true); setNotice(''); setSettlementError('')
@@ -152,6 +157,7 @@ export function RunDetail({ id }: { id: string }) {
       <section className="state-panel" aria-label="Run summary">
         <h2>Run summary <span className="badge">{run.status}</span></h2>
         <p>Run ID: <a href={`#/runs/${run.id}`}>{run.id}</a></p><p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
+        <p>Version: {runVersionLabel(run)}</p>
         <p>Started <time dateTime={run.start_time}>{date(run.start_time)}</time></p>
         <p>{accountingState(run)}</p>
         <dl className="metrics">{[
@@ -166,13 +172,14 @@ export function RunDetail({ id }: { id: string }) {
         ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         {run.status === 'completed' && run.end_time && <p>Ended <time dateTime={run.end_time}>{date(run.end_time)}</time></p>}
         <p>Win Percentage uses wins and losses, excluding open Bets, pushes and voids. Available bankroll excludes open committed stakes. Settlement uses saved game results and does not refresh providers.</p>{run.notes && <p>{run.notes}</p>}
-        <button onClick={settle} disabled={settling || !outcomesReady || run.status === 'completed' || run.execution_status !== 'completed' || execution?.status !== 'completed'}>{settling ? 'Settling…' : settlementError ? 'Retry settlement safely' : 'Settle completed games'}</button>{' '}
+        <button onClick={settle} disabled={settling || !outcomesReady || run.execution_status !== 'completed' || execution?.status !== 'completed'}>{settling ? 'Settling…' : settlementError ? 'Retry settlement safely' : 'Settle completed games'}</button>{' '}
         <button className="secondary" disabled={settling} onClick={() => { setNotice(''); setSettlementError(''); setAttempt(n => n + 1) }}>Reload saved Run detail</button>
         <div ref={feedback} tabIndex={-1} aria-label="Settlement feedback">
           <p role="status" aria-live="polite">{settling ? 'Settling saved results…' : notice}</p>
           {settlementError && <p className="request-error" role="alert">{settlementError}</p>}
         </div>
       </section>
+      <RunEvaluation key={id} id={id} revision={data.run.updated_at} />
       <section className="state-panel" aria-label="Requested games"><h2>Requested games</h2><ol>{run.game_ids.map(gameId => {
         const bet = data.bets.find(b => b.game_id === gameId), skip = run.skipped_games.find(s => s.game_id === gameId)
         const game = execution?.games.find(item => item.game_id === gameId)

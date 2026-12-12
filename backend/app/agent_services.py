@@ -3,6 +3,7 @@
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from urllib.parse import urlsplit
+import re
 
 import httpx
 
@@ -75,18 +76,46 @@ class GameSearchLimit(Exception):
     """Finish the game using evidence already collected."""
 
 
+def validate_research(query, purpose):
+    if not isinstance(query, str) or not query.strip() or len(query) > 500 or len(query.split()) > 75:
+        raise ResearchFailure("Invalid research query")
+    if not isinstance(purpose, str) or not purpose.strip() or len(purpose) > 160:
+        raise ResearchFailure("Invalid research purpose")
+
+
+def redact_evidence(value):
+    # Do not persist credentials embedded in queries, labels or URLs.
+    value = re.sub(r"(?i)(https?://)[^/\s@]+@", r"\1[redacted]@", value)
+    value = re.sub(r"(?i)(bearer\s+)[^\s]+", r"\1[redacted]", value)
+    return re.sub(r"(?i)((?:api[_-]?key|token|password|secret|authorization)\s*[=:]\s*)[^\s&]+", r"\1[redacted]", value)
+
+
+def permitted_metadata(results):
+    # Retention rights for the deployed Brave subscription are unverified.
+    # Never store titles/snippets. Remove URL query/fragment and user info.
+    rows = []
+    for result in results[:5]:
+        parsed = urlsplit(result.url)
+        rows.append({"url": redact_evidence(f"{parsed.scheme}://{parsed.netloc}{parsed.path}")[:2048]})
+    return rows
+
+
 class BraveSearch:
-    def __init__(self, client, key, reserve):
+    def __init__(self, client, key, reserve, *, recorder=None):
         self.client = client
         self.key = key
         self.reserve = reserve
+        self.recorder = recorder
 
-    async def web_search(self, query: str) -> list[SearchResult]:
-        if not isinstance(query, str) or not query.strip() or len(query) > 500 or len(query.split()) > 75:
-            raise ResearchFailure("Invalid research query")
+    async def web_search(self, query: str, purpose: str = "General research") -> list[SearchResult]:
+        validate_research(query, purpose)
         if not self.key.get_secret_value().strip():
             raise StopRunResearch("Brave Search API key is missing.")
-        self.reserve()
+        secret = self.key.get_secret_value()
+        trace = self.recorder.reserve(query.strip().replace(secret, "[redacted]")[:500],
+            purpose.strip().replace(secret, "[redacted]")[:160]) if self.recorder else self.reserve()
+        if self.recorder:
+            self.recorder.dispatch(trace)
         try:
             response = await self.client.get(
                 "https://api.search.brave.com/res/v1/web/search",
@@ -105,6 +134,23 @@ class BraveSearch:
                 if response.status_code == 429:
                     raise StopRunResearch("Brave Search rate limit reached.")
             response.raise_for_status()
-            return normalize_results(response.json()["web"]["results"])
+            rows = response.json()["web"]["results"]
+            if not isinstance(rows, list):
+                raise ResearchFailure("Research unavailable")
+            if not rows:
+                if self.recorder:
+                    self.recorder.finish(trace, "empty", [])
+                return []
+            results = normalize_results(rows)
+            if self.recorder:
+                self.recorder.finish(trace, "successful", [
+                    SearchResult("", r.url.replace(secret, "[redacted]"), "") for r in results])
+            return results
+        except (StopRunResearch, ResearchFailure):
+            if self.recorder:
+                self.recorder.finish(trace, "failed", [])
+            raise
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            if self.recorder:
+                self.recorder.finish(trace, "failed", [])
             raise ResearchFailure("Research unavailable") from None

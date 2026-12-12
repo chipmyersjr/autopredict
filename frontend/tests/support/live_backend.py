@@ -19,7 +19,8 @@ from alembic.config import Config
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 from app.database import create_database_engine
-from app.models import Bet, Game, Run, RunGame, Selection, Market
+from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, StrategyVersion, Prediction, PredictionOutcome, PredictionSearch
+from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
 from app.seed_strategy import seed_strategy, seed_agent_strategy
@@ -32,13 +33,15 @@ def fixture_worker(database, ready, control_path):
     import httpx
     from app.agent_services import BraveSearch, local_model_client
     from app.predictors import get_predictor
-    from app.run_worker import reserve_search, serve
+    from app.run_worker import SearchRecorder, serve
 
     def controls():
         return json.loads(control_path.read_text()) if control_path.exists() else {}
 
     def search_response(request):
         query = request.url.params["q"]
+        if controls().get(query, {}).get('mode') == 'search_error':
+            return httpx.Response(500, json={'error': 'controlled search failure'})
         rows = [] if controls().get(query, {}).get('mode') == 'research_failed' else [
             dict(title='Fictional fixture evidence', url='https://example.test/football',
                  description='Controlled fictional teams have comparable recent form.')]
@@ -49,6 +52,24 @@ def fixture_worker(database, ready, control_path):
         # Keep processing observable for close/reopen and worker restart checks.
         await asyncio.sleep(.3)
         messages = body['messages']
+        if body.get('format', {}).get('title') == 'ReflectionOutput':
+            context = json.loads(messages[1]['content'])['snapshot']
+            rows = context['observations']
+            refs = [dict(prediction_id=str(r['prediction_id'] or r['run_game_id']),
+                         excerpt=r['reasoning']) for r in rows]
+            from app.reflections import digest
+            output = dict(themes=[dict(name='Saved spread evidence', aliases=['Spread evidence'],
+                                      evidence=refs)] if refs else [],
+                findings=[dict(group=group, explanation='Sparse fictional evidence; no causal conclusion.',
+                    evidence=refs) for group in ('research_efficiency', 'evidence_interpretation',
+                    'confidence_calibration', 'reasoning_themes')] if refs else [],
+                replacements=[dict(section='confidence',
+                    original_hash=digest(context['base_prompt']['confidence']),
+                    replacement=context['base_prompt']['confidence'] + ' Explicitly acknowledge evidence gaps.',
+                    explanation='A cautious fixture proposal for human review.', expected_effect='More explicit uncertainty.',
+                    uncertainty='Small fictional sample; improvement unproven.', evidence=refs)] if refs else [])
+            return httpx.Response(200, json=dict(model='fixture-model', done=True,
+                message=dict(role='assistant', content=json.dumps(output))))
         context = json.loads(messages[1]['content'])
         game_id = context['game_id']
         with Session(engine) as session:
@@ -67,11 +88,16 @@ def fixture_worker(database, ready, control_path):
                 name='web_search', arguments={'query': game_id}))])
         else:
             context = json.loads(messages[1]['content'])
-            evidence = json.loads(next(message['content'] for message in reversed(messages) if '"untrusted_evidence"' in message['content']))['untrusted_evidence']
-            assert evidence[0]['url'] == 'https://example.test/football'
+            evidence_message = next((message['content'] for message in reversed(messages)
+                                     if '"untrusted_evidence"' in message['content']), None)
+            if evidence_message is not None:
+                evidence = json.loads(evidence_message)['untrusted_evidence']
+                if evidence:
+                    assert evidence[0]['url'] == 'https://example.test/football'
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
-                confidence=65, reasoning='Controlled fictional research supports this saved spread selection.')))
+                confidence=controls().get(game_id, {}).get('confidence', 65),
+                reasoning='Controlled fictional research supports this saved spread selection.')))
         return httpx.Response(200, json=dict(model='fixture-model', message=message, done=True))
 
     engine = guarded_engine_from_database(database)
@@ -85,7 +111,9 @@ def fixture_worker(database, ready, control_path):
                 ready.send(True)
                 ready.close()
                 await serve(engine, lambda kind, config, claim: get_predictor(
-                    kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, lambda: reserve_search(engine, claim)), model=settings.ollama_model))
+                    kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, None,
+                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model),
+                    reflection_client=client, reflection_model=settings.ollama_model)
     try:
         asyncio.run(run())
     finally:
@@ -101,6 +129,29 @@ def guarded_engine_from_database(database):
 def guarded_engine(metadata):
     database = json.loads(metadata.read_text())['database']
     return guarded_engine_from_database(database)
+
+
+def seed_saved_quotes(engine):
+    """Give fictional spreads persisted paired provenance for held-out tests."""
+    from app.models import QuoteObservation, RefreshRun, WeeklyRefreshBucket
+    from hashlib import sha256
+    now = datetime.now(timezone.utc)
+    with Session(engine) as session, session.begin():
+        bucket = WeeklyRefreshBucket(week_start=now, week_end=now + timedelta(days=7))
+        session.add(bucket)
+        session.flush()
+        refresh = RefreshRun(bucket_id=bucket.id, started_at=now,
+                             deadline_at=now + timedelta(seconds=45), status='succeeded', finished_at=now)
+        session.add(refresh)
+        session.flush()
+        for game in session.scalars(select(Game)):
+            for market in game.markets:
+                home = next(s for s in market.selections if s.side == game.home_team)
+                away = next(s for s in market.selections if s.side == game.away_team)
+                session.add(QuoteObservation(game_id=game.id, market_id=market.id, run_id=refresh.id,
+                    external_event_id='fictional-' + str(game.id), bookmaker='Fictional fixture bookmaker',
+                    home_line=home.line, away_line=away.line, home_price=home.price, away_price=away.price,
+                    fetched_at=now, content_hash=sha256(str(market.id).encode()).hexdigest(), is_current=True))
 
 
 async def serve_fixture(args, database):
@@ -185,8 +236,8 @@ def finalize(metadata, run_id, results):
             for game_id, result in results.items():
                 if not isinstance(result, dict) or set(result) != {'status', 'home_score', 'away_score'}:
                     raise ValueError('Expected status, home_score and away_score')
-                if result['status'] not in {'completed', 'canceled'}:
-                    raise ValueError('Expected completed or canceled')
+                if result['status'] not in {'scheduled', 'in_progress', 'completed', 'canceled'}:
+                    raise ValueError('Expected a stored game status')
                 if any(score is not None and (type(score) is not int or not 0 <= score <= 2147483647)
                        for score in (result['home_score'], result['away_score'])):
                     raise ValueError('Scores must be nonnegative integers or null')
@@ -232,7 +283,26 @@ def inspect_run(metadata, run_id):
                 return {column.name: getattr(row, column.name) for column in row.__table__.columns}
             rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
                                    .order_by(RunGame.position)).all()
+            version = session.get(StrategyVersion, run.strategy_version_id) if run.strategy_version_id else None
+            predictions = session.scalars(select(Prediction).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(RunGame.position)).all()
+            outcomes = session.scalars(select(PredictionOutcome).join(Prediction).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(PredictionOutcome.prediction_id, PredictionOutcome.revision)).all()
+            traces = session.scalars(select(PredictionSearch).join(RunGame).where(
+                RunGame.run_id == run.id).order_by(PredictionSearch.reserved_at, PredictionSearch.search_number)).all()
+            from app.evaluation import evaluate
+            from app.models import Reflection, ReflectionReview
+            evaluation = evaluate(session, [Run.id == run.id, Run.user_id == run.user_id])
             print(json.dumps({'run': record(run), 'bets': [record(bet) for bet in bets],
+                              'predictions': [record(prediction) for prediction in predictions],
+                              'outcomes': [record(outcome) for outcome in outcomes],
+                              'searches': [record(trace) for trace in traces],
+                              'evaluation': evaluation,
+                              'strategy_version': record(version) if version else None,
+                              'reflections': [record(job) for job in session.scalars(select(Reflection).where(
+                                  Reflection.source_run_id == run.id))],
+                              'reflection_reviews': [record(review) for review in session.scalars(
+                                  select(ReflectionReview).join(Reflection).where(Reflection.source_run_id == run.id))],
                               'games': [record(row) for row in rows]}, default=str))
     finally:
         engine.dispose()
@@ -245,6 +315,8 @@ def main():
     parser.add_argument('--origin', default='http://127.0.0.1:5187')
     parser.add_argument('--agent-worker', action='store_true',
                         help='Run the durable worker with controlled local model/search transports')
+    parser.add_argument('--saved-quotes', action='store_true',
+                        help='Seed paired fictional quote provenance for comparable populations')
     parser.add_argument('--mutate-run')
     parser.add_argument('--restore-run')
     parser.add_argument('--inspect-run')
@@ -263,8 +335,9 @@ def main():
                 if not isinstance(values, dict) or not values.keys() <= known:
                     raise ValueError('Controls require known fictional game IDs')
                 for value in values.values():
-                    if (not isinstance(value, dict) or not value.keys() <= {'mode', 'hold_attempt'}
-                        or value.get('mode') not in {None, 'retry_once', 'unavailable', 'invalid', 'research_failed'}
+                    if (not isinstance(value, dict) or not value.keys() <= {'mode', 'hold_attempt', 'confidence'}
+                        or value.get('mode') not in {None, 'retry_once', 'unavailable', 'invalid', 'research_failed', 'search_error'}
+                        or ('confidence' in value and (type(value['confidence']) is not int or not 0 <= value['confidence'] <= 100))
                         or value.get('hold_attempt') not in {None, 1, 2}):
                         raise ValueError('Invalid transport control')
                 target = args.metadata.with_suffix('.control.json')
@@ -304,10 +377,11 @@ def main():
     if args.mutate_run:
         mutate(args.metadata, args.mutate_run)
         return
-    # Uvicorn replays termination signals after shutdown. Convert that replay
-    # to an exception so the outer finally always removes the test database.
+    # Uvicorn handles termination while serving, then replays the signal.
+    # Let that replay return normally so serve_fixture can stop its worker
+    # before the outer finally removes the disposable database.
     def terminate(signum, frame):
-        raise SystemExit(0)
+        pass
     signal.signal(signal.SIGTERM, terminate)
     database = 'autopredict_browser_' + uuid4().hex
     settings = Settings(_env_file=None)
@@ -318,6 +392,9 @@ def main():
     try:
         os.environ['POSTGRES_DB'] = database
         os.environ['CORS_ORIGINS'] = json.dumps([args.origin])
+        # Immutable baselines must name the same local model as the injected
+        # worker transport, independently of the runner's deployment settings.
+        os.environ['OLLAMA_MODEL'] = 'fixture-model'
         command.upgrade(Config(str(ROOT / 'backend/alembic.ini')), 'head')
         engine = create_database_engine(Settings(_env_file=None))
         games = demo_games(date.today())
@@ -331,8 +408,16 @@ def main():
                     selection.line = Decimal('0.00')
                     selection.price = Decimal('1.9500')
         seed_demo(engine, games)
+        if args.saved_quotes:
+            seed_saved_quotes(engine)
         seed_strategy(engine)
         seed_agent_strategy(engine)
+        # The shared acceptance fixture starts with complete immutable baselines.
+        with Session(engine) as session:
+            for strategy, version in session.execute(select(Strategy, StrategyVersion).join(
+                    StrategyVersion, StrategyVersion.strategy_id == Strategy.id)):
+                assert version.version_number == 1 and version.description.strip()
+                assert version.config == baseline_config(strategy.type, Settings(_env_file=None).ollama_model)
         seed_user(engine)
         asyncio.run(serve_fixture(args, database))
     finally:

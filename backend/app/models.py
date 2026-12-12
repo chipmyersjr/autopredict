@@ -4,7 +4,7 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, DateTime, ForeignKey, Identity, Index, Integer, Numeric, String, Text, Uuid, func, text, true
+from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String, Text, Uuid, event, func, text, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -98,10 +98,101 @@ class User(Timestamps, Base):
     name: Mapped[str] = mapped_column(String(255))
 
 
+class StrategyVersion(Timestamps, Base):
+    __tablename__ = "strategy_versions"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "version_number", name="uq_strategy_versions_number"),
+        UniqueConstraint("strategy_id", "id", name="uq_strategy_versions_pair"),
+        ForeignKeyConstraint(["strategy_id", "parent_version_id"],
+                             ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             ondelete="RESTRICT", name="fk_strategy_versions_parent"),
+        CheckConstraint("version_number > 0", name="ck_strategy_versions_number"),
+        CheckConstraint("length(description) BETWEEN 1 AND 250 AND description !~ '^[[:space:]]|[[:space:]]$'", name="ck_strategy_versions_description"),
+        CheckConstraint("jsonb_typeof(config) = 'object'", name="ck_strategy_versions_config"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"), index=True)
+    version_number: Mapped[int] = mapped_column(Integer)
+    description: Mapped[str] = mapped_column(String(250))
+    config: Mapped[dict] = mapped_column(JSONB)
+    parent_version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+class Reflection(Timestamps, Base):
+    __tablename__ = "reflections"
+    __table_args__ = (
+        UniqueConstraint("user_id", "request_id", name="uq_reflection_request"),
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_reflection_status"),
+        CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_reflection_attempts"),
+        CheckConstraint("(status = 'running') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)", name="ck_reflection_owner"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"))
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id"))
+    source_run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"))
+    base_version_id: Mapped[UUID] = mapped_column(ForeignKey("strategy_versions.id"))
+    request_id: Mapped[UUID] = mapped_column(Uuid)
+    request_payload: Mapped[dict] = mapped_column(JSONB)
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    fingerprint: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    generation: Mapped[int] = mapped_column(Integer, default=0)
+    owner_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    error: Mapped[str | None] = mapped_column(String(100))
+
+
+class ReflectionReview(Timestamps, Base):
+    __tablename__ = "reflection_reviews"
+    __table_args__ = (
+        CheckConstraint("(action = 'approved' AND approval_version_id IS NOT NULL) OR "
+                        "(action = 'rejected' AND approval_version_id IS NULL)", name="ck_review_action"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    reflection_id: Mapped[UUID] = mapped_column(ForeignKey("reflections.id"), unique=True)
+    action: Mapped[str] = mapped_column(String(20))
+    request_payload: Mapped[dict] = mapped_column(JSONB)
+    approval_version_id: Mapped[UUID | None] = mapped_column(ForeignKey("strategy_versions.id"), unique=True)
+
+
+class ReflectionTheme(Timestamps, Base):
+    __tablename__ = "reflection_themes"
+    __table_args__ = (UniqueConstraint("strategy_id", "name", name="uq_reflection_theme_name"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id"))
+    name: Mapped[str] = mapped_column(String(160))
+    aliases: Mapped[list] = mapped_column(JSONB, default=list)
+
+
+class ReflectionEvidence(Timestamps, Base):
+    __tablename__ = "reflection_evidence"
+    __table_args__ = (UniqueConstraint("theme_id", "run_game_id", "revision_key", name="uq_reflection_evidence"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    theme_id: Mapped[UUID] = mapped_column(ForeignKey("reflection_themes.id"))
+    reflection_id: Mapped[UUID] = mapped_column(ForeignKey("reflections.id"))
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id"))
+    revision_key: Mapped[str] = mapped_column(String(64))
+    evidence: Mapped[dict] = mapped_column(JSONB)
+
+
+@event.listens_for(Strategy, "after_insert")
+def create_strategy_baseline(mapper, connection, strategy):
+    from app.strategy_versions import seed_baselines
+    seed_baselines(connection, strategy_id=strategy.id)
+
+
 class Run(Timestamps, Base):
     __tablename__ = "runs"
     __table_args__ = (
         UniqueConstraint("user_id", "request_id", name="uq_runs_user_request"),
+        ForeignKeyConstraint(["strategy_id", "strategy_version_id"],
+                             ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             ondelete="RESTRICT", name="fk_runs_strategy_version"),
         CheckConstraint("starting_bankroll > 0 AND stake_per_bet > 0", name="ck_runs_money"),
         CheckConstraint("status IN ('open', 'completed')", name="ck_runs_status"),
         CheckConstraint("execution_status IN ('queued', 'running', 'completed', 'failed')", name="ck_runs_execution_status"),
@@ -115,6 +206,9 @@ class Run(Timestamps, Base):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"), index=True)
+    strategy_version_id: Mapped[UUID | None] = mapped_column(Uuid, index=True)
+    strategy_version: Mapped["StrategyVersion | None"] = relationship(
+        foreign_keys=[strategy_version_id], viewonly=True)
     request_id: Mapped[UUID] = mapped_column(Uuid)
     request_payload: Mapped[dict] = mapped_column(JSONB)
     name: Mapped[str | None] = mapped_column(String(255))
@@ -148,7 +242,7 @@ class RunGame(Timestamps, Base):
         UniqueConstraint("run_id", "position", name="uq_run_games_position"),
         CheckConstraint("position >= 0", name="ck_run_games_position"),
         CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed')", name="ck_run_games_skip"),
-        CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'skipped')", name="ck_run_games_state"),
+        CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),
         CheckConstraint("state NOT IN ('analysing', 'retrying', 'predicted') OR attempts > 0", name="ck_run_games_state_attempts"),
@@ -169,10 +263,99 @@ class RunGame(Timestamps, Base):
     validated_prediction: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
 
 
+class PredictionSearch(Base):
+    __tablename__ = "prediction_searches"
+    __table_args__ = (
+        UniqueConstraint("execution_attempt_id", "search_number", name="uq_prediction_search_number"),
+        CheckConstraint("search_number > 0", name="ck_prediction_search_number"),
+        CheckConstraint("status IN ('reserved', 'unknown', 'successful', 'empty', 'failed')", name="ck_prediction_search_status"),
+        CheckConstraint("length(query) BETWEEN 1 AND 500 AND length(research_purpose) BETWEEN 1 AND 160", name="ck_prediction_search_text"),
+        CheckConstraint("jsonb_typeof(results) = 'array' AND jsonb_array_length(results) <= 5", name="ck_prediction_search_results"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id", ondelete="RESTRICT"), index=True)
+    execution_attempt_id: Mapped[UUID] = mapped_column(Uuid)
+    search_number: Mapped[int] = mapped_column(Integer)
+    query: Mapped[str] = mapped_column(String(500))
+    research_purpose: Mapped[str] = mapped_column(String(160))
+    reserved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), server_default="reserved")
+    results: Mapped[list] = mapped_column(JSONB, default=list)
+    evidence_complete: Mapped[bool] = mapped_column(Boolean, server_default="false")
+
+
+class PredictionOutcome(Timestamps, Base):
+    """Append-only result evidence; only the greatest revision is current.
+
+    Evaluation and reflection must key evidence by prediction_id and revision,
+    and exclude older revisions when consuming current facts.
+    """
+    __tablename__ = "prediction_outcomes"
+    __table_args__ = (
+        UniqueConstraint("prediction_id", "revision", name="uq_prediction_outcome_revision"),
+        CheckConstraint("revision > 0", name="ck_prediction_outcome_revision"),
+        CheckConstraint("outcome IN ('unresolved', 'won', 'lost', 'pushed', 'void')", name="ck_prediction_outcome_value"),
+        CheckConstraint("game_status IN ('scheduled', 'in_progress', 'completed', 'canceled')", name="ck_prediction_outcome_status"),
+        CheckConstraint("home_score >= 0 AND away_score >= 0", name="ck_prediction_outcome_scores"),
+        CheckConstraint("(outcome = 'void' AND game_status = 'canceled') OR "
+                        "(outcome IN ('won', 'lost', 'pushed') AND game_status = 'completed' AND home_score IS NOT NULL AND away_score IS NOT NULL) OR "
+                        "(outcome = 'unresolved' AND (game_status IN ('scheduled', 'in_progress') OR "
+                        "(game_status = 'completed' AND (home_score IS NULL OR away_score IS NULL))))",
+                        name="ck_prediction_outcome_evidence"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    prediction_id: Mapped[UUID] = mapped_column(ForeignKey("predictions.id", ondelete="RESTRICT"))
+    revision: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(20))
+    game_status: Mapped[str] = mapped_column(String(50))
+    home_score: Mapped[int | None] = mapped_column(Integer)
+    away_score: Mapped[int | None] = mapped_column(Integer)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Prediction(Timestamps, Base):
+    """Immutable final forecast, independent of simulated stake exposure."""
+    __tablename__ = "predictions"
+    __table_args__ = (
+        UniqueConstraint("run_game_id", name="uq_predictions_run_game"),
+        CheckConstraint("disposition IN ('accepted', 'abstained')", name="ck_predictions_disposition"),
+        CheckConstraint("confidence BETWEEN 0 AND 100", name="ck_predictions_confidence"),
+        CheckConstraint("price > 1 AND price < 'Infinity'::numeric AND line > '-Infinity'::numeric AND line < 'Infinity'::numeric", name="ck_predictions_quote"),
+        CheckConstraint("reasoning IS NULL OR (length(reasoning) BETWEEN 1 AND 1000 AND reasoning !~ '^[[:space:]]|[[:space:]]$')", name="ck_predictions_reasoning"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    run_game_id: Mapped[UUID] = mapped_column(ForeignKey("run_games.id", ondelete="RESTRICT"))
+    execution_attempt_id: Mapped[UUID] = mapped_column(Uuid)
+    disposition: Mapped[str] = mapped_column(String(20))
+    effective_model: Mapped[str | None] = mapped_column(String(200))
+    prompt_assembly_revision: Mapped[str | None] = mapped_column(String(50))
+    probability_contract_revision: Mapped[str | None] = mapped_column(String(50))
+    selection_id: Mapped[UUID] = mapped_column(ForeignKey("selections.id", ondelete="RESTRICT"))
+    market_id: Mapped[UUID] = mapped_column(ForeignKey("markets.id", ondelete="RESTRICT"))
+    side: Mapped[str] = mapped_column(String(100))
+    line: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    price: Mapped[Decimal] = mapped_column(Numeric(10, 4))
+    confidence: Mapped[int | None] = mapped_column(Integer)
+    reasoning: Mapped[str | None] = mapped_column(String(1000))
+    home_team: Mapped[str] = mapped_column(String(255))
+    away_team: Mapped[str] = mapped_column(String(255))
+    kickoff_at_prediction: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    observation_id: Mapped[UUID | None] = mapped_column(Uuid)
+    bookmaker: Mapped[str | None] = mapped_column(String(255))
+    source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    predicted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Bet(Timestamps, Base):
     __tablename__ = "bets"
     __table_args__ = (
         UniqueConstraint("run_id", "game_id", name="uq_bets_run_game"),
+        UniqueConstraint("prediction_id", name="uq_bets_prediction"),
         CheckConstraint("stake > 0 AND price > 1", name="ck_bets_money"),
         CheckConstraint("status IN ('open', 'won', 'lost', 'pushed', 'void')", name="ck_bets_status"),
         CheckConstraint("result IN ('won', 'lost', 'pushed', 'void')", name="ck_bets_result"),
@@ -194,6 +377,7 @@ class Bet(Timestamps, Base):
         CheckConstraint("confidence BETWEEN 0 AND 100", name="ck_bets_confidence"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    prediction_id: Mapped[UUID | None] = mapped_column(ForeignKey("predictions.id", ondelete="RESTRICT"))
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id", ondelete="RESTRICT"), index=True)
     selection_id: Mapped[UUID] = mapped_column(ForeignKey("selections.id", ondelete="RESTRICT"), index=True)
     game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), index=True)

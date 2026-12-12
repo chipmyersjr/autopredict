@@ -96,3 +96,79 @@ def test_concurrent_agent_seed_preserves_existing(migrated_database):
         record = session.get(Strategy, AGENT_STRATEGY_ID)
         assert record.name == "Preserved"
         assert record.is_active is False
+
+
+@pytest.mark.parametrize("payload,status,expected", [
+    ({"web": {"results": []}}, 200, "empty"),
+    ({"web": {"results": [{"title": "T" * 300, "url": "https://example.test/a?token=private", "description": "S" * 2000}] * 9}}, 200, "successful"),
+    ({"error": {"code": "QUOTA_LIMITED"}}, 429, "failed"),
+    ({"web": {"results": "malformed"}}, 200, "failed"),
+    ({}, 500, "failed"),
+])
+def test_recorded_search_outcomes_and_permitted_evidence(payload, status, expected):
+    from app.agent_services import permitted_metadata
+    events = []
+
+    class Recorder:
+        def reserve(self, query, purpose):
+            events.append(("reserved", query, purpose))
+            return "trace"
+
+        def dispatch(self, trace):
+            events.append(("unknown", trace))
+
+        def finish(self, trace, outcome, results):
+            events.append((outcome, permitted_metadata(results)))
+
+    def respond(request):
+        assert events[1] == ("unknown", "trace")
+        return httpx.Response(status, json=payload)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            key = Settings(_env_file=None, brave_search_api_key="fake-credential").brave_search_api_key
+            search = BraveSearch(client, key, None, recorder=Recorder())
+            with pytest.raises(ResearchFailure):
+                await search.web_search("query", purpose=" " * 2)
+            assert not events
+            try:
+                results = await search.web_search("query fake-credential", purpose="Availability")
+                if expected == "successful":
+                    assert len(results) == 5 and len(results[0].snippet) == 1000
+            except (ResearchFailure, StopRunResearch):
+                assert expected == "failed"
+    asyncio.run(run())
+    assert events[0] == ("reserved", "query [redacted]", "Availability")
+    assert events[2][0] == expected
+    if expected == "successful":
+        assert events[2][1] == [{"url": "https://example.test/a"}] * 5
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+def test_recorded_transport_failure_or_interruption(interrupted):
+    events = []
+
+    class Recorder:
+        def reserve(self, query, purpose):
+            events.append("reserved")
+            return "trace"
+
+        def dispatch(self, trace):
+            events.append("unknown")
+
+        def finish(self, trace, status, results):
+            events.append(status)
+
+    async def respond(request):
+        if interrupted:
+            raise asyncio.CancelledError()
+        raise httpx.ReadTimeout("private provider detail")
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(respond)) as client:
+            key = Settings(_env_file=None, brave_search_api_key="fixture").brave_search_api_key
+            search = BraveSearch(client, key, None, recorder=Recorder())
+            with pytest.raises(asyncio.CancelledError if interrupted else ResearchFailure):
+                await search.web_search("query")
+    asyncio.run(run())
+    assert events == (["reserved", "unknown"] if interrupted else ["reserved", "unknown", "failed"])

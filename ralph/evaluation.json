@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "configs": [
+    "ralph/evaluation-backend.json",
+    "ralph/evaluation-frontend.json"
+  ]
+}

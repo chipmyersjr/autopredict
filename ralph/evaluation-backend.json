@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "plan": "progress/7_1_evaluation_and_reflection/backend/plan.md",
+  "progress_file": "ralph/evaluation-backend.progress.json",
+  "context": [
+    "design/1_mvp.html",
+    "design/3_game_info_ingress.html",
+    "design/4_shared_strategies.html",
+    "design/6_agent_strategy.html",
+    "design/7_evaluation_rag_props_versioning_self_reflection.html",
+    "progress/7_1_evaluation_and_reflection/front_end/plan.md"
+  ],
+  "allowed_paths": [
+    "backend/app/*",
+    "backend/tests/*",
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "migrations/versions/*",
+    "frontend/tests/support/*",
+    "docker-compose.yml",
+    "Makefile",
+    ".env.example",
+    "README.md"
+  ],
+  "protected_paths": [
+    "backend/Dockerfile",
+    "frontend/Dockerfile",
+    ".dockerignore",
+    "migrations/versions/0001_create_games_markets_and_selections.py",
+    "migrations/versions/0002_create_strategies.py",
+    "migrations/versions/0003_create_runs_bets.py",
+    "migrations/versions/0004_add_ingress_persistence.py",
+    "migrations/versions/0005_add_settlement_evidence.py"
+  ],
+  "environment": {
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model",
+    "ENV_FILE": ".env",
+    "BRAVE_SEARCH_API_KEY": ""
+  },
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement only the selected design 7 task and its settled plan. Design 7 supersedes earlier scope where specified. Preserve accounting, ownership, immutable evidence, fenced workers and global provider caps. Use injected local model and Brave doubles and disposable PostgreSQL databases. No live research, model downloads or private credentials. Extend the existing fixture for full version/evaluation/reflection acceptance. Do not edit design, progress, runner configuration or Git state. The runner records progress and makes one local commit per verified task.",
+  "completion_note": "Automated checks use controlled model/search responses and disposable databases. Live provider compatibility and retention terms require separate verification.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 15
+    },
+    {
+      "name": "Start sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 120
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "build",
+        "backend"
+      ],
+      "timeout": 600
+    },
+    {
+      "name": "Backend regressions with disposable PostgreSQL databases",
+      "argv": [
+        "docker",
+        "compose",
+        "run",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--rm",
+        "--no-deps",
+        "--volume",
+        "{repo}/backend/tests:/app/backend/tests:ro",
+        "--volume",
+        "{repo}/frontend/tests/support:/app/frontend/tests/support:ro",
+        "--env",
+        "RUN_POSTGRES_TESTS=1",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "backend",
+        "python",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-q"
+      ],
+      "timeout": 900
+    }
+  ],
+  "tasks": [
+    {
+      "id": "BE-01",
+      "dependencies": []
+    },
+    {
+      "id": "BE-02",
+      "dependencies": [
+        "BE-01"
+      ]
+    },
+    {
+      "id": "BE-03",
+      "dependencies": [
+        "BE-02"
+      ]
+    },
+    {
+      "id": "BE-04",
+      "dependencies": [
+        "BE-03"
+      ]
+    },
+    {
+      "id": "BE-05",
+      "dependencies": [
+        "BE-04"
+      ]
+    },
+    {
+      "id": "BE-06",
+      "dependencies": [
+        "BE-05"
+      ]
+    },
+    {
+      "id": "BE-07",
+      "dependencies": [
+        "BE-06"
+      ]
+    },
+    {
+      "id": "BE-08",
+      "dependencies": [
+        "BE-07"
+      ]
+    },
+    {
+      "id": "BE-09",
+      "dependencies": [
+        "BE-08"
+      ]
+    },
+    {
+      "id": "BE-10",
+      "dependencies": [
+        "BE-09"
+      ]
+    }
+  ]
+}

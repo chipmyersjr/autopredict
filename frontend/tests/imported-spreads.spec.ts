@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, baselineVersionId } from './support/version-fixture'
 import { chooseGames, continueToFinalize } from './support/guided'
 
 const strategy = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', is_active: true }
@@ -35,7 +35,7 @@ for (const format of ['roles', 'team names']) test(`${format} support team label
   await page.route('**/api/runs', r => {
     creations++
     expect(r.request().method()).toBe('POST')
-    expect(r.request().postDataJSON()).toEqual({ strategy_id: strategy.id, game_ids: [gameId], starting_bankroll: '1000.00', stake_per_bet: '10.00' })
+    expect(r.request().postDataJSON()).toEqual({ strategy_id: strategy.id, strategy_version_id: baselineVersionId, game_ids: [gameId], starting_bankroll: '1000.00', stake_per_bet: '10.00' })
     return r.fulfill({ status: 201, json: { run, bets: [], skipped_games: [] } })
   })
   await page.route(`**/api/runs/${runId}`, r => r.fulfill({ json: run }))
