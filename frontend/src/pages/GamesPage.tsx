@@ -52,9 +52,10 @@ function StoredGameCard({ game, now, history }: { game: Game; now: number; histo
   </article>
 }
 export function unavailableReason(game: Game, now = Date.now()): string | null {
+  const startLabel = game.league === 'ncaab' ? 'Tipoff' : 'Kickoff'
   if (game.status !== 'scheduled') return 'Game is not scheduled'
-  if (!Number.isFinite(Date.parse(game.start_time))) return 'Kickoff unknown'
-  if (Date.parse(game.start_time) <= now) return 'Kickoff reached'
+  if (!Number.isFinite(Date.parse(game.start_time))) return `${startLabel} unknown`
+  if (Date.parse(game.start_time) <= now) return `${startLabel} reached`
   const valid = game.markets.some(m => {
     const pair = m.selections.filter(s => s.is_active)
     const sides = new Set(pair.map(s => s.side))
@@ -80,8 +81,8 @@ function GameCard({ game, selected, toggle, now }: { game: Game; selected: boole
       </header>
       <h2 id={`game-${game.id}`}>{game.away_team} <span className="at">at</span> {game.home_team}</h2>
       {game.notes?.startsWith('Demo data:') && <p className="demo-note"><strong>Demo data</strong> · Fictional games and odds for the simulator. These are not current schedules or live prices.</p>}
-      {game.status === 'scheduled' && Date.parse(game.start_time) <= now && <p>Kickoff reached · Awaiting provider status update</p>}
-      <time dateTime={game.start_time}>{Number.isFinite(Date.parse(game.start_time)) ? kickoffFormat.format(new Date(game.start_time)) : 'Kickoff unknown'}</time>
+      {game.status === 'scheduled' && Date.parse(game.start_time) <= now && <p>{game.league === 'ncaab' ? 'Tipoff' : 'Kickoff'} reached · Awaiting provider status update</p>}
+      <time dateTime={game.start_time}>{Number.isFinite(Date.parse(game.start_time)) ? kickoffFormat.format(new Date(game.start_time)) : `${game.league === 'ncaab' ? 'Tipoff' : 'Kickoff'} unknown`}</time>
       {game.venue && <p className="venue">{game.venue}</p>}
       {(game.away_score !== null || game.home_score !== null) && (
         <p className="scores">Score: {game.away_team} {game.away_score ?? '—'} · {game.home_team} {game.home_score ?? '—'}</p>
@@ -242,7 +243,7 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
       </dialog>
       <div role="status" aria-live="polite">
         {state.status === 'loading' && <p className="state-panel">Loading games…</p>}
-        {state.status === 'success' && <p hidden={step !== 'games'} className="results-summary">{state.games.length} {state.games.length === 1 ? 'game' : 'games'} · Kickoff times in Pacific time</p>}
+        {state.status === 'success' && <p hidden={step !== 'games'} className="results-summary">{state.games.length} {state.games.length === 1 ? 'game' : 'games'} · {league === 'ncaab' ? 'Tipoff' : 'Kickoff'} times in Pacific time</p>}
       </div>
       {state.status === 'error' && <div className="state-panel error-panel" role="alert">
         <h2>Games couldn’t be loaded</h2>

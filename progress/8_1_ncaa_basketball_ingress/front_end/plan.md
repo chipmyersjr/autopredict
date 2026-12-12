@@ -32,13 +32,13 @@ Make league selection persistent across the application and match the basketball
   - Validation: Run cd frontend && npm run build and inspect both viewport sizes with the FE-05 fixtures.
   - Completion notes: FE-03 shell and Games cards are ready for independent verification. Fixed the pending Refresh accessible name and keyboard-focus test identified by prior failures. Whitespace check passed; build/Playwright require runner execution because npm is unavailable and Docker access is denied. No progress or Git operations performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/App.tsx, frontend/src/api/games.ts, frontend/src/pages/GamesPage.tsx, frontend/src/styles.css, frontend/tests/agent-live.spec.ts, frontend/tests/evaluation-flow-live.spec.ts, frontend/tests/guided-creation.spec.ts, frontend/tests/ncaa-games-shell.spec.ts, frontend/tests/runs-live.spec.ts, frontend/tests/runs.spec.ts, frontend/tests/strategies-live.spec.ts, frontend/tests/strategies.spec.ts, frontend/tests/support/guided.ts, frontend/tests/version-pinning.spec.ts, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-03-006.*.
 
-- [ ] FE-04 — Exercise both leagues through the existing run flow
-  - Status: not_started
+- [x] FE-04 — Exercise both leagues through the existing run flow
+  - Status: complete
   - Scope: Keep strategy/version selection and guided run creation available from Games for both leagues. Adapt detail and history views to league and nullable week.
   - Dependencies: FE-02 and FE-03, BE-05.
   - Acceptance criteria: Any existing strategy/version works with eligible basketball games. Switching clears previous selections. Runs, saved bets, manual settlement and dashboard evaluation remain consistent for each league.
   - Validation: Extend guided-creation, runs, settlement and dashboard Playwright coverage with a shared strategy and games from both leagues. Run the existing live browser regression with python3 scripts/ralph_browser_check.py --live.
-  - Completion notes: Pending.
+  - Completion notes: Retained FE-04’s two-league run-flow implementation and coverage. Fixed the reported live regression by enabling the disposable fixture’s mock-backed worker by default. Whitespace and Python syntax checks passed; build and browser checks require the runner because npm is unavailable and Docker access is denied. No progress or Git operations performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed; Live API browser regression passed. Files: frontend/src/api/runs.ts, frontend/src/pages/GamesPage.tsx, frontend/src/pages/RunsPage.tsx, frontend/tests/guided-creation.spec.ts, frontend/tests/settlement-live.spec.ts, frontend/tests/support/live_backend.py, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-04-009.*.
 
 - [ ] FE-05 — Gate desktop and mobile visual acceptance
   - Status: not_started
@@ -71,4 +71,11 @@ Make league selection persistent across the application and match the basketball
 - Completed tasks: FE-03.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed.
 - Completion notes: FE-03 shell and Games cards are ready for independent verification. Fixed the pending Refresh accessible name and keyboard-focus test identified by prior failures. Whitespace check passed; build/Playwright require runner execution because npm is unavailable and Docker access is denied. No progress or Git operations performed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 22:32 UTC — FE-04 Ralph execution
+
+- Completed tasks: FE-04.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed; Live API browser regression passed.
+- Completion notes: Retained FE-04’s two-league run-flow implementation and coverage. Fixed the reported live regression by enabling the disposable fixture’s mock-backed worker by default. Whitespace and Python syntax checks passed; build and browser checks require the runner because npm is unavailable and Docker access is denied. No progress or Git operations performed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

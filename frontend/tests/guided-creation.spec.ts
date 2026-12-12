@@ -1,4 +1,4 @@
-import { test, expect } from './support/version-fixture'
+import { test, expect, baselineVersionId } from './support/version-fixture'
 import { chooseGames, continueToFinalize, finalize } from './support/guided'
 
 const random = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', description: 'Random eligible spread', is_active: true }
@@ -13,6 +13,63 @@ const game = (id: string, roles = false) => ({
   ] }],
 })
 const first = '10000000-0000-4000-8000-000000000001', second = '10000000-0000-4000-8000-000000000002'
+
+for (const strategy of [random, agent]) test(`shared ${strategy.name} and older version create separate runs in both leagues`, async ({ page }) => {
+  const olderVersion = '80000000-0000-4000-8000-000000000002'
+  await page.route('**/api/strategies/*/configurations', route => route.fulfill({ json: [
+    { id: baselineVersionId, strategy_id: strategy.id, version_number: 2, description: 'Latest shared version', config: {} },
+    { id: olderVersion, strategy_id: strategy.id, version_number: 1, description: 'Older shared version', config: {} },
+  ] }))
+  await page.route(url => url.pathname === '/api/games', route => {
+    const league = new URL(route.request().url()).searchParams.get('league') ?? 'ncaaf'
+    return route.fulfill({ json: [{
+      ...game(league === 'ncaab' ? second : first), league,
+      season: 2099, week: league === 'ncaab' ? null : 5,
+      home_team: league === 'ncaab' ? 'Duke' : 'USC',
+      // Role-based selections allow the same strategy contract for either sport.
+      markets: game(first, true).markets,
+    }] })
+  })
+  const bodies: { strategy_id: string; strategy_version_id: string; game_ids: string[] }[] = []
+  let ingress = 0
+  await page.route('**/api/games/refresh', route => { ingress++; return route.abort() })
+  await page.route('**/api/runs', route => {
+    expect(route.request().method()).toBe('POST')
+    bodies.push(route.request().postDataJSON())
+    return route.fulfill({ status: 201, json: { run: { id: `60000000-0000-4000-8000-00000000000${bodies.length}`, execution_status: 'queued' }, bets: [], skipped_games: [] } })
+  })
+  await page.route('**/api/runs/*', route => route.fulfill({ status: 404, json: {} }))
+  await page.route('**/api/runs/*/*', route => route.fulfill({ status: 404, json: {} }))
+  await page.goto('/')
+  for (const league of ['ncaaf', 'ncaab'] as const) {
+    await page.getByRole('link', { name: 'Games', exact: true }).click()
+    // Hash navigation precedes React rendering. Wait for Games to mount before
+    // changing league, so the previous run wizard cannot survive navigation.
+    await expect(page.getByRole('button', { name: 'Create simulated run', exact: true })).toBeVisible()
+    await page.getByLabel('League', { exact: true }).selectOption(league)
+    await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
+    await page.getByRole('radio', { name: strategy.name }).check()
+    await page.getByLabel('Strategy version').selectOption(olderVersion)
+    await page.getByRole('button', { name: 'Continue to Games' }).click()
+    const card = page.getByRole('article')
+    await expect(card).toContainText(league === 'ncaab' ? '2098–99 · Tipoff' : '2099 · Week 5 · Kickoff')
+    await expect(card).not.toContainText('Week null')
+    const checkbox = page.getByRole('checkbox')
+    // League changes intentionally clear automatic selections.
+    if (!(await checkbox.isChecked())) await checkbox.check()
+    await continueToFinalize(page)
+    await expect(page.getByRole('region', { name: 'Finalize Run' })).toContainText('Older shared version')
+    await page.getByRole('button', { name: 'Create Run', exact: true }).click()
+    await expect(page).toHaveURL(new RegExp(`#/runs/60000000-0000-4000-8000-00000000000${league === 'ncaaf' ? 1 : 2}$`))
+    await expect(page.getByRole('heading', { name: 'Run detail', exact: true })).toBeVisible()
+  }
+  expect(bodies).toHaveLength(2)
+  expect(bodies.map(body => ({ strategy: body.strategy_id, version: body.strategy_version_id, games: body.game_ids }))).toEqual([
+    { strategy: strategy.id, version: olderVersion, games: [first] },
+    { strategy: strategy.id, version: olderVersion, games: [second] },
+  ])
+  expect(ingress).toBe(0)
+})
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/strategies', r => r.fulfill({ json: [random, agent] }))

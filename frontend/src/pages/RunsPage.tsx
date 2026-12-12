@@ -10,6 +10,7 @@ import { versionLabel } from '../components/VersionSettings'
 import RunEvaluation from '../components/RunEvaluation'
 
 const runVersionLabel = (run: Run) => !run.strategy_version_id ? 'Legacy / unknown' : run.strategy_version ? versionLabel(run.strategy_version) : `Version ${run.strategy_version_id} · Metadata unavailable`
+const leagueLabel = (run: Run) => run.league === 'ncaab' ? 'NCAA Basketball' : 'NCAA Football'
 
 const date = (value: string) => new Date(value).toLocaleString(undefined, { timeZone: 'UTC', timeZoneName: 'short' })
 const pacificKickoff = (value: string) => new Date(value).toLocaleString('en-US', {
@@ -46,6 +47,7 @@ export function RunsPage({ league }: { league: League }) {
     {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> : <ul className="history-list">{runs.map(run => <li key={run.id}><article className="state-panel">
       <h2><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a></h2>
       <p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
+      <p>{leagueLabel(run)}</p>
       <p>Version: {runVersionLabel(run)}</p>
       <p>Execution: {run.execution_status}</p>
       <p><time dateTime={run.start_time}>{date(run.start_time)}</time> · <span className="badge">{run.status}</span> · {run.bet_count} Bets</p>
@@ -159,6 +161,7 @@ export function RunDetail({ id }: { id: string }) {
         <h2>Run summary <span className="badge">{run.status}</span></h2>
         <p>Run ID: <a href={`#/runs/${run.id}`}>{run.id}</a></p><p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
         <p>Version: {runVersionLabel(run)}</p>
+        <p>{leagueLabel(run)}</p>
         <p>Started <time dateTime={run.start_time}>{date(run.start_time)}</time></p>
         <p>{accountingState(run)}</p>
         <dl className="metrics">{[
@@ -194,7 +197,7 @@ export function RunDetail({ id }: { id: string }) {
             <summary>Agent reasoning for {bet.away_team} at {bet.home_team}</summary>
             <p>{Array.from(bet.reasoning).slice(0, 1000).join('')}</p>
           </details>}
-          <p>Saved kickoff (Pacific): <time dateTime={bet.kickoff_at_placement}>{pacificKickoff(bet.kickoff_at_placement)}</time></p>
+          <p>Saved {run.league === 'ncaab' ? 'tipoff' : 'kickoff'} (Pacific): <time dateTime={bet.kickoff_at_placement}>{pacificKickoff(bet.kickoff_at_placement)}</time></p>
           <SavedBetScore bet={bet} />
           <p><span className="badge">{bet.status}</span> · Result: {bet.result ?? 'Not settled'} · Profit: {bet.profit ?? 'Not settled'}</p>
           {bet.result === 'pushed' && <p>Push · Stake returned · Zero profit</p>}

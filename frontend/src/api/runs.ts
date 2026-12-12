@@ -31,6 +31,7 @@ export interface RunCreate {
   name?: string; notes?: string
 }
 export interface Run {
+  league?: League
   strategy_version_id?: string | null; strategy_version?: StrategyVersion | null
   id: string; user_id: string; strategy_id: string; name: string | null; notes: string | null
   status: string; starting_bankroll: string; stake_per_bet: string; start_time: string
