@@ -24,13 +24,13 @@ Make league selection persistent across the application and match the basketball
   - Validation: Playwright-test persistence, rapid switches, delayed responses and in-flight refresh. Assert request payloads, filtered metrics and selection clearing.
   - Completion notes: Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/App.tsx, frontend/src/api/dashboard.ts, frontend/src/api/games.ts, frontend/src/api/league.ts, frontend/src/api/runs.ts, frontend/src/components/VersionComparison.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/GamesPage.tsx, frontend/src/pages/RunsPage.tsx, frontend/tests/games.spec.ts, frontend/tests/ncaa-league.spec.ts, frontend/tests/refresh.spec.ts, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-02-004.*.
 
-- [ ] FE-03 — Implement reference shell and Games cards
-  - Status: not_started
+- [x] FE-03 — Implement reference shell and Games cards
+  - Status: complete
   - Scope: Use React/TypeScript and shared CSS for shell, league selector, status pills, cards and refresh toolbar. Center a 960px shell with navy header, right selector, separate tabs, gray canvas and white cards. Use system UI 15px, titles 22px, #142b40/#176451/#f5f7fa/#dce4eb, 9px corners, 14–16px padding, 10px gaps and subtle shadows. Align spread and price columns. Give the shell a stable test ID.
   - Dependencies: FE-02.
   - Acceptance criteria: Render games and refresh independently of strategy selection. Basketball shows season and tipoff, football week and kickoff. Show scores, unavailable spreads, missing finals and stored history. At 390px controls wrap, odds remain readable and keyboard focus is visible.
   - Validation: Run cd frontend && npm run build and inspect both viewport sizes with the FE-05 fixtures.
-  - Completion notes: Pending.
+  - Completion notes: FE-03 shell and Games cards are ready for independent verification. Fixed the pending Refresh accessible name and keyboard-focus test identified by prior failures. Whitespace check passed; build/Playwright require runner execution because npm is unavailable and Docker access is denied. No progress or Git operations performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/App.tsx, frontend/src/api/games.ts, frontend/src/pages/GamesPage.tsx, frontend/src/styles.css, frontend/tests/agent-live.spec.ts, frontend/tests/evaluation-flow-live.spec.ts, frontend/tests/guided-creation.spec.ts, frontend/tests/ncaa-games-shell.spec.ts, frontend/tests/runs-live.spec.ts, frontend/tests/runs.spec.ts, frontend/tests/strategies-live.spec.ts, frontend/tests/strategies.spec.ts, frontend/tests/support/guided.ts, frontend/tests/version-pinning.spec.ts, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-03-006.*.
 
 - [ ] FE-04 — Exercise both leagues through the existing run flow
   - Status: not_started
@@ -64,4 +64,11 @@ Make league selection persistent across the application and match the basketball
 - Completed tasks: FE-02.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed.
 - Completion notes: Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 22:13 UTC — FE-03 Ralph execution
+
+- Completed tasks: FE-03.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed.
+- Completion notes: FE-03 shell and Games cards are ready for independent verification. Fixed the pending Refresh accessible name and keyboard-focus test identified by prior failures. Whitespace check passed; build/Playwright require runner execution because npm is unavailable and Docker access is denied. No progress or Git operations performed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

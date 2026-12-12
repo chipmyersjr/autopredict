@@ -34,6 +34,7 @@ test.beforeEach(async ({ page }) => {
 
 test('latest defaults, historical selection stays pinned across new saves and uncertain replay', async ({ page }) => {
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await page.getByRole('radio', { name: 'Expert' }).check()
   await expect(page.getByLabel('Strategy version')).toHaveValue(version(2).id)
   await page.getByLabel('Strategy version').selectOption(version(1).id)
@@ -69,6 +70,7 @@ test('switch clears incompatible pin and late responses cannot replace the new s
     await r.fulfill({ json: [version(2)] }).catch(() => {})
   })
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await page.getByRole('radio', { name: 'Expert' }).check()
   await expect.poll(() => requested).toBe(true)
   await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()
@@ -84,6 +86,7 @@ test('switch clears incompatible pin and late responses cannot replace the new s
 test('version failures and empty histories block creation and retry', async ({ page }) => {
   await page.route(`**/api/strategies/${strategyId}/configurations`, r => r.fulfill({ status: 503 }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await page.getByRole('radio', { name: 'Expert' }).check()
   await expect(page.getByRole('alert')).toContainText('Versions couldn’t be loaded')
   await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()

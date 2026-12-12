@@ -24,6 +24,7 @@ for (const width of [375, 1280]) for (const strategy of [random, agent]) test(`$
   page.on('request', r => { if (r.method() === 'POST') posts.push(r.url()) })
   await page.setViewportSize({ width, height: 1000 })
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   const next = page.getByRole('button', { name: 'Continue to Games' })
   await expect(next).toBeDisabled()
   await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
@@ -151,6 +152,7 @@ test('retrying a failed strategy read still requires explicit choice', async ({ 
   let failed = true
   await page.route('**/api/strategies', r => r.fulfill(failed ? { status: 503 } : { json: [agent] }))
   await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('Strategies couldn’t be loaded')
   failed = false
   await page.getByRole('button', { name: 'Retry strategies' }).click()

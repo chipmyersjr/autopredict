@@ -200,3 +200,53 @@ details {min-width:0}
 table {max-width:100%}
 .form-grid>div {min-width:0}
 .form-grid select {width:100%;max-width:100%}
+
+/* Shared Design 8 application shell and stored Games view. */
+:root { color: #253448; background: #f5f7fa; font-size: 15px; line-height: 1.55; }
+.app-frame { max-width: 960px; margin: auto; padding: 24px; }
+.app-shell { border: 1px solid #c8d5df; border-radius: 10px; overflow: hidden; background: white; box-shadow: 0 8px 24px #142b4010; }
+.appbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: #142b40; color: white; }
+.appbar strong { font-size: 18px; }
+.appbar label { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.league-label { font-size: 11px; letter-spacing: 1.7px; text-transform: uppercase; font-weight: 700; }
+.appbar select { font: inherit; font-size: 14px; font-weight: 600; min-height: 38px; padding: 7px 10px; border: 1px solid #bccbd7; border-radius: 5px; background: white; color: #253448; }
+.app-shell .main-nav { gap: 22px; padding: 0 20px; border-bottom: 1px solid #dce4eb; }
+.app-shell .main-nav a { padding: 12px 0; border-bottom: 2px solid transparent; color: #64748b; font-size: 14px; }
+.app-shell .main-nav a[aria-current] { color: #176451; border-color: #176451; }
+.app-shell main { padding: 20px; background: #f5f7fa; }
+.app-shell h1 { font-size: 22px; line-height: 1.25; letter-spacing: normal; color: #142b40; margin: 0; }
+.refresh-toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-bottom: 16px; }
+.refresh-toolbar small { display: block; margin-top: 5px; color: #64748b; }
+.app-shell button { padding: 7px 10px; min-height: 38px; border: 1px solid #176451; border-radius: 5px; }
+.refresh-toolbar button, .games-actions button { margin: 0; font-weight: 600; }
+.stored-games { display: grid; gap: 10px; }
+.stored-game { background: white; padding: 14px 16px; border: 1px solid #dce4eb; border-radius: 9px; box-shadow: 0 2px 5px #142b4008; }
+.stored-game-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: #64748b; font-size: 12px; margin-bottom: 10px; }
+.stored-game-head time { font: inherit; color: inherit; }
+.status-pill { background: #e9f3ef; color: #205b4d; border-radius: 12px; padding: 2px 8px; font-size: 11px; font-weight: 600; white-space: nowrap; text-transform: capitalize; }
+.status-pill.warn { background: #fff1db; color: #815a17; }
+.team-row { display: grid; grid-template-columns: minmax(0, 1fr) 68px 64px; gap: 10px; padding: 7px 0; align-items: center; }
+.team-row + .team-row { border-top: 1px solid #edf1f5; }
+.team-row > :first-child { font-weight: 600; }
+.team-row b, .team-row > :last-child:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.team-row > span:last-child { color: #64748b; font-size: 13px; }
+.stored-note { color: #64748b; font-size: 13px; }
+.games-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.games-actions .history-button { font-weight: 400; background: white; border-color: #bccbd7; color: #253448; }
+.app-shell :is(button, select, input, a, summary):focus-visible { outline: 3px solid #77b5a7; outline-offset: 2px; }
+@media (max-width: 600px) {
+  .app-frame { padding: 12px; }
+  .appbar { padding: 12px 14px; gap: 8px; flex-wrap: wrap; }
+  .appbar strong { font-size: 16px; }
+  .appbar label { gap: 6px; }
+  .league-label { font-size: 10px; }
+  .appbar select { min-width: 0; max-width: 100%; font-size: 12px; }
+  .app-shell .main-nav { gap: 16px; padding: 0 14px; }
+  .app-shell .main-nav a { font-size: 13px; }
+  .app-shell main { padding: 14px; }
+  .app-shell h1 { font-size: 20px; }
+  .refresh-toolbar { flex-wrap: wrap; }
+  .stored-game { padding: 12px; }
+  .stored-game-head { font-size: 11px; flex-wrap: wrap; }
+  .team-row { grid-template-columns: minmax(0, 1fr) 52px 45px; gap: 7px; }
+}

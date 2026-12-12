@@ -21,6 +21,7 @@ test.describe('isolated PostgreSQL saved-run flow', () => {
     const pinned = versions[versions.length - 1]
     await page.setViewportSize({ width, height: 1000 })
     await page.goto('/')
+    await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
     await page.getByRole('radio', { name: random.name }).check()
     await expect(page.getByLabel('Strategy version')).toHaveValue(versions[0].id)
     await page.getByLabel('Strategy version').selectOption(pinned.id)
