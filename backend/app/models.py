@@ -239,6 +239,7 @@ class Run(Timestamps, Base):
 
 
 class RunGame(Timestamps, Base):
+    game: Mapped["Game"] = relationship()
     search_calls: Mapped[int] = mapped_column(Integer, server_default="0")
     __tablename__ = "run_games"
     __table_args__ = (

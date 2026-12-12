@@ -74,8 +74,10 @@ class MarketResponse(TimestampResponse):
 
 class GameResponse(TimestampResponse):
     id: UUID
+    league: Literal["ncaaf", "ncaab"]
+    result_available: bool = False
     season: int
-    week: int
+    week: int | None
     home_team: str
     away_team: str
     start_time: datetime
@@ -271,6 +273,7 @@ class RunCreate(DecisionRequest):
 
 class RunResponse(TimestampResponse):
     id: UUID
+    league: Literal["ncaaf", "ncaab"]
     user_id: UUID
     strategy_id: UUID
     strategy_version_id: UUID | None

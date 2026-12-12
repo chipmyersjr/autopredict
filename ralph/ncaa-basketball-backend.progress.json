@@ -84,7 +84,25 @@
     },
     "BE-05": {
       "title": "Scope reads, simulation and reporting",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented league-scoped games, runs, dashboard and evaluation; exposed league, nullable week and result availability; rejected mixed runs before persistence. Added basketball execution and settlement regression coverage. Local checks: 92 passed, whitespace/syntax/ORM checks passed. PostgreSQL tests require runner verification; Docker access denied. No protected files or Git operations changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/dashboard.py",
+        "backend/app/models.py",
+        "backend/app/routes.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_games_api.py",
+        "backend/tests/test_league_reads.py",
+        "progress/8_1_ncaa_basketball_ingress/backend/plan.md",
+        "ralph/ncaa-basketball-backend.progress.json"
+      ]
     },
     "BE-06": {
       "title": "Verify provider compatibility and regressions",

@@ -18,7 +18,12 @@ from app.schemas import StrategyCreate
 from app.settlement import SettlementError, numeric, resolve_spread
 from app.schemas import SettlementResponse, PendingGame
 
-RUN_GRAPH = (selectinload(Run.games), selectinload(Run.bets), joinedload(Run.strategy_version))
+RUN_GRAPH = (selectinload(Run.games).joinedload(RunGame.game), selectinload(Run.bets), joinedload(Run.strategy_version))
+
+
+def league_filter(league):
+    """Select runs by their stored game associations, including skipped games."""
+    return Run.games.any(RunGame.game.has(Game.league == league))
 
 
 def local_user(session):
@@ -42,6 +47,7 @@ def run_response(run):
     current = run.starting_bankroll + (run.total_profit or Decimal("0.00"))
     return RunResponse.model_validate({
         **{field: getattr(run, field) for field in RunResponse.model_fields if hasattr(run, field)},
+        "league": run.games[0].game.league if run.games else "ncaaf",
         "strategy_version": StrategyVersionResponse.model_validate(version) if version is not None else None,
         "game_ids": [g.game_id for g in run.games], "bet_count": len(run.bets),
         "committed_stake": committed, "available_bankroll": current - committed,
@@ -231,6 +237,11 @@ def create_run(session: Session, body: RunCreate, key: UUID):
     if version is None:
         raise HTTPException(422, "Version does not belong to strategy or baseline is missing")
     run.strategy_version_id = version.id
+    games = session.scalars(select(Game).where(Game.id.in_(body.game_ids)).order_by(Game.id).with_for_update()).all()
+    if len(games) != len(body.game_ids):
+        raise HTTPException(404, "Game not found")
+    if len({game.league for game in games}) != 1:
+        raise HTTPException(422, "A run must contain games from one league")
     session.add(run)
     try:
         session.flush()
@@ -242,9 +253,6 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         if prior is None:
             raise
         return result(prior), False
-    games = session.scalars(select(Game).where(Game.id.in_(body.game_ids)).order_by(Game.id).with_for_update()).all()
-    if len(games) != len(body.game_ids):
-        raise HTTPException(404, "Game not found")
     markets = session.scalars(select(Market).where(Market.game_id.in_(body.game_ids)).order_by(Market.id).with_for_update()).all()
     selections = session.scalars(select(Selection).where(Selection.market_id.in_([m.id for m in markets])).order_by(Selection.id).with_for_update()).all()
     # Assemble the graph from locked rows without per-game lazy queries.
@@ -261,7 +269,7 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         if skip:
             skips[game_id] = skip.reason
     check_budget(sum(bool(g) for g in groups), run.stake_per_bet, run.starting_bankroll)
-    run.games = [RunGame(game_id=g, position=i, skip_reason=skips.get(g), included_at=now,
+    run.games = [RunGame(game_id=g, game=by_id[g], position=i, skip_reason=skips.get(g), included_at=now,
                          state="skipped" if g in skips else "queued")
                  for i, g in enumerate(body.game_ids)]
     session.flush()
