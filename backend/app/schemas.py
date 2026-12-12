@@ -8,6 +8,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, field_serializer, model_validator
 from pydantic import Field, field_validator
 
+from .agent_profiles import PROFILES
+
 
 MAX_SEARCHES_PER_GAME = 10
 
@@ -105,8 +107,8 @@ class StrategyCreate(BaseModel):
     def validate_config(self):
         if self.type == "random" and self.config not in (None, {}):
             raise ValueError("Random Strategy accepts only null or empty configuration")
-        if self.type == "agent" and self.config != {"profile": "FootballAnalysisExpert"}:
-            raise ValueError("Agent Strategy requires exactly the registered FootballAnalysisExpert profile")
+        if self.type == "agent" and not any(self.config == {"profile": profile} for profile in PROFILES):
+            raise ValueError("Agent Strategy requires exactly one registered profile")
         return self
 
 

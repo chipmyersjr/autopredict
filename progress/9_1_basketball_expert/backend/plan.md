@@ -1,6 +1,6 @@
 # BasketballExpert — backend plan
 
-Area status: `not_started`
+Area status: `in_progress`
 
 ## Objective and authority
 
@@ -18,13 +18,13 @@ Add BasketballExpert to the existing agent engine with independent version histo
 
 ## Tasks
 
-- [ ] BE-01 — Register basketball profile and expand identity validation
-  - Status: not_started
+- [x] BE-01 — Register basketball profile and expand identity validation
+  - Status: complete
   - Scope: Add `backend/app/agent_profiles/BasketballExpert.md`, register its ID, and update schemas, ORM constraint and the forward migration for the exact two-profile allowlist.
   - Dependencies: None.
   - Acceptance criteria: Both profiles pass API and database validation; unknown IDs, path-like IDs and extra config keys fail. Random config behavior is unchanged. Fresh and existing databases upgrade; unsafe downgrade fails without modifying retained data.
   - Validation: Extend profile, strategy and PostgreSQL migration tests, including downgrade refusal and a safe downgrade after basketball identities are absent.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: BE-01 implementation reviewed; fixed the ingress downgrade regression to assert preservation of the starting migration revision. Whitespace check passes. Docker access is denied and local pytest is unavailable, so regression execution remains with the runner. No progress files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/agent_profiles/BasketballExpert.md, backend/app/agent_profiles/__init__.py, backend/app/models.py, backend/app/schemas.py, backend/tests/test_agent_persistence.py, backend/tests/test_agent_services.py, backend/tests/test_ingress_persistence.py, migrations/versions/0017_basketball_expert.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-01-002.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] BE-02 — Create profile-aware immutable V1 snapshots
   - Status: not_started
@@ -61,3 +61,10 @@ Add BasketballExpert to the existing agent engine with independent version histo
 ## Loop log
 
 - 2026-12-12 — Planning only. Completed task IDs: none. Inspected Design 9 and supporting designs, current profile registry, seeding, baseline snapshots, validation, predictor dispatch, quota anchor and frontend consumers. Reviewed existing agent/basketball plans and test entry points. No implementation tests run. Blockers: none identified. Next: BE-01, then BE-02; frontend FE-01 can proceed against the documented profile union.
+
+### 2026-12-12 23:53 UTC — BE-01 Ralph execution
+
+- Completed tasks: BE-01.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: BE-01 implementation reviewed; fixed the ingress downgrade regression to assert preservation of the starting migration revision. Whitespace check passes. Docker access is denied and local pytest is unavailable, so regression execution remains with the runner. No progress files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.

@@ -13,14 +13,19 @@ from test_runs import api, body, finished_post as post, legacy_execution_fixture
 
 @pytest.mark.parametrize("config", [None, {}, {"profile": "unknown"},
                                     {"profile": "../FootballAnalysisExpert"},
+                                    {"profile": "../BasketballExpert"},
+                                    {"profile": "BasketballExpert.md"},
+                                    {"profile": ["BasketballExpert"]},
+                                    {"profile": "BasketballExpert", "model": "other"},
                                     {"profile": "FootballAnalysisExpert", "model": "other"}])
 def test_agent_configuration_rejected(config):
     with pytest.raises(ValidationError):
         StrategyCreate(name="Agent", type="agent", config=config)
 
 
-def test_agent_configuration_and_reasoning():
-    strategy = StrategyCreate(name="Agent", type="agent", config={"profile": "FootballAnalysisExpert"})
+@pytest.mark.parametrize("profile", ["FootballAnalysisExpert", "BasketballExpert"])
+def test_agent_configuration_and_reasoning(profile):
+    strategy = StrategyCreate(name="Agent", type="agent", config={"profile": profile})
     assert strategy.type == "agent"
     decision = dict(game_id=uuid4(), market_id=uuid4(), selection_id=uuid4(),
                     side="home", line="-3.50", price="1.9091")
@@ -59,6 +64,8 @@ def test_legacy_backfill_snapshots_and_cycle(api, migrated_database):
     "UPDATE strategies SET type='agent', config=NULL",
     "UPDATE strategies SET type='agent', config='{}'::jsonb",
     "UPDATE strategies SET type='agent', config='{\"profile\":\"unknown\"}'::jsonb",
+    "UPDATE strategies SET type='agent', config='{\"profile\":\"../BasketballExpert\"}'::jsonb",
+    "UPDATE strategies SET type='agent', config='{\"profile\":\"BasketballExpert\",\"model\":\"other\"}'::jsonb",
     "UPDATE strategies SET config='{\"profile\":\"FootballAnalysisExpert\"}'::jsonb",
     "UPDATE bets SET reasoning=' '",
     "UPDATE bets SET confidence=-1",
@@ -121,3 +128,55 @@ def test_downgrade_refuses_incompatible_data(api, migrated_database, statement):
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == starting_revision
     command.check(config)
+
+
+def test_basketball_identity_upgrade_and_safe_downgrade(migrated_database):
+    engine, config = migrated_database
+    command.downgrade(config, "0016")
+    football_id, random_id, basketball_id = uuid4(), uuid4(), uuid4()
+    insert = text("INSERT INTO strategies (id, name, type, config) "
+                  "VALUES (:id, :name, :kind, CAST(:config AS jsonb))")
+    with engine.begin() as connection:
+        for identity, name, kind, value in (
+            (football_id, "Football", "agent", '{"profile":"FootballAnalysisExpert"}'),
+            (random_id, "Random", "random", None),
+        ):
+            connection.execute(insert, dict(id=identity, name=name, kind=kind, config=value))
+        before = connection.execute(text("SELECT * FROM strategies ORDER BY id")).all()
+    command.upgrade(config, "head")
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT * FROM strategies ORDER BY id")).all() == before
+        connection.execute(insert, dict(id=basketball_id, name="Basketball", kind="agent",
+                                       config='{"profile":"BasketballExpert"}'))
+        retained = connection.execute(text("SELECT * FROM strategies ORDER BY id")).all()
+    with pytest.raises(DBAPIError, match="retained BasketballExpert identities"):
+        command.downgrade(config, "0016")
+    with engine.begin() as connection:
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+        assert connection.execute(text("SELECT * FROM strategies ORDER BY id")).all() == retained
+        connection.execute(text("DELETE FROM strategies WHERE id=:id"), {"id": basketball_id})
+    command.check(config)
+    command.downgrade(config, "0016")
+    with engine.begin() as connection:
+        assert connection.execute(text("SELECT * FROM strategies ORDER BY id")).all() == before
+        with pytest.raises(IntegrityError):
+            with connection.begin_nested():
+                connection.execute(insert, dict(id=basketball_id, name="Basketball", kind="agent",
+                                               config='{"profile":"BasketballExpert"}'))
+    command.upgrade(config, "head")
+    command.check(config)
+
+
+@pytest.mark.parametrize("profile", ["FootballAnalysisExpert", "BasketballExpert"])
+def test_registered_profile_api_identity(api, profile):
+    client, _, _ = api
+    response = client.post("/api/strategies", json={
+        "name": profile, "type": "agent", "config": {"profile": profile},
+    })
+    assert response.status_code == 201
+    assert response.json()["config"] == {"profile": profile}
+    for value in ({"profile": "unknown"}, {"profile": "../BasketballExpert"},
+                  {"profile": profile, "extra": True}):
+        assert client.post("/api/strategies", json={
+            "name": "Invalid", "type": "agent", "config": value,
+        }).status_code == 422

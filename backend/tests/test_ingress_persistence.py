@@ -286,6 +286,7 @@ def test_league_constraints_and_free_reservation(migrated_database, graph):
 def test_basketball_downgrade_refused(migrated_database, table):
     engine, config = migrated_database
     with engine.begin() as connection:
+        starting_revision = connection.scalar(text("SELECT version_num FROM alembic_version"))
         if table == "games":
             connection.execute(text("""INSERT INTO games
                 (id, league, season, home_team, away_team, start_time, status)
@@ -311,7 +312,7 @@ def test_basketball_downgrade_refused(migrated_database, table):
     with pytest.raises(Exception, match="retained basketball data"):
         command.downgrade(config, "0015")
     with engine.connect() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0016"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == starting_revision
         assert connection.scalar(text(f"SELECT count(*) FROM {table} WHERE league = 'ncaab'")) == 1
 
 

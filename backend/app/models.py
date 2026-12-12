@@ -84,7 +84,7 @@ class Strategy(Timestamps, Base):
     __table_args__ = (
         CheckConstraint("type IN ('random', 'agent')", name="ck_strategies_type"),
         CheckConstraint("length(trim(name)) > 0", name="ck_strategies_name"),
-        CheckConstraint("(type = 'random' AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config = '{\"profile\":\"FootballAnalysisExpert\"}'::jsonb)", name="ck_strategies_config"),
+        CheckConstraint("(type = 'random' AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)

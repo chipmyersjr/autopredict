@@ -11,6 +11,9 @@ from app.settings import Settings
 
 def test_profiles_are_server_owned():
     assert "quarterback" in load_profile("FootballAnalysisExpert")
+    basketball = load_profile("BasketballExpert")
+    for guidance in ("rotation", "opponent-adjusted", "decisive outcome", "saved spread"):
+        assert guidance in basketball
     for name in ("../settings.py", "/etc/passwd", "FootballAnalysisExpert.md", "unknown"):
         with pytest.raises(ValueError, match="Unknown"):
             load_profile(name)
