@@ -4,6 +4,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.models import Strategy, StrategyVersion
 from app.settings import Settings
+from app.agent_profiles import PROFILES
 
 
 def latest_version(session, strategy_id):
@@ -48,12 +49,14 @@ PROMPT_ASSEMBLY_REVISION = "sections-v1"
 PROBABILITY_CONTRACT_REVISION = "decisive-spread-v1"
 
 
-def baseline_config(kind: str, model: str) -> dict:
+def baseline_config(kind: str, model: str, profile: str = "FootballAnalysisExpert") -> dict:
     if kind == "random":
         return {}
+    if profile not in PROFILES:
+        raise ValueError("Unknown Agent profile")
     # Analytical guidance extracted from FootballAnalysisExpert. Tool, schema,
     # security and output-length rules remain owned by the Python runtime.
-    return {
+    config = {
         "model": model, "temperature": 0.2,
         "max_searches_per_game": 3, "max_searches_per_run": None,
         "min_confidence": 0, "max_iterations": 10,
@@ -70,17 +73,27 @@ def baseline_config(kind: str, model: str) -> dict:
         "reflection_model": model, "reflection_temperature": 0.2,
         "reflection_prompt": "Extract recurring analytical themes from saved evidence and cite prediction IDs and supporting excerpts. Review research efficiency, evidence interpretation and confidence calibration. Acknowledge small samples, conflicting evidence and uncertainty; suggest cautious section-specific improvements without assuming outcomes prove causation. Use only saved evidence.",
     }
+    if profile == "BasketballExpert":
+        config["system_prompt"] = {
+            "role": "You are an evidence-driven college basketball analyst. Be analytical, skeptical and balanced.",
+            "research": "Prioritize player availability and rotation, opponent-adjusted efficiency and pace, then the most important matchup or context gap. Consider shooting, turnovers, rebounding, free throws, venue, rest and travel when supported by evidence. Adapt follow-up searches to remaining gaps and avoid duplicate queries.",
+            "evidence": "Prefer verified, timely pregame facts and independent sources. Distinguish facts, opinions and assumptions; acknowledge conflicting or missing evidence.",
+            "prediction": "Compare both supplied spread selections, not just the likely winner. Consider the saved spread and supplied prices; never replace them with a searched line.",
+            "confidence": "Estimate a realistic probability of covering the saved spread conditional on a decisive outcome. Account for uncertain lineups, sample size, opponent quality and missing evidence; avoid unwarranted certainty.",
+            "reasoning": "Explain the key supporting factors concisely, distinguishing evidence from assumptions.",
+        }
+    return config
 
 
 def seed_baselines(connection, *, strategy_id=None, model=None):
     """Lock identities to serialize baseline creation with future publications."""
     model = model or Settings(_env_file=None).ollama_model
-    query = select(Strategy.id, Strategy.type).order_by(Strategy.id).with_for_update()
+    query = select(Strategy.id, Strategy.type, Strategy.config).order_by(Strategy.id).with_for_update()
     if strategy_id is not None:
         query = query.where(Strategy.id == strategy_id)
-    for identity, kind in connection.execute(query):
+    for identity, kind, identity_config in connection.execute(query):
         connection.execute(insert(StrategyVersion).values(
             strategy_id=identity, version_number=1,
             description="Initial expert configuration" if kind == "agent" else "Initial random configuration",
-            config=baseline_config(kind, model),
+            config=baseline_config(kind, model, profile=identity_config["profile"] if kind == "agent" else "FootballAnalysisExpert"),
         ).on_conflict_do_nothing(constraint="uq_strategy_versions_number"))

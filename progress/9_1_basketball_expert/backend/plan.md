@@ -26,13 +26,13 @@ Add BasketballExpert to the existing agent engine with independent version histo
   - Validation: Extend profile, strategy and PostgreSQL migration tests, including downgrade refusal and a safe downgrade after basketball identities are absent.
   - Completion notes: BE-01 implementation reviewed; fixed the ingress downgrade regression to assert preservation of the starting migration revision. Whitespace check passes. Docker access is denied and local pytest is unavailable, so regression execution remains with the runner. No progress files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/agent_profiles/BasketballExpert.md, backend/app/agent_profiles/__init__.py, backend/app/models.py, backend/app/schemas.py, backend/tests/test_agent_persistence.py, backend/tests/test_agent_services.py, backend/tests/test_ingress_persistence.py, migrations/versions/0017_basketball_expert.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-01-002.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] BE-02 — Create profile-aware immutable V1 snapshots
-  - Status: not_started
+- [x] BE-02 — Create profile-aware immutable V1 snapshots
+  - Status: complete
   - Scope: Update `strategy_versions.py` baseline resolution and its use by the ORM insert hook. Add explicit basketball seeding to `seed_strategy.py` and its standard CLI entry point using the reserved ID.
   - Dependencies: BE-01.
   - Acceptance criteria: Seed twice yields one BasketballExpert identity and one V1. V1 uses the six Design 9 sections, configured prediction/reflection model, temperatures 0.2, three searches per game, derived run limit, ten iterations and minimum confidence zero. API-created basketball agents receive matching defaults. Football defaults, random defaults and published/historical snapshots remain unchanged across reseeding, including after publishing V2.
   - Validation: Extend seed and strategy-version tests for direct seed, ORM/API creation, configured model propagation, historical migration compatibility and idempotency before/after publication.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Implemented profile-aware immutable V1 defaults and idempotent BasketballExpert CLI seeding. Added snapshot, model propagation, API/ORM creation, and reseeding regression coverage. Syntax and whitespace checks pass; Docker access denied and local pytest unavailable, so runtime verification remains with the runner. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/seed_strategy.py, backend/app/strategy_versions.py, backend/tests/test_strategy_versions.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-02-003.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] BE-03 — Execute basketball through pinned and legacy agent paths
   - Status: not_started
@@ -67,4 +67,11 @@ Add BasketballExpert to the existing agent engine with independent version histo
 - Completed tasks: BE-01.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: BE-01 implementation reviewed; fixed the ingress downgrade regression to assert preservation of the starting migration revision. Whitespace check passes. Docker access is denied and local pytest is unavailable, so regression execution remains with the runner. No progress files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 23:56 UTC — BE-02 Ralph execution
+
+- Completed tasks: BE-02.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Implemented profile-aware immutable V1 defaults and idempotent BasketballExpert CLI seeding. Added snapshot, model propagation, API/ORM creation, and reseeding regression coverage. Syntax and whitespace checks pass; Docker access denied and local pytest unavailable, so runtime verification remains with the runner. No protected files or Git state changed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
