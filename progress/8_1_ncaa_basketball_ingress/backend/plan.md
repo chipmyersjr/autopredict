@@ -24,13 +24,13 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
   - Validation: Fixture-test duplicate responses, conflicting teams, odds-only discovery, reschedules and Pacific week/season boundaries.
   - Completion notes: Implemented basketball event normalization and identity-preserving upserts with Pacific week/season boundaries, conflict quarantine, and fixture coverage. Scoped football lookups against cross-league collisions. Focused checks: 39 passed, 50 PostgreSQL tests skipped; whitespace passed. Docker unavailable; runner verification required. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/basketball_import.py, backend/app/odds_import.py, backend/tests/test_basketball_import.py. Logs: .git/ralph/dfee48701057c620/BE-02-003.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
-- [ ] BE-03 — Persist spread and result updates
-  - Status: not_started
+- [x] BE-03 — Persist spread and result updates
+  - Status: complete
   - Scope: Reuse paired-book selection, quote history and result-change logging. Accept explicit completed scores for known games, including previous-week games. Activate paired spreads only for future scheduled games.
   - Dependencies: BE-02.
   - Acceptance criteria: Successful odds snapshots deactivate unavailable quotes within basketball scope. Failed fetches preserve saved data. Incomplete or missing scores leave games and bets unresolved until confirmed results and manual settlement.
   - Validation: Test malformed pairs, bookmaker changes, repeated finals, corrected scores, previous-week results, missing finals and football quote isolation.
-  - Completion notes: Pending.
+  - Completion notes: Implemented basketball spread persistence using shared quote handling and explicit final-score updates with result-change audits. Added controlled regression coverage. Checks: 109 passed, 64 PostgreSQL tests skipped; whitespace passed. Docker access denied, so disposable PostgreSQL verification remains for the runner. Protected files and Git state were left untouched. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/basketball_import.py, backend/app/odds_import.py, backend/tests/test_basketball_import.py, progress/8_1_ncaa_basketball_ingress/backend/plan.md, ralph/ncaa-basketball-backend.progress.json. Logs: .git/ralph/dfee48701057c620/BE-03-004.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
 - [ ] BE-04 — Dispatch through shared refresh admission
   - Status: not_started
@@ -72,4 +72,11 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
 - Completed tasks: BE-02.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Implemented basketball event normalization and identity-preserving upserts with Pacific week/season boundaries, conflict quarantine, and fixture coverage. Scoped football lookups against cross-league collisions. Focused checks: 39 passed, 50 PostgreSQL tests skipped; whitespace passed. Docker unavailable; runner verification required. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 21:34 UTC — BE-03 Ralph execution
+
+- Completed tasks: BE-03.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Implemented basketball spread persistence using shared quote handling and explicit final-score updates with result-change audits. Added controlled regression coverage. Checks: 109 passed, 64 PostgreSQL tests skipped; whitespace passed. Docker access denied, so disposable PostgreSQL verification remains for the runner. Protected files and Git state were left untouched.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

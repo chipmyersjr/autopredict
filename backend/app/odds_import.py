@@ -91,10 +91,17 @@ def quota_metadata(headers, now):
 
 
 class OddsImporter:
-    def __init__(self, owner, clients):
+    def __init__(self, owner, clients, *, league="ncaaf"):
+        if league not in ("ncaaf", "ncaab"):
+            raise ValueError("invalid_league")
         self.owner, self.clients = owner, clients
+        self.league = league
 
     def eligible(self, session, window):
+        if self.league == "ncaab":
+            return list(session.scalars(select(Game).where(
+                Game.league == "ncaab", Game.start_time >= window.start,
+                Game.start_time < window.end)))
         return list(session.scalars(select(Game).join(ProviderGameLink).where(
             ProviderGameLink.provider == "cfbd", ProviderGameLink.home_classification == "fbs",
             ProviderGameLink.away_classification == "fbs", Game.status == "scheduled",
@@ -136,19 +143,23 @@ class OddsImporter:
         if not isinstance(rows, list):
             raise ProviderError("invalid_odds")
         fetched = fetched_at or self.owner.clock()
+        if self.league == "ncaab":
+            from app.basketball_import import BasketballImporter
+            BasketballImporter(self.owner).apply(rows, window, fetched_at=fetched)
         outcome = {"status": "fetched-and-applied", "applied": 0, "quarantined": 0}
         with self.owner.transaction() as (session, run):
             # An empty successful scope must fence late responses even when no
             # event link or quote has ever existed. Retain its watermark in the
             # durable stage audit rather than fabricate an event/observation.
-            for prior in session.scalars(select(RefreshRun).where(RefreshRun.league == "ncaaf")):
+            for prior in session.scalars(select(RefreshRun).where(RefreshRun.league == self.league)):
                 scope = (prior.stage_outcomes or {}).get("odds", {})
                 if (scope.get("window_start") == window.start.isoformat()
                         and scope.get("window_end") == window.end.isoformat()
                         and scope.get("fetched_at") is not None
                         and timestamp(scope["fetched_at"]) >= fetched):
                     return outcome
-            seed_odds_aliases(session)
+            if self.league == "ncaaf":
+                seed_odds_aliases(session)
             games = self.eligible(session, window)
             resolved = {}
             failures = list(run.item_failures or [])
@@ -163,10 +174,16 @@ class OddsImporter:
                     if not window.contains(kickoff) or kickoff <= self.owner.clock():
                         continue
                     link = session.scalar(select(ProviderGameLink).where(
-                        ProviderGameLink.provider == "odds", ProviderGameLink.league == "ncaaf",
+                        ProviderGameLink.provider == "odds", ProviderGameLink.league == self.league,
                         ProviderGameLink.external_id == external))
                     candidates = []
                     for game in games:
+                        if self.league == "ncaab":
+                            if (link and link.game_id == game.id
+                                    and (link.home_identity, link.away_identity) == (home, away)
+                                    and game.start_time == kickoff and game.status == "scheduled"):
+                                candidates.append((game, False))
+                            continue
                         aliases = list(session.scalars(select(TeamAlias).where(
                             TeamAlias.provider == "odds", TeamAlias.season == game.season,
                             TeamAlias.source_name.in_([home, away]))))
@@ -202,7 +219,9 @@ class OddsImporter:
                     ProviderGameLink.provider == "odds", ProviderGameLink.game_id == game.id)))
                 cfbd = session.scalar(select(ProviderGameLink).where(
                     ProviderGameLink.provider == "cfbd", ProviderGameLink.game_id == game.id))
-                if cfbd.fetched_at > fetched or any(link.fetched_at >= fetched for link in links):
+                if ((cfbd is not None and cfbd.fetched_at > fetched)
+                        or any(link.fetched_at > fetched or
+                               (self.league == "ncaaf" and link.fetched_at == fetched) for link in links)):
                     continue
                 history = list(session.scalars(select(QuoteObservation).where(QuoteObservation.game_id == game.id)))
                 if any(q.fetched_at >= fetched for q in history):

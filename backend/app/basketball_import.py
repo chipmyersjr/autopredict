@@ -1,15 +1,35 @@
 """Basketball discovery normalization for admitted Odds API refresh stages.
 
 Events and odds use the same provider identity, without aliases or fuzzy joins.
-HTTP dispatch, spread observations and explicit score updates belong to their
-respective refresh stages; discovery never infers results or cancellations.
+Discovery never infers results or cancellations. Scores only update known IDs;
+spread projections reuse the shared OddsImporter with league="ncaab".
 """
 
 from sqlalchemy import select
 
 from app.cfbd_import import identity, name, timestamp
 from app.ingress import PACIFIC, ProviderError
-from app.models import Game, ProviderGameLink, QuoteObservation
+from app.models import Game, GameResultChange, ProviderGameLink, QuoteObservation
+
+
+def completed_scores(row):
+    """Validate an explicit final and two integer scores in provider team order."""
+    if row.get("completed") is not True:
+        return None
+    home, away = name(row["home_team"]), name(row["away_team"])
+    scores = row["scores"]
+    if (home == away or not isinstance(scores, list) or len(scores) != 2
+            or {item["name"] for item in scores} != {home, away}):
+        raise ValueError("invalid_final_scores")
+    values = {}
+    for item in scores:
+        value = item["score"]
+        if isinstance(value, str) and value.isascii() and value.isdigit():
+            value = int(value)
+        if type(value) is not int or not 0 <= value < 2**31:
+            raise ValueError("invalid_final_scores")
+        values[item["name"]] = value
+    return values[home], values[away]
 
 
 def normalize(row):
@@ -28,6 +48,73 @@ def normalize(row):
 class BasketballImporter:
     def __init__(self, owner):
         self.owner = owner
+
+    def apply_scores(self, rows, *, fetched_at=None):
+        """Apply confirmed results independently of the discovery week.
+
+        Missing/incomplete results preserve saved state. Audit timestamps fence
+        corrections independently of event discovery; no bet settlement occurs.
+        """
+        if not isinstance(rows, list):
+            raise ProviderError("invalid_scores")
+        fetched = fetched_at or self.owner.clock()
+        outcome = dict(status="fetched-and-applied", applied=0, excluded=0, quarantined=0)
+        indexed, invalid = {}, []
+        for index, row in enumerate(rows):
+            try:
+                data = normalize(row)
+                scores = completed_scores(row)
+                source = timestamp(row["last_update"]) if row.get("last_update") else None
+                indexed.setdefault(data["external"], []).append((index, data, scores, source))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                invalid.append(dict(provider="odds", league="ncaab", index=index,
+                                    reason="invalid_score_record"))
+        with self.owner.transaction() as (session, run):
+            failures = list(run.item_failures or []) + invalid
+            outcome["quarantined"] = len(invalid)
+            for external, entries in indexed.items():
+                _, data, scores, source = entries[0]
+                link = session.scalar(select(ProviderGameLink).where(
+                    ProviderGameLink.provider == "odds", ProviderGameLink.league == "ncaab",
+                    ProviderGameLink.external_id == external))
+                if (any(entry[1:] != entries[0][1:] for entry in entries)
+                        or (link and (link.home_identity, link.away_identity)
+                            != (data["home"], data["away"]))):
+                    failures.extend(dict(provider="odds", league="ncaab", index=entry[0],
+                                         reason="conflicting_score_identity") for entry in entries)
+                    outcome["quarantined"] += len(entries)
+                    continue
+                if link is None or scores is None:
+                    outcome["excluded"] += 1
+                    continue
+                history = list(session.scalars(select(GameResultChange).where(
+                    GameResultChange.game_id == link.game_id)))
+                if any(change.fetched_at >= fetched or
+                       (change.source_timestamp is not None and
+                        (source is None or change.source_timestamp > source)) for change in history):
+                    continue
+                game = session.get(Game, link.game_id)
+                old = game.status, game.home_score, game.away_score
+                new = "completed", *scores
+                if old != new:
+                    session.add(GameResultChange(game_id=game.id, run_id=run.id,
+                        old_status=old[0], old_home_score=old[1], old_away_score=old[2],
+                        new_status=new[0], new_home_score=new[1], new_away_score=new[2],
+                        source_state="completed", source_timestamp=source, fetched_at=fetched))
+                    game.status, game.home_score, game.away_score = new
+                    run.data_changed = True
+                for market in game.markets:
+                    market.status = "closed"
+                    for selection in market.selections:
+                        selection.is_active = False
+                for quote in session.scalars(select(QuoteObservation).where(
+                        QuoteObservation.game_id == game.id, QuoteObservation.is_current)):
+                    quote.is_current = False
+                outcome["applied"] += 1
+            run.item_failures = failures
+        if outcome["quarantined"]:
+            outcome["status"] = "rejected/quarantined"
+        return outcome
 
     def apply(self, rows, window, *, fetched_at=None):
         """Upsert a successful events or odds response in a fenced transaction.

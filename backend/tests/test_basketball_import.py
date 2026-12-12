@@ -5,9 +5,11 @@ import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.basketball_import import BasketballImporter, normalize
+from app.basketball_import import BasketballImporter, completed_scores, normalize
 from app.ingress import ProviderError, current_week
-from app.models import Game, Market, ProviderGameLink, RefreshRun, Selection, TeamAlias
+from app.models import (Game, GameResultChange, Market, ProviderGameLink,
+                        QuoteObservation, RefreshRun, Selection, TeamAlias)
+from app.odds_import import OddsImporter
 from app.refresh_admission import OwnershipLost, RefreshAdmission
 
 
@@ -15,6 +17,33 @@ def event(**changes):
     return {"id": "basketball-1", "sport_key": "basketball_ncaab",
             "home_team": "Duke Blue Devils", "away_team": "Kentucky Wildcats",
             "commence_time": "2026-11-15T23:00:00Z", **changes}
+
+
+def spread(key="alpha", point=-4.5):
+    return {"key": key, "last_update": "2026-11-14T19:00:00Z", "markets": [
+        {"key": "spreads", "outcomes": [
+            {"name": "Duke Blue Devils", "point": point, "price": 1.91},
+            {"name": "Kentucky Wildcats", "point": -point, "price": 1.95}]}]}
+
+
+def final(**changes):
+    return event(**{"completed": True, "scores": [
+        {"name": "Kentucky Wildcats", "score": "70"},
+        {"name": "Duke Blue Devils", "score": "80"}], **changes})
+
+
+@pytest.mark.parametrize("scores", [None, [], [{"name": "Duke Blue Devils", "score": "80"}],
+    [{"name": "Duke Blue Devils", "score": True}, {"name": "Kentucky Wildcats", "score": "70"}],
+    [{"name": "Duke Blue Devils", "score": "80.5"}, {"name": "Kentucky Wildcats", "score": "70"}]])
+def test_reject_incomplete_or_invalid_final(scores):
+    with pytest.raises((ValueError, TypeError)):
+        completed_scores(final(scores=scores))
+
+
+def test_scores_require_explicit_completion_and_team_order_is_irrelevant():
+    assert completed_scores(final()) == (80, 70)
+    assert completed_scores(final(completed=False)) is None
+    assert completed_scores(final(completed="true")) is None
 
 
 @pytest.mark.parametrize("tipoff,season", [
@@ -155,3 +184,124 @@ def test_provider_ids_are_league_scoped(context):
             assert games["ncaaf"].home_team == "USC" and games["ncaaf"].week == 11
             assert games["ncaab"].home_team == "Duke Blue Devils"
             assert session.scalar(select(func.count()).select_from(ProviderGameLink)) == 2
+
+
+@pytest.mark.parametrize("missing", [[], [event(bookmakers=[])], [event(bookmakers=[spread(point=0)])]])
+def test_basketball_quotes_retain_book_fallback_and_invalidate(context, missing):
+    engine, clock, admission = context
+    with admission.acquire() as owner:
+        with owner.transaction() as (_, run):
+            run.league = "ncaab"
+        importer = OddsImporter(owner, None, league="ncaab")
+        window = current_week(clock[0])
+        importer.apply([event(bookmakers=[spread("beta"), spread()])], window)
+        with Session(engine) as session:
+            ids = set(session.scalars(select(Selection.id)))
+        for books in ([spread("aaa"), spread()], [spread("beta")]):
+            clock[0] += timedelta(seconds=1)
+            importer.apply([event(bookmakers=books)], window)
+        with Session(engine) as session:
+            assert set(session.scalars(select(Selection.id))) == ids
+            assert session.scalar(select(QuoteObservation.bookmaker).where(QuoteObservation.is_current)) == "beta"
+            assert session.scalar(select(func.count()).select_from(QuoteObservation)) == 2
+        # A malformed response is a failed snapshot, preserving current data.
+        with pytest.raises(ProviderError):
+            importer.apply({}, window)
+        with Session(engine) as session:
+            assert session.scalar(select(Market.status)) == "active"
+        if missing:
+            if missing[0]["bookmakers"]:
+                missing[0]["bookmakers"][0]["markets"][0]["outcomes"].pop()
+        clock[0] += timedelta(seconds=1)
+        importer.apply(missing, window)
+        importer.apply([event(bookmakers=[spread()])], window, fetched_at=clock[0] - timedelta(seconds=1))
+        with Session(engine) as session:
+            assert session.scalar(select(Market.status)) == "closed"
+            assert not any(session.scalars(select(Selection.is_active)))
+            assert not any(session.scalars(select(QuoteObservation.is_current)))
+            assert session.scalar(select(func.count()).select_from(QuoteObservation)) == 2
+
+
+def test_previous_week_finals_corrections_missing_scores_and_no_automatic_settlement(context):
+    engine, clock, admission = context
+    with admission.acquire() as owner:
+        with owner.transaction() as (_, run):
+            run.league = "ncaab"
+        importer = BasketballImporter(owner)
+        OddsImporter(owner, None, league="ncaab").apply(
+            [event(bookmakers=[spread()]), event(id="unresolved")], current_week(clock[0]))
+    clock[0] += timedelta(days=2)
+    with admission.acquire() as owner:
+        importer = BasketballImporter(owner)
+        with owner.transaction() as (_, run):
+            run.league = "ncaab"
+        assert not current_week(clock[0]).contains(datetime(2026, 11, 15, 23, tzinfo=UTC))
+        importer.apply_scores([final(), final(), final(id="unknown"), final(id="unresolved", completed=False)])
+        clock[0] += timedelta(seconds=1)
+        importer.apply_scores([final()])
+        clock[0] += timedelta(seconds=1)
+        corrected = final(scores=[{"name": "Duke Blue Devils", "score": "81"},
+                                  {"name": "Kentucky Wildcats", "score": "70"}])
+        importer.apply_scores([corrected])
+        clock[0] += timedelta(seconds=1)
+        importer.apply_scores([final(scores=None), final(completed=False)])
+        importer.apply_scores([])
+        importer.apply_scores([final()], fetched_at=clock[0] - timedelta(seconds=2))
+        with Session(engine) as session:
+            games = list(session.scalars(select(Game).order_by(Game.home_team)))
+            assert len(games) == 2
+            assert sorted((g.status, g.home_score or 0) for g in games) == [("completed", 81), ("scheduled", 0)]
+            assert session.scalar(select(func.count()).select_from(GameResultChange)) == 2
+            assert not any(session.scalars(select(Selection.is_active)))
+            assert not any(session.scalars(select(QuoteObservation.is_current)))
+
+
+def test_scores_conflicts_stale_source_and_football_isolation(context):
+    engine, clock, admission = context
+    with admission.acquire() as owner:
+        importer = BasketballImporter(owner)
+        importer.apply([event()], current_week(clock[0]))
+        with owner.transaction() as (session, _):
+            football = Game(league="ncaaf", season=2026, week=11, home_team="USC", away_team="UCLA",
+                            start_time=clock[0] + timedelta(hours=1), status="scheduled")
+            session.add(football)
+            session.flush()
+            market = Market(game_id=football.id, type="spread", status="active")
+            session.add(market)
+            session.flush()
+            session.add(Selection(market_id=market.id, side="home", line=0, price=2, is_active=True))
+            football_id = football.id
+        result = importer.apply_scores([final(home_team="Gonzaga Bulldogs")])
+        assert result["quarantined"] == 1
+        importer.apply_scores([final(last_update="2026-11-16T01:00:00Z")])
+        clock[0] += timedelta(seconds=1)
+        importer.apply_scores([final(last_update="2026-11-16T00:00:00Z")])
+        OddsImporter(owner, None, league="ncaab").apply([event(bookmakers=[spread()])], current_week(clock[0]))
+        with Session(engine) as session:
+            assert session.get(Game, football_id).status == "scheduled"
+            assert session.scalar(select(Selection.is_active).join(Market).where(Market.game_id == football_id))
+            assert session.scalar(select(func.count()).select_from(QuoteObservation)) == 0
+            assert session.scalar(select(func.count()).select_from(GameResultChange)) == 1
+
+
+def test_past_tipoff_never_activates_and_failed_scores_preserve_state(context):
+    engine, clock, admission = context
+    with admission.acquire() as owner:
+        with owner.transaction() as (_, run):
+            run.league = "ncaab"
+        importer = OddsImporter(owner, None, league="ncaab")
+        importer.apply([event(commence_time=clock[0].isoformat(), bookmakers=[spread()])],
+                       current_week(clock[0]))
+        scores = BasketballImporter(owner)
+        scores.apply_scores([final(completed=False), final(id="unknown")])
+        with pytest.raises(ProviderError):
+            scores.apply_scores({})
+        owner.generation += 1
+        with pytest.raises(OwnershipLost):
+            scores.apply_scores([final()])
+        owner.generation -= 1
+        with Session(engine) as session:
+            game = session.scalar(select(Game))
+            assert (game.status, game.home_score, game.away_score) == ("scheduled", None, None)
+            assert session.scalar(select(func.count()).select_from(QuoteObservation)) == 0
+            assert session.scalar(select(func.count()).select_from(GameResultChange)) == 0
