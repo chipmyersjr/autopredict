@@ -4,13 +4,30 @@ from uuid import UUID
 
 import pytest
 from alembic import command
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import Bet
 from test_runs import api, body, finished_post as post, legacy_execution_fixture
 from test_strategies import NOW
+
+
+def test_league_upgrade_preserves_run_and_bet_snapshots(api, migrated_database):
+    client, engine, games = api
+    _, config = migrated_database
+    post(client, body(games))
+    command.downgrade(config, "0015")
+    tables = ("runs", "run_games", "bets", "quote_observations", "selections")
+    with engine.connect() as connection:
+        before = {table: connection.execute(text(f"SELECT * FROM {table} ORDER BY id")).mappings().all()
+                  for table in tables}
+    assert before["runs"] and before["run_games"] and before["bets"]
+    command.upgrade(config, "head")
+    command.check(config)
+    with engine.connect() as connection:
+        for table, rows in before.items():
+            assert connection.execute(text(f"SELECT * FROM {table} ORDER BY id")).mappings().all() == rows
 
 
 def test_evidence_upgrade_cycle_preserves_saved_bets(api, migrated_database):

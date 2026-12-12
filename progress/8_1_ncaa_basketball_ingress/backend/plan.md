@@ -1,6 +1,6 @@
 # NCAA basketball ingress — backend plan
 
-Area status: `not_started`
+Area status: `in_progress`
 
 ## Objective
 
@@ -8,13 +8,13 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
 
 ## Tasks
 
-- [ ] BE-01 — Migrate existing ingress data
-  - Status: not_started
+- [x] BE-01 — Migrate existing ingress data
+  - Status: complete
   - Scope: Update models and Alembic migration. Backfill games, provider links and refresh runs to ncaaf. Constrain league to ncaaf/ncaab, allow null game week, index (league, start_time), make (id, league) a game key and enforce the composite game FK and (provider, league, external_id) link uniqueness. Permit zero estimated reservation cost.
   - Dependencies: None.
   - Acceptance criteria: Existing IDs, quote snapshots, runs and shared accounting survive upgrade. Downgrade refuses destructive conversion when basketball data exists.
   - Validation: Exercise a populated football upgrade, constraint violations, football-only downgrade and basketball downgrade guard.
-  - Completion notes: Pending.
+  - Completion notes: Fixed the football demo-loader regression: unset league now uses the ncaaf default. Added a persistence assertion. Whitespace passed; focused checks: 5 passed, 66 PostgreSQL checks skipped. Docker access denied; full local suite also lacks ollama. Ready for runner verification. No Git or progress changes made. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/models.py, backend/app/seed.py, backend/tests/test_ingress_persistence.py, backend/tests/test_seed.py, backend/tests/test_settlement_persistence.py, migrations/versions/0016_ncaa_basketball_ingress.py, progress/8_1_ncaa_basketball_ingress/backend/plan.md, ralph/ncaa-basketball-backend.progress.json. Logs: .git/ralph/dfee48701057c620/BE-01-002.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
 - [ ] BE-02 — Normalize basketball provider events
   - Status: not_started
@@ -59,3 +59,10 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
 ## Loop log
 
 - 2026-12-12 — Planning only. Completed task IDs: none. Checked task scope against Design 8 and existing repository entry points. Implementation validation pending. No planning blockers. Start with BE-01.
+
+### 2026-12-12 21:26 UTC — BE-01 Ralph execution
+
+- Completed tasks: BE-01.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Fixed the football demo-loader regression: unset league now uses the ncaaf default. Added a persistence assertion. Whitespace passed; focused checks: 5 passed, 66 PostgreSQL checks skipped. Docker access denied; full local suite also lacks ollama. Ready for runner verification. No Git or progress changes made.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.

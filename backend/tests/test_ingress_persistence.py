@@ -144,7 +144,7 @@ def test_unique_identities_and_current_projection(migrated_database, graph):
     (ProviderQuotaPeriod, "period", "reserve_fraction", Decimal("1")),
     (ProviderCallReservation, "call", "run_id", uuid4()),
     (ProviderCallReservation, "call", "quota_period_id", uuid4()),
-    (ProviderCallReservation, "call", "estimated_cost", 0),
+    (ProviderCallReservation, "call", "estimated_cost", -1),
     (ProviderCallReservation, "call", "actual_cost", -1),
     (ProviderCalendar, "calendar", "weeks", {}),
     (TeamAlias, "alias", "canonical_team", " "),
@@ -185,11 +185,12 @@ def test_additive_upgrade_preserves_domain_data_and_schema(migrated_database):
     command.downgrade(config, "0003")
     before = {table: [(c["name"], str(c["type"]), c["nullable"]) for c in inspect(engine).get_columns(table)]
               for table in inspect(engine).get_table_names() if table != "alembic_version"}
-    with Session(engine) as session:
-        game = Game(season=2026, week=11, home_team="Preserved", away_team="Away", start_time=NOW, status="scheduled")
-        session.add(game)
-        session.commit()
-        game_id = game.id
+    game_id = uuid4()
+    with engine.begin() as connection:
+        connection.execute(text("""INSERT INTO games
+            (id, season, week, home_team, away_team, start_time, status)
+            VALUES (:id, 2026, 11, 'Preserved', 'Away', :now, 'scheduled')"""),
+            {"id": game_id, "now": NOW})
     command.upgrade(config, "head")
     command.check(config)
     inspector = inspect(engine)
@@ -197,8 +198,10 @@ def test_additive_upgrade_preserves_domain_data_and_schema(migrated_database):
         # Later additive migrations may add columns; ingress must preserve all
         # pre-existing columns and their precision/nullability.
         original_names = {column[0] for column in columns}
+        expected = [(name, kind, True if table == "games" and name == "week" else nullable)
+                    for name, kind, nullable in columns]
         assert [(c["name"], str(c["type"]), c["nullable"]) for c in inspector.get_columns(table)
-                if c["name"] in original_names] == columns
+                if c["name"] in original_names] == expected
     quote_columns = {c["name"]: c for c in inspector.get_columns("quote_observations")}
     ingress_tables = set(inspector.get_table_names()) - set(before) - {"alembic_version"}
     for table in ingress_tables:
@@ -216,7 +219,110 @@ def test_additive_upgrade_preserves_domain_data_and_schema(migrated_database):
         assert (quote_columns[name]["type"].precision, quote_columns[name]["type"].scale) == (10, 4)
     assert quote_columns["source_timestamp"]["nullable"]
     command.downgrade(config, "0003")
-    with Session(engine) as session:
-        assert session.get(Game, game_id).home_team == "Preserved"
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT home_team FROM games WHERE id = :id"), {"id": game_id}) == "Preserved"
     command.upgrade(config, "head")
+    command.check(config)
+
+
+def test_league_upgrade_preserves_populated_football(migrated_database, graph):
+    engine, config = migrated_database
+    command.downgrade(config, "0015")
+    tables = [name for name in inspect(engine).get_table_names() if name != "alembic_version"]
+    with engine.connect() as connection:
+        before = {table: connection.execute(text(f'SELECT * FROM "{table}" ORDER BY id')).mappings().all()
+                  for table in tables}
+    command.upgrade(config, "head")
+    command.check(config)
+    with engine.connect() as connection:
+        for table, rows in before.items():
+            after = connection.execute(text(f'SELECT * FROM "{table}" ORDER BY id')).mappings().all()
+            assert len(after) == len(rows)
+            for old, new in zip(rows, after):
+                assert {key: new[key] for key in old} == old
+        for table in ("games", "provider_game_links", "refresh_runs"):
+            assert connection.scalar(text(f"SELECT count(*) FROM {table} WHERE league != 'ncaaf'")) == 0
+    command.downgrade(config, "0015")
+    with engine.connect() as connection:
+        for table, rows in before.items():
+            assert connection.execute(text(f'SELECT * FROM "{table}" ORDER BY id')).mappings().all() == rows
+
+
+def test_league_constraints_and_free_reservation(migrated_database, graph):
+    engine, _ = migrated_database
+    with Session(engine) as session:
+        basketball = Game(league="ncaab", season=2027, week=None, home_team="Home", away_team="Away",
+                          start_time=NOW, status="scheduled")
+        session.add(basketball)
+        session.flush()
+        original = session.get(ProviderGameLink, graph["link"])
+        link = ProviderGameLink(provider=original.provider, league="ncaab", external_id=original.external_id,
+                                game_id=basketball.id, season=2027, home_identity="Home",
+                                away_identity="Away", fetched_at=NOW)
+        session.add(link)
+        session.flush()  # Same provider event ID is valid in a different league.
+        for row, field, value in (
+            (basketball, "league", "nba"), (original, "league", "nba"),
+            (session.get(RefreshRun, graph["run"]), "league", "nba"),
+            (link, "game_id", graph["game"]), (original, "external_id", ""),
+        ):
+            with pytest.raises(IntegrityError), session.begin_nested():
+                setattr(row, field, value)
+                session.flush()
+        duplicate = ProviderGameLink(provider=original.provider, league="ncaab", external_id=original.external_id,
+                                     game_id=basketball.id, season=2027, home_identity="Home",
+                                     away_identity="Away", fetched_at=NOW)
+        with pytest.raises(IntegrityError), session.begin_nested():
+            session.add(duplicate)
+            session.flush()
+        call = session.get(ProviderCallReservation, graph["call"])
+        call.estimated_cost = call.actual_cost = 0
+        session.commit()
+        assert session.get(Game, basketball.id).week is None
+        assert session.get(ProviderCallReservation, graph["call"]).estimated_cost == 0
+
+
+@pytest.mark.parametrize("table", ["games", "provider_game_links", "refresh_runs"])
+def test_basketball_downgrade_refused(migrated_database, table):
+    engine, config = migrated_database
+    with engine.begin() as connection:
+        if table == "games":
+            connection.execute(text("""INSERT INTO games
+                (id, league, season, home_team, away_team, start_time, status)
+                VALUES (:id, 'ncaab', 2027, 'Home', 'Away', :now, 'scheduled')"""),
+                {"id": uuid4(), "now": NOW})
+        elif table == "refresh_runs":
+            bucket = uuid4()
+            connection.execute(text("""INSERT INTO weekly_refresh_buckets (id, week_start, week_end)
+                VALUES (:id, :now, :end)"""), {"id": bucket, "now": NOW, "end": NOW + timedelta(days=7)})
+            connection.execute(text("""INSERT INTO refresh_runs (id, bucket_id, league, started_at, deadline_at)
+                VALUES (:id, :bucket, 'ncaab', :now, :end)"""),
+                {"id": uuid4(), "bucket": bucket, "now": NOW, "end": NOW + timedelta(seconds=45)})
+        else:
+            # A basketball link necessarily retains a basketball game through its composite FK.
+            connection.execute(text("""INSERT INTO games
+                (id, league, season, home_team, away_team, start_time, status)
+                VALUES (:id, 'ncaab', 2027, 'Home', 'Away', :now, 'scheduled')"""),
+                {"id": (game_id := uuid4()), "now": NOW})
+            connection.execute(text("""INSERT INTO provider_game_links
+                (id, provider, league, external_id, game_id, season, home_identity, away_identity, fetched_at)
+                VALUES (:id, 'odds', 'ncaab', 'event', :game, 2027, 'Home', 'Away', :now)"""),
+                {"id": uuid4(), "game": game_id, "now": NOW})
+    with pytest.raises(Exception, match="retained basketball data"):
+        command.downgrade(config, "0015")
+    with engine.connect() as connection:
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0016"
+        assert connection.scalar(text(f"SELECT count(*) FROM {table} WHERE league = 'ncaab'")) == 1
+
+
+@pytest.mark.parametrize("statement", [
+    "UPDATE games SET week = NULL",
+    "UPDATE provider_call_reservations SET estimated_cost = 0",
+])
+def test_unrepresentable_football_downgrade_refused(migrated_database, graph, statement):
+    engine, config = migrated_database
+    with engine.begin() as connection:
+        connection.execute(text(statement))
+    with pytest.raises(Exception, match="not representable"):
+        command.downgrade(config, "0015")
     command.check(config)

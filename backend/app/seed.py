@@ -79,6 +79,10 @@ def seed_demo(engine: Engine, games: list[Game]) -> int:
         for game in games:
             # PostgreSQL arbitrates concurrent seeders; preserve an existing game's entire graph.
             values = {column.name: getattr(game, column.name) for column in Game.__table__.columns if column.name not in {"created_at", "updated_at"}}
+            # Defaults apply at INSERT time, so an unsaved legacy football
+            # fixture has no league yet. Omit it rather than inserting NULL.
+            if values["league"] is None:
+                del values["league"]
             game_id = session.scalar(insert(Game).values(**values).on_conflict_do_nothing(index_elements=[Game.id]).returning(Game.id))
             if game_id is None:
                 continue

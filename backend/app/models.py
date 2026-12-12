@@ -21,6 +21,9 @@ class Timestamps:
 class Game(Timestamps, Base):
     __tablename__ = "games"
     __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_games_league"),
+        UniqueConstraint("id", "league", name="uq_games_id_league"),
+        Index("ix_games_league_start_time", "league", "start_time"),
         CheckConstraint("status IN ('scheduled', 'in_progress', 'completed', 'canceled')", name="ck_games_status"),
         CheckConstraint("home_score >= 0", name="ck_games_home_score"),
         CheckConstraint("away_score >= 0", name="ck_games_away_score"),
@@ -28,7 +31,8 @@ class Game(Timestamps, Base):
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     season: Mapped[int] = mapped_column(Integer)
-    week: Mapped[int] = mapped_column(Integer)
+    league: Mapped[str] = mapped_column(String(16), default="ncaaf", server_default="ncaaf")
+    week: Mapped[int | None] = mapped_column(Integer)
     home_team: Mapped[str] = mapped_column(String(255))
     away_team: Mapped[str] = mapped_column(String(255))
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
@@ -423,6 +427,7 @@ class RefreshRun(Timestamps, Base):
     """Durable ownership and safe stage summaries; never store keys/raw responses."""
     __tablename__ = "refresh_runs"
     __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_refresh_runs_league"),
         UniqueConstraint("generation", name="uq_refresh_run_generation"),
         CheckConstraint("generation > 0", name="ck_refresh_run_generation"),
         CheckConstraint("status IN ('reserved', 'running', 'succeeded', 'partial_failure', 'failed', 'abandoned', 'rejected')", name="ck_refresh_run_status"),
@@ -432,6 +437,7 @@ class RefreshRun(Timestamps, Base):
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     bucket_id: Mapped[UUID] = mapped_column(ForeignKey("weekly_refresh_buckets.id", ondelete="RESTRICT"), index=True)
+    league: Mapped[str] = mapped_column(String(16), default="ncaaf", server_default="ncaaf")
     # Database-issued monotonic fence; advisory-lock ownership is enforced in BE-07.
     generation: Mapped[int] = mapped_column(BigInteger, Identity())
     status: Mapped[str] = mapped_column(String(32), server_default="reserved")
@@ -476,7 +482,7 @@ class ProviderQuotaPeriod(Timestamps, Base):
 class ProviderCallReservation(Timestamps, Base):
     __tablename__ = "provider_call_reservations"
     __table_args__ = (
-        CheckConstraint("estimated_cost > 0 AND (actual_cost IS NULL OR actual_cost >= 0)", name="ck_provider_call_cost"),
+        CheckConstraint("estimated_cost >= 0 AND (actual_cost IS NULL OR actual_cost >= 0)", name="ck_provider_call_cost"),
         CheckConstraint("status IN ('reserved', 'dispatched', 'succeeded', 'failed', 'unknown', 'released')", name="ck_provider_call_status"),
         CheckConstraint("http_status IS NULL OR http_status BETWEEN 100 AND 599", name="ck_provider_call_http"),
     )
@@ -527,14 +533,18 @@ class TeamAlias(Timestamps, Base):
 class ProviderGameLink(Timestamps, Base):
     __tablename__ = "provider_game_links"
     __table_args__ = (
-        UniqueConstraint("provider", "external_id", name="uq_provider_game_identity"),
+        UniqueConstraint("provider", "league", "external_id", name="uq_provider_game_identity"),
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_provider_game_links_league"),
+        ForeignKeyConstraint(["game_id", "league"], ["games.id", "games.league"],
+                             name="fk_provider_game_links_game_league", ondelete="RESTRICT"),
         CheckConstraint("provider IN ('cfbd', 'odds')", name="ck_provider_game_provider"),
         CheckConstraint("length(trim(external_id)) > 0", name="ck_provider_game_external_id"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     provider: Mapped[str] = mapped_column(String(16))
     external_id: Mapped[str] = mapped_column(String(128))
-    game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), index=True)
+    game_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    league: Mapped[str] = mapped_column(String(16), default="ncaaf", server_default="ncaaf")
     season: Mapped[int] = mapped_column(Integer)
     week: Mapped[int | None] = mapped_column(Integer)
     season_type: Mapped[str | None] = mapped_column(String(32))
