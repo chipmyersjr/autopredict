@@ -204,7 +204,7 @@ table {max-width:100%}
 /* Shared Design 8 application shell and stored Games view. */
 :root { color: #253448; background: #f5f7fa; font-size: 15px; line-height: 1.55; }
 .app-frame { max-width: 960px; margin: auto; padding: 24px; }
-.app-shell { border: 1px solid #c8d5df; border-radius: 10px; overflow: hidden; background: white; box-shadow: 0 8px 24px #142b4010; }
+.app-shell { border: 1px solid #c8d5df; border-radius: 10px; overflow: hidden; background: white; box-shadow: 0 8px 24px #142b4010; font-synthesis: auto; }
 .appbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; background: #142b40; color: white; }
 .appbar strong { font-size: 18px; }
 .appbar label { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -231,7 +231,7 @@ table {max-width:100%}
 .team-row b, .team-row > :last-child:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .team-row > span:last-child { color: #64748b; font-size: 13px; }
 .stored-note { color: #64748b; font-size: 13px; }
-.games-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.games-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; margin-bottom: 8px; }
 .games-actions .history-button { font-weight: 400; background: white; border-color: #bccbd7; color: #253448; }
 .app-shell :is(button, select, input, a, summary):focus-visible { outline: 3px solid #77b5a7; outline-offset: 2px; }
 @media (max-width: 600px) {
