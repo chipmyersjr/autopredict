@@ -14,9 +14,12 @@ MAX_SEARCHES_PER_GAME = 10
 
 class RefreshRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    league: Literal["ncaaf", "ncaab"] = "ncaaf"
 
 
 class RefreshResponse(BaseModel):
+    league: Literal["ncaaf", "ncaab"] = "ncaaf"
+    stage_outcomes: dict = Field(default_factory=dict)
     success: bool
     reason: Literal["refreshed", "no_games", "partial_failure", "provider_failure",
                     "weekly_limit", "sunday_reserve", "cooldown", "provider_budget",

@@ -32,13 +32,13 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
   - Validation: Test malformed pairs, bookmaker changes, repeated finals, corrected scores, previous-week results, missing finals and football quote isolation.
   - Completion notes: Implemented basketball spread persistence using shared quote handling and explicit final-score updates with result-change audits. Added controlled regression coverage. Checks: 109 passed, 64 PostgreSQL tests skipped; whitespace passed. Docker access denied, so disposable PostgreSQL verification remains for the runner. Protected files and Git state were left untouched. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/basketball_import.py, backend/app/odds_import.py, backend/tests/test_basketball_import.py, progress/8_1_ncaa_basketball_ingress/backend/plan.md, ralph/ncaa-basketball-backend.progress.json. Logs: .git/ralph/dfee48701057c620/BE-03-004.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
-- [ ] BE-04 — Dispatch through shared refresh admission
-  - Status: not_started
+- [x] BE-04 — Dispatch through shared refresh admission
+  - Status: complete
   - Scope: Extend POST /games/refresh with optional league defaulting to ncaaf. Dispatch football through its existing pipeline. For ncaab call /v4/sports/basketball_ncaab events, scores (daysFrom=3) and odds (us, spreads, decimal). Reserve 0/2/1 estimated credits respectively and reconcile actual costs.
   - Dependencies: BE-03.
   - Acceptance criteria: Return league, stage outcomes and existing status/limits. Both leagues share 20 weekly attempts, two Sunday reserve attempts, 60-second cooldown, 45-second deadline and 450-credit ceiling. Invalid leagues dispatch nothing.
   - Validation: Test concurrent cross-league admission, zero-cost audit, quota headers, timeout and partial failure with a fake transport.
-  - Completion notes: Pending.
+  - Completion notes: Implemented league-aware refresh dispatch through shared admission, basketball stages with 0/2/1 estimated credits, quota reconciliation, and league/stage response fields. Added controlled regression tests. Local checks: 43 passed, 53 PostgreSQL tests skipped; whitespace and compilation passed. Docker access denied; runner verification required. Protected files and Git state left untouched. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/basketball_import.py, backend/app/ingress.py, backend/app/main.py, backend/app/refresh.py, backend/app/refresh_admission.py, backend/app/routes.py, backend/app/schemas.py, backend/tests/test_basketball_refresh.py, backend/tests/test_ingress_api.py, progress/8_1_ncaa_basketball_ingress/backend/plan.md, ralph/ncaa-basketball-backend.progress.json. Logs: .git/ralph/dfee48701057c620/BE-04-005.*. BE-06 remains open for the setup lead to run the credentialed provider smoke test and record evidence.
 
 - [ ] BE-05 — Scope reads, simulation and reporting
   - Status: not_started
@@ -79,4 +79,11 @@ Add basketball discovery, spread and score ingestion to the existing simulator a
 - Completed tasks: BE-03.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Implemented basketball spread persistence using shared quote handling and explicit final-score updates with result-change audits. Added controlled regression coverage. Checks: 109 passed, 64 PostgreSQL tests skipped; whitespace passed. Docker access denied, so disposable PostgreSQL verification remains for the runner. Protected files and Git state were left untouched.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 21:40 UTC — BE-04 Ralph execution
+
+- Completed tasks: BE-04.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Implemented league-aware refresh dispatch through shared admission, basketball stages with 0/2/1 estimated credits, quota reconciliation, and league/stage response fields. Added controlled regression tests. Local checks: 43 passed, 53 PostgreSQL tests skipped; whitespace and compilation passed. Docker access denied; runner verification required. Protected files and Git state left untouched.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

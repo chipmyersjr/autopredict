@@ -10,6 +10,8 @@ from sqlalchemy import select
 from app.cfbd_import import identity, name, timestamp
 from app.ingress import PACIFIC, ProviderError
 from app.models import Game, GameResultChange, ProviderGameLink, QuoteObservation
+from app.odds_import import OddsImporter, quota_metadata
+from app.refresh_admission import AdmissionRejected
 
 
 def completed_scores(row):
@@ -48,6 +50,36 @@ def normalize(row):
 class BasketballImporter:
     def __init__(self, owner):
         self.owner = owner
+
+    async def run_stage(self, clients, stage, window):
+        """Each stage has independent admission, accounting and durable writes."""
+        try:
+            call = self.owner.reserve_call("odds", "basketball/" + stage,
+                cost={"events": 0, "scores": 2, "odds": 1}[stage],
+                configured=clients.odds_configured)
+            self.owner.dispatch(call)
+            try:
+                rows, headers = await clients.basketball(stage, window)
+            except ProviderError as error:
+                self.owner.finish_call(call, succeeded=False, http_status=error.status,
+                    **quota_metadata(error.quota, self.owner.clock()))
+                raise
+            self.owner.finish_call(call, succeeded=True,
+                **quota_metadata(headers, self.owner.clock()))
+            if stage == "scores":
+                outcome = self.apply_scores(rows)
+            elif stage == "odds":
+                outcome = OddsImporter(self.owner, clients, league="ncaab").apply(rows, window)
+            else:
+                outcome = self.apply(rows, window)
+        except (ProviderError, AdmissionRejected) as error:
+            outcome = dict(status="quota-blocked" if isinstance(error, AdmissionRejected) else "failed",
+                           reason=error.reason)
+            if isinstance(error, AdmissionRejected) and error.retry_at is not None:
+                outcome["retry_at"] = error.retry_at.isoformat()
+        with self.owner.transaction() as (_, run):
+            run.stage_outcomes = {**(run.stage_outcomes or {}), stage: outcome}
+        return outcome
 
     def apply_scores(self, rows, *, fetched_at=None):
         """Apply confirmed results independently of the discovery week.

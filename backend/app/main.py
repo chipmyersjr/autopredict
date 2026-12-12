@@ -40,7 +40,7 @@ async def invalid_request(request: Request, error: RequestValidationError):
     if request.url.path == "/api/games/refresh" and request.method == "POST":
         from app.refresh import RefreshService
         result = RefreshService(None, None).result("configuration_error")
-        result.body["message"] = "Refresh failed: invalid input; no parameters are accepted."
+        result.body["message"] = "Refresh failed: invalid input; league must be ncaaf or ncaab."
         return JSONResponse(status_code=422, content=result.body)
     from fastapi.exception_handlers import request_validation_exception_handler
     return await request_validation_exception_handler(request, error)

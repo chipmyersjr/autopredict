@@ -227,3 +227,15 @@ class ProviderClients:
             "commenceTimeFrom": window.start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "commenceTimeTo": window.end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         })
+
+    async def basketball(self, stage, window: WeekWindow):
+        if stage not in {"events", "scores", "odds"}:
+            raise ValueError("invalid_stage")
+        params = {"dateFormat": "iso"}
+        if stage == "scores":
+            params["daysFrom"] = 3
+        elif stage == "odds":
+            params.update(regions="us", markets="spreads", oddsFormat="decimal",
+                commenceTimeFrom=window.start.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                commenceTimeTo=window.end.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        return await self._get("odds", "/v4/sports/basketball_ncaab/" + stage, params)

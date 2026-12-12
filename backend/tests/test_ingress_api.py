@@ -41,7 +41,8 @@ def test_refresh_http_outcomes(api, kind, reason, changed):
     assert response.status_code == 200, response.text
     body = response.json()
     assert set(body) == {"success", "reason", "message", "remaining_refreshes",
-                         "reserved_for_sunday", "retry_at", "data_changed", "run_id"}
+                         "reserved_for_sunday", "retry_at", "data_changed", "run_id",
+                         "league", "stage_outcomes"}
     assert body["reason"] == reason
     assert body["success"] == (kind in {"success", "empty"})
     assert body["data_changed"] == changed
@@ -57,7 +58,7 @@ def test_refresh_http_outcomes(api, kind, reason, changed):
 
 def test_refresh_input_and_openapi(api):
     client, _, _, requests, _ = api
-    for kwargs in ({"json": {"week": 1}}, {"params": {"week": 1}},
+    for kwargs in ({"json": {"league": "nba"}}, {"json": {"week": 1}}, {"params": {"week": 1}},
                    {"content": "{", "headers": {"Content-Type": "application/json"}}):
         response = client.post("/api/games/refresh", **kwargs)
         assert response.status_code == 422
@@ -93,6 +94,10 @@ def test_missing_keys_http_handoff_spends_nothing(api, monkeypatch, sunday):
         body = response.json()
         run_ids.append(UUID(body["run_id"]))
         assert body == {
+            "league": "ncaaf", "stage_outcomes": {
+                "cfbd": {"status": "quota-blocked", "reason": "configuration_error",
+                         "applied": 0, "excluded": 0, "quarantined": 0},
+                "odds": {"status": "skipped-not-needed", "applied": 0, "quarantined": 0}},
             "success": False, "reason": "configuration_error",
             "message": "Refresh failed: provider credentials are missing or were rejected. "
                        "20 refreshes remaining this week."
@@ -245,6 +250,7 @@ def test_refresh_database_failure_envelope_and_health(monkeypatch):
         body = response.json()
         assert body == {
             "success": False, "reason": "database_unavailable",
+            "league": "ncaaf", "stage_outcomes": {},
             "message": "Refresh failed: database unavailable.",
             "remaining_refreshes": None, "reserved_for_sunday": 0,
             "retry_at": None, "data_changed": False, "run_id": None,

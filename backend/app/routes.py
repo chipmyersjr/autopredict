@@ -147,7 +147,7 @@ async def refresh_games(request: Request, response: Response,
         result.body["message"] = "Refresh failed: query parameters are not supported."
         response.status_code = 422
     else:
-        result = await service.run()
+        result = await service.run(league=body.league if body else "ncaaf")
         response.status_code = result.http_status
     return RefreshResponse.model_validate(result.body)
 

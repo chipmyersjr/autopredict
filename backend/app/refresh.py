@@ -9,6 +9,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.cfbd_import import CFBDImporter
+from app.basketball_import import BasketballImporter
 from app.ingress import PACIFIC, ProviderClients, current_week
 from app.models import Game, ProviderGameLink, ProviderQuotaPeriod, WeeklyRefreshBucket
 from app.odds_import import OddsImporter
@@ -43,9 +44,11 @@ class RefreshService:
         self.clock, self.transport = clock, transport
 
     def result(self, reason, *, remaining=None, retry_at=None, changed=False,
-               run_id=None, started=False):
+               run_id=None, started=False, league="ncaaf", stage_outcomes=None):
         reserved = min(2, remaining) if remaining is not None and self.clock().astimezone(PACIFIC).weekday() != 6 else 0
         message = MESSAGES[reason]
+        if reason == "no_games" and league == "ncaab":
+            message = "Refresh successful. No NCAA basketball games this week."
         if remaining is not None:
             message += f" {remaining} refreshes remaining this week."
         if reserved:
@@ -63,6 +66,7 @@ class RefreshService:
             success=reason in {"refreshed", "no_games"}, reason=reason, message=message,
             remaining_refreshes=remaining, reserved_for_sunday=reserved,
             retry_at=retry_at, data_changed=changed, run_id=run_id,
+            league=league, stage_outcomes=stage_outcomes or {},
         ))
 
     def remaining(self):
@@ -71,23 +75,26 @@ class RefreshService:
                 WeeklyRefreshBucket.week_start == current_week(self.clock()).start))
             return 20 - (used or 0)
 
-    async def run(self):
+    async def run(self, *, league="ncaaf"):
         """Cancellation ends work before releasing ownership; no detached writer.
 
         Dispatched but unanswered calls remain charged and become unknown. A
         process/connection loss is fenced and recovered by the next admission.
         """
+        if league not in ("ncaaf", "ncaab"):
+            raise ValueError("invalid_league")
         try:
-            with RefreshAdmission(self.engine, clock=self.clock).acquire() as owner:
-                return await self._run(owner)
+            with RefreshAdmission(self.engine, clock=self.clock).acquire(league=league) as owner:
+                return await self._run(owner, league)
         except AdmissionRejected as error:
-            return self.result(error.reason, remaining=self.remaining(), retry_at=error.retry_at)
+            return self.result(error.reason, remaining=self.remaining(), retry_at=error.retry_at, league=league)
         except (SQLAlchemyError, OwnershipLost):
             # Do not attempt writes through a lost owner or expose DB details.
-            return self.result("database_unavailable")
+            return self.result("database_unavailable", league=league)
 
-    async def _run(self, owner):
+    async def _run(self, owner, league):
         window = current_week(self.clock())
+        stage_names = ("events", "scores", "odds") if league == "ncaab" else ("cfbd", "odds")
         outcomes = {}
         interrupted = False
         try:
@@ -95,8 +102,13 @@ class RefreshService:
                 seconds = max(0, (run.deadline_at - self.clock()).total_seconds())
             async with asyncio.timeout(seconds):
                 async with ProviderClients(self.settings, transport=self.transport) as clients:
-                    outcomes["cfbd"] = await CFBDImporter(owner, clients).run(window)
-                    outcomes["odds"] = await OddsImporter(owner, clients).run(window)
+                    if league == "ncaab":
+                        importer = BasketballImporter(owner)
+                        for stage in stage_names:
+                            outcomes[stage] = await importer.run_stage(clients, stage, window)
+                    else:
+                        outcomes["cfbd"] = await CFBDImporter(owner, clients).run(window)
+                        outcomes["odds"] = await OddsImporter(owner, clients).run(window)
         except asyncio.CancelledError:
             interrupted = True
             raise
@@ -107,14 +119,15 @@ class RefreshService:
         finally:
             with owner.transaction(allow_expired=True) as (session, run):
                 stages = {**(run.stage_outcomes or {}), **outcomes}
-                for stage in ("cfbd", "odds"):
+                for stage in stage_names:
                     if stage not in stages:
                         stages[stage] = {"status": "failed", "reason": "provider_failure"}
                 changed, failures = run.data_changed, list(run.item_failures or [])
                 started = run.provider_started_at is not None
                 remaining = 20 - session.get(WeeklyRefreshBucket, run.bucket_id).accepted_attempts
                 has_games = session.scalar(select(Game.id).join(ProviderGameLink).where(
-                    ProviderGameLink.provider == "cfbd", Game.start_time >= window.start,
+                    ProviderGameLink.provider == ("odds" if league == "ncaab" else "cfbd"),
+                    Game.league == league, Game.start_time >= window.start,
                     Game.start_time < window.end).limit(1)) is not None
                 provider_retries = list(session.scalars(select(ProviderQuotaPeriod.retry_at).where(
                     ProviderQuotaPeriod.is_current, ProviderQuotaPeriod.retry_at > self.clock())))
@@ -134,10 +147,11 @@ class RefreshService:
             owner.finish(status=status, reason=reason, data_changed=changed,
                          stage_outcomes=stages, item_failures=failures)
         result = self.result(reason, remaining=remaining, retry_at=retry_at,
-                             changed=changed, run_id=owner.run_id, started=started)
+                             changed=changed, run_id=owner.run_id, started=started,
+                             league=league, stage_outcomes=stages)
         if reason == "partial_failure":
             for name, stage in stages.items():
-                label = "Games/results" if name == "cfbd" else "Spreads"
+                label = {"cfbd": "Games/results", "events": "Games", "scores": "Results", "odds": "Spreads"}[name]
                 if stage["status"] == "fetched-and-applied":
                     result.body["message"] += f" {label} updated."
                 elif stage["status"] != "skipped-not-needed":
