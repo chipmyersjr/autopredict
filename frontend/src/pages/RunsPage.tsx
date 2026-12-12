@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { League } from '../api/league'
 import { executionStateLabels, getRun, getRunBets, getRunExecution, getRuns, isUuid, RunApiError, settleRun, skipReasonLabels } from '../api/runs'
 import type { Bet, Run, RunExecution, SkipReason } from '../api/runs'
 import { getStrategies } from '../api/strategies'
@@ -33,14 +34,14 @@ function useStrategyNames() {
   }, [])
   return names
 }
-export function RunsPage() {
+export function RunsPage({ league }: { league: League }) {
   const [runs, setRuns] = useState<Run[] | null>(null), [error, setError] = useState<string | null>(null), [attempt, setAttempt] = useState(0)
   const names = useStrategyNames()
   useEffect(() => {
     const controller = new AbortController(); setRuns(null); setError(null)
-    getRuns(controller.signal).then(items => { if (!controller.signal.aborted) setRuns(items) }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Runs could not be loaded.') })
+    getRuns(controller.signal, league).then(items => { if (!controller.signal.aborted) setRuns(items) }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Runs could not be loaded.') })
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, league])
   return <main><header className="page-header"><p className="brand">AutoPredict / Simulations</p><h1>Runs</h1><p className="intro">Saved theoretical simulations and their Bet snapshots.</p></header>
     {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> : <ul className="history-list">{runs.map(run => <li key={run.id}><article className="state-panel">
       <h2><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a></h2>

@@ -24,7 +24,31 @@
     },
     "FE-02": {
       "title": "Connect global league selection and scoped data",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Build isolated Chromium image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/dashboard.ts",
+        "frontend/src/api/games.ts",
+        "frontend/src/api/league.ts",
+        "frontend/src/api/runs.ts",
+        "frontend/src/components/VersionComparison.tsx",
+        "frontend/src/pages/DashboardPage.tsx",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/RunsPage.tsx",
+        "frontend/tests/games.spec.ts",
+        "frontend/tests/ncaa-league.spec.ts",
+        "frontend/tests/refresh.spec.ts",
+        "progress/8_1_ncaa_basketball_ingress/front_end/plan.md",
+        "ralph/ncaa-basketball-frontend.progress.json"
+      ]
     },
     "FE-03": {
       "title": "Implement reference shell and Games cards",

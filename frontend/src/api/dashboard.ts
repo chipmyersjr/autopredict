@@ -1,4 +1,5 @@
 import type { Bet } from './runs'
+import type { League } from './league'
 import { readResults } from './results'
 import type { RunEvaluation } from './runs'
 
@@ -14,8 +15,9 @@ export interface Dashboard {
   win_count: number; loss_count: number; push_count: number; void_count: number
   recent_results: Bet[]; performance: PerformancePoint[]
 }
-export const getDashboard = (signal: AbortSignal, strategyId = '', versionId = '') => {
+export const getDashboard = (signal: AbortSignal, strategyId = '', versionId = '', league: League = 'ncaaf') => {
   const query = new URLSearchParams()
+  if (league !== 'ncaaf') query.set('league', league)
   if (strategyId) query.set('strategy_id', strategyId)
   if (versionId) query.set('strategy_version_id', versionId)
   return readResults<Dashboard>(`/dashboard${query.size ? `?${query}` : ''}`, signal, 'dashboard')

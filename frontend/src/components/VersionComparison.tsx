@@ -2,17 +2,18 @@ import { useEffect, useState } from 'react'
 import { getVersionComparison, type VersionComparison as Comparison } from '../api/dashboard'
 import { getRuns, type Run } from '../api/runs'
 import type { StrategyVersion } from '../api/strategies'
+import type { League } from '../api/league'
 import { EvaluationSummary } from './RunEvaluation'
 
-export default function VersionComparison({ strategy, versions }: { strategy: string; versions: StrategyVersion[] }) {
+export default function VersionComparison({ strategy, versions, league = 'ncaaf' }: { strategy: string; versions: StrategyVersion[]; league?: League }) {
   const [baseline, setBaseline] = useState(''), [candidate, setCandidate] = useState(''), [source, setSource] = useState('')
   const [runs, setRuns] = useState<Run[]>([]), [data, setData] = useState<Comparison | null>(null)
   const [error, setError] = useState(''), [runError, setRunError] = useState(false), [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController(); setRunError(false)
-    getRuns(controller.signal).then(items => { if (!controller.signal.aborted) setRuns(items.filter(run => run.strategy_id === strategy && run.execution_status === 'completed')) }).catch(() => { if (!controller.signal.aborted) setRunError(true) })
+    getRuns(controller.signal, league).then(items => { if (!controller.signal.aborted) setRuns(items.filter(run => run.strategy_id === strategy && run.execution_status === 'completed')) }).catch(() => { if (!controller.signal.aborted) setRunError(true) })
     return () => controller.abort()
-  }, [strategy, attempt])
+  }, [strategy, attempt, league])
   const valid = !!baseline && !!candidate && !!source && baseline !== candidate
   useEffect(() => {
     const controller = new AbortController(); setData(null); setError('')

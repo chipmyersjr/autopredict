@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { League } from '../api/league'
 import { getDashboard, type Dashboard, type PerformancePoint } from '../api/dashboard'
 import { formatLine, formatRatio } from '../format'
 import { getStrategies, getConfigurations, type Strategy, type StrategyVersion } from '../api/strategies'
@@ -32,7 +33,7 @@ function Performance({ points }: { points: PerformancePoint[] }) {
   </>
 }
 
-export default function DashboardPage() {
+export default function DashboardPage({ league }: { league: League }) {
   const [data, setData] = useState<Dashboard | null>(null)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -64,13 +65,13 @@ export default function DashboardPage() {
   useEffect(() => {
     const controller = new AbortController()
     setData(null); setError('')
-    getDashboard(controller.signal, strategyId, versionId).then(value => {
+    getDashboard(controller.signal, strategyId, versionId, league).then(value => {
       if (!controller.signal.aborted) setData(value)
     }).catch((reason: unknown) => {
       if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Dashboard unavailable. Try again.')
     })
     return () => controller.abort()
-  }, [attempt, strategyId, versionId])
+  }, [attempt, strategyId, versionId, league])
   return <main><h1>Dashboard</h1><p className="intro">Saved results across independent theoretical simulations.</p>
     <div className="form-grid"><div className="dashboard-filter">
       <label htmlFor="dashboard-strategy">Strategy</label><select id="dashboard-strategy" value={strategyId} onChange={event => {
@@ -112,6 +113,6 @@ export default function DashboardPage() {
           </li>)}</ol>}
         </section>
       </>}
-    {strategyId && <VersionComparison key={strategyId} strategy={strategyId} versions={versions} />}
+    {strategyId && <VersionComparison key={strategyId} strategy={strategyId} versions={versions} league={league} />}
   </main>
 }

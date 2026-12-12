@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { getGames, refreshGames } from '../api/games'
+import type { League } from '../api/league'
 import { getStrategies, getConfigurations } from '../api/strategies'
 import type { Strategy, StrategyVersion } from '../api/strategies'
 import type { Game } from '../api/games'
@@ -76,7 +77,7 @@ function GameCard({ game, selected, toggle, now }: { game: Game; selected: boole
   )
 }
 type State = { status: 'loading' } | { status: 'error' } | { status: 'success'; games: Game[] }
-export default function GamesPage() {
+export default function GamesPage({ league, autoSelect }: { league: League; autoSelect: boolean }) {
   const [state, setState] = useState<State>({ status: 'loading' })
   const [attempt, setAttempt] = useState(0)
   const [strategies, setStrategies] = useState<Strategy[] | null>(null)
@@ -107,7 +108,7 @@ export default function GamesPage() {
     previousStep.current = step
   }, [step])
   const [pending, setPending] = useState(false)
-  const initialized = useRef(false)
+  const initialized = useRef(!autoSelect)
   const [reviewChanged, setReviewChanged] = useState(false)
   const [now, setNow] = useState(Date.now())
   const refreshPending = useRef<AbortController | null>(null)
@@ -125,7 +126,7 @@ export default function GamesPage() {
     refreshPending.current = controller
     setRefreshing(true)
     try {
-      const result = await refreshGames(controller.signal)
+      const result = await refreshGames(controller.signal, league)
       if (controller.signal.aborted) return
       setRefreshMessage(result.message)
       if (result.data_changed) {
@@ -158,7 +159,7 @@ export default function GamesPage() {
   useEffect(() => {
     const controller = new AbortController()
     setState({ status: 'loading' })
-    getGames(controller.signal, 'current').then(games => {
+    getGames(controller.signal, 'current', league).then(games => {
       if (!controller.signal.aborted) {
         if (!initialized.current) {
           // An empty week may later acquire games through explicit Refresh.
@@ -173,7 +174,7 @@ export default function GamesPage() {
       if (!controller.signal.aborted) setState({ status: 'error' })
     })
     return () => controller.abort()
-  }, [attempt])
+  }, [attempt, league])
   useEffect(() => {
     if (state.status !== 'success') return
     const eligible = new Set(state.games.filter(game => !unavailableReason(game, now)).map(game => game.id))

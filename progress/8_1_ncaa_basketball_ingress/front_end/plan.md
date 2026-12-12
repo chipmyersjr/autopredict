@@ -16,13 +16,13 @@ Make league selection persistent across the application and match the basketball
   - Validation: Run python3 scripts/ralph_browser_check.py and verify a deliberate fixture mismatch fails and leaves inspectable artifacts.
   - Completion notes: Added baseline setup checks and verification notes, preserving approved images and runner configuration. Whitespace and tracked-baseline checks passed. Browser execution requires runner verification because Node/npm are unavailable and Docker access is denied. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed; Confirm approved reference files are present passed. Files: frontend/tests/ncaa-baseline-setup.md, frontend/tests/ncaa-visual-setup.spec.ts, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-01-003.*.
 
-- [ ] FE-02 — Connect global league selection and scoped data
-  - Status: not_started
+- [x] FE-02 — Connect global league selection and scoped data
+  - Status: complete
   - Scope: Own selected league in App.tsx, persist it in local storage and default to football. Thread it through Games, Runs and Dashboard clients. On switch clear selections and league-bound detail, ignore stale reads and refresh completions, and reload stored data. Keep Strategies shared.
   - Dependencies: BE-05 contract. FE-01 before Ralph execution.
   - Acceptance criteria: Switching or reloading never dispatches ingress. Explicit refresh targets the selected league and reports shared limits and stage failures.
   - Validation: Playwright-test persistence, rapid switches, delayed responses and in-flight refresh. Assert request payloads, filtered metrics and selection clearing.
-  - Completion notes: Pending.
+  - Completion notes: Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/App.tsx, frontend/src/api/dashboard.ts, frontend/src/api/games.ts, frontend/src/api/league.ts, frontend/src/api/runs.ts, frontend/src/components/VersionComparison.tsx, frontend/src/pages/DashboardPage.tsx, frontend/src/pages/GamesPage.tsx, frontend/src/pages/RunsPage.tsx, frontend/tests/games.spec.ts, frontend/tests/ncaa-league.spec.ts, frontend/tests/refresh.spec.ts, progress/8_1_ncaa_basketball_ingress/front_end/plan.md, ralph/ncaa-basketball-frontend.progress.json. Logs: .git/ralph/99c070b917939b7f/FE-02-004.*.
 
 - [ ] FE-03 — Implement reference shell and Games cards
   - Status: not_started
@@ -57,4 +57,11 @@ Make league selection persistent across the application and match the basketball
 - Completed tasks: FE-01.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed; Confirm approved reference files are present passed.
 - Completion notes: Added baseline setup checks and verification notes, preserving approved images and runner configuration. Whitespace and tracked-baseline checks passed. Browser execution requires runner verification because Node/npm are unavailable and Docker access is denied.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-12 22:05 UTC — FE-02 Ralph execution
+
+- Completed tasks: FE-02.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Build isolated Chromium image passed; Frontend build and controlled Playwright suite passed.
+- Completion notes: Implemented persistent global league selection, scoped Games/Runs/Dashboard requests, selection and detail clearing, and stale-response isolation. Added Playwright coverage and updated refresh payload assertions. Whitespace check passed; build/browser verification requires the runner because Node/npm are unavailable and Docker access is denied. No progress or Git operations performed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

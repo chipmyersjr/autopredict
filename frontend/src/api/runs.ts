@@ -1,5 +1,6 @@
 import type { Decision, StrategyVersion } from './strategies'
 import { readResults } from './results'
+import type { League } from './league'
 export type SkipReason = 'game_not_scheduled' | 'kickoff_reached' | 'spread_unavailable' |
   'agent_unavailable' | 'research_failed' | 'invalid_agent_decision' | 'quote_changed'
 export interface SkippedGame { game_id: string; reason: SkipReason }
@@ -90,7 +91,7 @@ async function read<T>(path: string, signal: AbortSignal, intent?: PendingRun, p
   }
   return response.json()
 }
-export const getRuns = (signal: AbortSignal) => read<Run[]>('/runs', signal)
+export const getRuns = (signal: AbortSignal, league: League = 'ncaaf') => read<Run[]>(`/runs${league === 'ncaaf' ? '' : `?league=${league}`}`, signal)
 export const getRun = (id: string, signal: AbortSignal) => read<Run>(`/runs/${encodeURIComponent(id)}`, signal)
 export const getRunBets = (id: string, signal: AbortSignal) => read<Bet[]>(`/runs/${encodeURIComponent(id)}/bets`, signal)
 export interface MetricRatio { numerator: number; denominator: number; value: number | null }
