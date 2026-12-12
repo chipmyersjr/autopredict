@@ -1,0 +1,53 @@
+# NCAA basketball ingress — frontend plan
+
+Area status: `not_started`
+
+## Objective
+
+Make league selection persistent across the application and match the basketball Games reference at desktop and mobile sizes. Follow [Design 8](../../../design/8_1_ncaa_basketball_ingress.html), [existing ingress](../../../design/3_game_info_ingress.html) and [shared strategies](../../../design/4_shared_strategies.html).
+
+## Tasks
+
+- [ ] FE-01 — Prepare Ralph visual checks before the implementation loop
+  - Status: not_started
+  - Scope: Add Design 8 HTML and approved desktop/mobile PNGs to Ralph context. Capture reference mode ?reference=1&league=ncaab&page=Games at #visual-reference in the test container. Obtain owner approval for environment-matched baselines. Wire tests/ncaa-games-visual.spec.ts into scripts/ralph_browser_check.py and retain actuals, expectations and failure diffs on the host.
+  - Dependencies: None. Setup/lead responsibility.
+  - Acceptance criteria: Runner and approved references are ready before Ralph starts. Task agents leave runner configuration and baselines under setup/lead control.
+  - Validation: Run python3 scripts/ralph_browser_check.py and verify a deliberate fixture mismatch fails and leaves inspectable artifacts.
+  - Completion notes: Pending.
+
+- [ ] FE-02 — Connect global league selection and scoped data
+  - Status: not_started
+  - Scope: Own selected league in App.tsx, persist it in local storage and default to football. Thread it through Games, Runs and Dashboard clients. On switch clear selections and league-bound detail, ignore stale reads and refresh completions, and reload stored data. Keep Strategies shared.
+  - Dependencies: BE-05 contract. FE-01 before Ralph execution.
+  - Acceptance criteria: Switching or reloading never dispatches ingress. Explicit refresh targets the selected league and reports shared limits and stage failures.
+  - Validation: Playwright-test persistence, rapid switches, delayed responses and in-flight refresh. Assert request payloads, filtered metrics and selection clearing.
+  - Completion notes: Pending.
+
+- [ ] FE-03 — Implement reference shell and Games cards
+  - Status: not_started
+  - Scope: Use React/TypeScript and shared CSS for shell, league selector, status pills, cards and refresh toolbar. Center a 960px shell with navy header, right selector, separate tabs, gray canvas and white cards. Use system UI 15px, titles 22px, #142b40/#176451/#f5f7fa/#dce4eb, 9px corners, 14–16px padding, 10px gaps and subtle shadows. Align spread and price columns. Give the shell a stable test ID.
+  - Dependencies: FE-02.
+  - Acceptance criteria: Render games and refresh independently of strategy selection. Basketball shows season and tipoff, football week and kickoff. Show scores, unavailable spreads, missing finals and stored history. At 390px controls wrap, odds remain readable and keyboard focus is visible.
+  - Validation: Run cd frontend && npm run build and inspect both viewport sizes with the FE-05 fixtures.
+  - Completion notes: Pending.
+
+- [ ] FE-04 — Exercise both leagues through the existing run flow
+  - Status: not_started
+  - Scope: Keep strategy/version selection and guided run creation available from Games for both leagues. Adapt detail and history views to league and nullable week.
+  - Dependencies: FE-02 and FE-03, BE-05.
+  - Acceptance criteria: Any existing strategy/version works with eligible basketball games. Switching clears previous selections. Runs, saved bets, manual settlement and dashboard evaluation remain consistent for each league.
+  - Validation: Extend guided-creation, runs, settlement and dashboard Playwright coverage with a shared strategy and games from both leagues. Run the existing live browser regression with python3 scripts/ralph_browser_check.py --live.
+  - Completion notes: Pending.
+
+- [ ] FE-05 — Gate desktop and mobile visual acceptance
+  - Status: not_started
+  - Scope: Capture actual Chromium UI at 1280×900 and 390×844, DPR 1, fixed clock/fonts and America/Los_Angeles. Match the design fixture: 18 shared refreshes, Kentucky/Duke ±4.5 and UCLA/Gonzaga ±6.5 (first team positive), decimal 1.91, Sat/Sun 4 PM, stored missing final. Capture football switch, shared Strategies, empty/error/loading and existing run flow too.
+  - Dependencies: FE-01 through FE-04.
+  - Acceptance criteria: Compare the equivalent app shell crop to both approved basketball baselines via toHaveScreenshot with maxDiffPixelRatio 0.02 and no masking of core UI. Review hierarchy and mobile fit side by side. Failed comparisons block completion. Intentional deviations require CHIP approval.
+  - Validation: Run cd frontend && npm test -- tests/ncaa-games-visual.spec.ts then python3 scripts/ralph_browser_check.py from repository root. Record functional results and retained screenshot/diff paths. Never regenerate expected images from app output.
+  - Completion notes: Pending.
+
+## Loop log
+
+- 2026-12-12 — Planning only. Completed task IDs: none. Checked task scope against Design 8 and existing repository entry points. Implementation validation pending. Start with FE-01. Environment-matched reference approval is required before the Ralph implementation loop.

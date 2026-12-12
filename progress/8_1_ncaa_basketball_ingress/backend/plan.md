@@ -1,0 +1,61 @@
+# NCAA basketball ingress — backend plan
+
+Area status: `not_started`
+
+## Objective
+
+Add basketball discovery, spread and score ingestion to the existing simulator and preserve the football pipeline. Follow [Design 8](../../../design/8_1_ncaa_basketball_ingress.html), [existing ingress](../../../design/3_game_info_ingress.html) and [shared strategies](../../../design/4_shared_strategies.html).
+
+## Tasks
+
+- [ ] BE-01 — Migrate existing ingress data
+  - Status: not_started
+  - Scope: Update models and Alembic migration. Backfill games, provider links and refresh runs to ncaaf. Constrain league to ncaaf/ncaab, allow null game week, index (league, start_time), make (id, league) a game key and enforce the composite game FK and (provider, league, external_id) link uniqueness. Permit zero estimated reservation cost.
+  - Dependencies: None.
+  - Acceptance criteria: Existing IDs, quote snapshots, runs and shared accounting survive upgrade. Downgrade refuses destructive conversion when basketball data exists.
+  - Validation: Exercise a populated football upgrade, constraint violations, football-only downgrade and basketball downgrade guard.
+  - Completion notes: Pending.
+
+- [ ] BE-02 — Normalize basketball provider events
+  - Status: not_started
+  - Scope: Add a basketball importer using the existing Odds API key. Upsert events and eligible odds rows by provider event ID. Apply Monday–Sunday Pacific boundaries locally, set week null and use season ending year with July 1 rollover.
+  - Dependencies: BE-01.
+  - Acceptance criteria: Games without odds persist. Replays and same-ID reschedules preserve identity. Conflicting participants are quarantined. Missing events do not cancel games.
+  - Validation: Fixture-test duplicate responses, conflicting teams, odds-only discovery, reschedules and Pacific week/season boundaries.
+  - Completion notes: Pending.
+
+- [ ] BE-03 — Persist spread and result updates
+  - Status: not_started
+  - Scope: Reuse paired-book selection, quote history and result-change logging. Accept explicit completed scores for known games, including previous-week games. Activate paired spreads only for future scheduled games.
+  - Dependencies: BE-02.
+  - Acceptance criteria: Successful odds snapshots deactivate unavailable quotes within basketball scope. Failed fetches preserve saved data. Incomplete or missing scores leave games and bets unresolved until confirmed results and manual settlement.
+  - Validation: Test malformed pairs, bookmaker changes, repeated finals, corrected scores, previous-week results, missing finals and football quote isolation.
+  - Completion notes: Pending.
+
+- [ ] BE-04 — Dispatch through shared refresh admission
+  - Status: not_started
+  - Scope: Extend POST /games/refresh with optional league defaulting to ncaaf. Dispatch football through its existing pipeline. For ncaab call /v4/sports/basketball_ncaab events, scores (daysFrom=3) and odds (us, spreads, decimal). Reserve 0/2/1 estimated credits respectively and reconcile actual costs.
+  - Dependencies: BE-03.
+  - Acceptance criteria: Return league, stage outcomes and existing status/limits. Both leagues share 20 weekly attempts, two Sunday reserve attempts, 60-second cooldown, 45-second deadline and 450-credit ceiling. Invalid leagues dispatch nothing.
+  - Validation: Test concurrent cross-league admission, zero-cost audit, quota headers, timeout and partial failure with a fake transport.
+  - Completion notes: Pending.
+
+- [ ] BE-05 — Scope reads, simulation and reporting
+  - Status: not_started
+  - Scope: Extend GET /games, /runs and /dashboard with validated league defaulting to football. Preserve current-window and stored-history reads. Expose game league, nullable week and result availability. Derive run league from associated games at creation and on detail reads.
+  - Dependencies: BE-01 through BE-04.
+  - Acceptance criteria: Mixed runs are rejected before persistence. Both leagues use existing strategies and versions. Dashboard totals and evaluation use only selected-league runs. Detail reads and manual settlement use stored lines and confirmed scores without provider calls.
+  - Validation: API-test omitted, valid and invalid leagues, mixed selections, and two leagues sharing one strategy. Exercise basketball run creation and settlement plus football regressions.
+  - Completion notes: Pending.
+
+- [ ] BE-06 — Verify provider compatibility and regressions
+  - Status: not_started
+  - Scope: Run backend regression tests and one manual basketball refresh through normal admission with configured credentials. Record endpoint statuses, response shapes, costs, counts and saved-game reads without secrets.
+  - Dependencies: BE-05.
+  - Acceptance criteria: Football ingress, evaluation and settlement pass. Real responses fit importer assumptions. Document any unavailable live cases alongside fixture coverage. Backlog: historical score recovery via a secondary provider for finals outside the three-day window.
+  - Validation: Run the backend suite, inspect the smoke refresh ledger and stage outcomes, and verify stored history for unresolved games.
+  - Completion notes: Pending.
+
+## Loop log
+
+- 2026-12-12 — Planning only. Completed task IDs: none. Checked task scope against Design 8 and existing repository entry points. Implementation validation pending. No planning blockers. Start with BE-01.
