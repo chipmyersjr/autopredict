@@ -1,6 +1,6 @@
 # BasketballExpert — backend plan
 
-Area status: `in_progress`
+Area status: `complete`
 
 ## Objective and authority
 
@@ -50,13 +50,13 @@ Add BasketballExpert to the existing agent engine with independent version histo
   - Validation: Extend strategy-version, reflection, evaluation, agent-persistence and worker integration tests using disposable PostgreSQL and controlled providers; verify no external credentials or paid calls are required.
   - Completion notes: Corrected the controlled Brave fixture to use SecretStr, resolving the reported failure. Existing integration coverage checks strategy isolation and shared search accounting. Syntax and whitespace checks pass. Docker access is denied; PostgreSQL regression execution remains with the runner. No progress files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/tests/test_basketball_isolation.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-04-007.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] BE-05 — Validate upgrade and standard initialization end to end
-  - Status: not_started
+- [x] BE-05 — Validate upgrade and standard initialization end to end
+  - Status: complete
   - Scope: Exercise fresh initialization and upgrade from the prior schema with retained football/random data; update existing operational documentation to identify the third seeded strategy and migration-then-seed procedure.
   - Dependencies: BE-04.
   - Acceptance criteria: Standard initialization exposes three strategies and basketball V1, reseeding preserves saved versions/runs, readiness recognizes the new head, and the frontend can consume existing APIs without new response fields. No new tables, providers or league mapping are introduced.
   - Validation: Run the backend regression suite with `RUN_POSTGRES_TESTS=1` in the configured backend environment and an isolated upgrade/seed smoke test. Record actual results and any environment limitations; mocked inference does not establish live model quality.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Fixed fresh initialization coverage to seed the required local user and verify reseeding preserves users, strategies and versions. Whitespace and syntax checks passed. Docker access is denied and local pytest is unavailable; PostgreSQL regressions await runner verification. No Git operations or protected-file edits performed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: README.md, backend/tests/test_basketball_initialization.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-05-009.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 ## Loop log
 
@@ -88,4 +88,11 @@ Add BasketballExpert to the existing agent engine with independent version histo
 - Completed tasks: BE-04.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Corrected the controlled Brave fixture to use SecretStr, resolving the reported failure. Existing integration coverage checks strategy isolation and shared search accounting. Syntax and whitespace checks pass. Docker access is denied; PostgreSQL regression execution remains with the runner. No progress files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-13 00:26 UTC — BE-05 Ralph execution
+
+- Completed tasks: BE-05.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Fixed fresh initialization coverage to seed the required local user and verify reseeding preserves users, strategies and versions. Whitespace and syntax checks passed. Docker access is denied and local pytest is unavailable; PostgreSQL regressions await runner verification. No Git operations or protected-file edits performed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
