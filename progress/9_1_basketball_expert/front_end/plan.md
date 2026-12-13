@@ -32,13 +32,13 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
   - Validation: Extend `strategy-manager.spec.ts`, `version-pinning.spec.ts`, `reflections.spec.ts` and guided-creation coverage at desktop/mobile sizes; verify keyboard selection and readable labels without redesigning the layout.
   - Completion notes: Displayed server strategy descriptions and added controlled basketball coverage for configuration, publication, history isolation, conflicts, reflections, version selection, and desktop/mobile keyboard flows. Whitespace check passed. Build/browser checks await the runner because npm is unavailable and Docker access is denied. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/pages/StrategiesPage.tsx, frontend/tests/guided-creation.spec.ts, frontend/tests/reflections.spec.ts, frontend/tests/strategy-manager.spec.ts, frontend/tests/support/basketball.ts, frontend/tests/version-pinning.spec.ts, progress/9_1_basketball_expert/front_end/plan.md, ralph/basketball-expert-frontend.progress.json. Logs: .git/ralph/8f4a555d89d27036/FE-02-002.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] FE-03 — Verify basketball Run execution and saved results
-  - Status: not_started
+- [x] FE-03 — Verify basketball Run execution and saved results
+  - Status: complete
   - Scope: Add a controlled basketball Run scenario through the existing progress, details, evaluation and history views, preserving supplied quotes and pinned version identity.
   - Dependencies: FE-02; backend BE-03 and BE-04 for real API acceptance.
   - Acceptance criteria: An NCAA basketball Run submits the explicitly chosen strategy/version and game IDs. Progress survives reopening; terminal details show saved pick, confidence and concise reasoning. Abstentions/skips and evaluation use existing labels and populations. Publishing a later version does not change the saved Run. League switches preserve existing run filtering and clear stale selection/detail state.
   - Validation: Extend existing agent execution, saved reasoning, version pinning and evaluation browser tests with controlled responses; retain football/random regressions and inspect desktop/mobile fit.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Added controlled desktop/mobile basketball Run coverage for explicit submission, reopened progress, saved picks/reasoning/quotes, abstention and skip evaluation, version pinning, and league-state clearing. Whitespace checks passed. Build/browser verification awaits the runner: npm is unavailable and Docker access is denied. Protected files and Git state were untouched. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/tests/basketball-run.spec.ts, progress/9_1_basketball_expert/front_end/plan.md, ralph/basketball-expert-frontend.progress.json. Logs: .git/ralph/8f4a555d89d27036/FE-03-006.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] FE-04 — Validate integration with seeded API and worker
   - Status: not_started
@@ -64,4 +64,11 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
 - Completed tasks: FE-02.
 - Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
 - Completion notes: Displayed server strategy descriptions and added controlled basketball coverage for configuration, publication, history isolation, conflicts, reflections, version selection, and desktop/mobile keyboard flows. Whitespace check passed. Build/browser checks await the runner because npm is unavailable and Docker access is denied.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-13 05:28 UTC — FE-03 Ralph execution
+
+- Completed tasks: FE-03.
+- Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
+- Completion notes: Added controlled desktop/mobile basketball Run coverage for explicit submission, reopened progress, saved picks/reasoning/quotes, abstention and skip evaluation, version pinning, and league-state clearing. Whitespace checks passed. Build/browser verification awaits the runner: npm is unavailable and Docker access is denied. Protected files and Git state were untouched.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
