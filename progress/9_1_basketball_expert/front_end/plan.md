@@ -1,6 +1,6 @@
 # BasketballExpert — frontend plan
 
-Area status: `not_started`
+Area status: `in_progress`
 
 ## Objective and authority
 
@@ -16,13 +16,13 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
 
 ## Tasks
 
-- [ ] FE-01 — Accept basketball identities in the API client
-  - Status: not_started
+- [x] FE-01 — Accept basketball identities in the API client
+  - Status: complete
   - Scope: Widen `frontend/src/api/strategies.ts` profile union and update controlled strategy fixtures to include both agents and Random Strategy.
   - Dependencies: None; backend contract is settled in the sibling plan.
   - Acceptance criteria: Three strategy records type-check and remain discriminated by strategy type. Existing endpoint paths and response shapes remain unchanged; no casts hide invalid profile config.
   - Validation: Run `npm run build` from `frontend`; extend existing client coverage where needed to exercise the basketball response.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Extended the API client profile union and controlled fixtures for BasketballExpert, football, and random strategies; added mocked client coverage. git diff --check passed. Build/browser execution is deferred to the runner because npm is unavailable and Docker access is denied. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/api/strategies.ts, frontend/tests/agent-clients.spec.ts, progress/9_1_basketball_expert/front_end/plan.md, ralph/basketball-expert-frontend.progress.json. Logs: .git/ralph/8f4a555d89d27036/FE-01-001.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] FE-02 — Verify basketball selection and configuration in existing views
   - Status: not_started
@@ -51,3 +51,10 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
 ## Loop log
 
 - 2026-12-12 — Planning only. Completed task IDs: none. Inspected Design 9 and supporting designs, current strategy client, data-driven Strategy Manager, guided Run integration and existing browser fixtures/specs. Checked dependencies against the sibling backend plan. No build or browser tests run for this documentation-only change. Blockers: none identified. Next: FE-01, then FE-02; real API acceptance follows backend delivery.
+
+### 2026-12-13 00:28 UTC — FE-01 Ralph execution
+
+- Completed tasks: FE-01.
+- Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
+- Completion notes: Extended the API client profile union and controlled fixtures for BasketballExpert, football, and random strategies; added mocked client coverage. git diff --check passed. Build/browser execution is deferred to the runner because npm is unavailable and Docker access is denied. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
