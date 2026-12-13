@@ -104,11 +104,10 @@ class PredictionLimits:
 
 
 class AgentPredictor:
-    def __init__(self, *, client, search, model: str, profile: str, limits=PredictionLimits(), snapshot=None):
+    def __init__(self, *, client, search, model: str, profile: str | None = None, limits=PredictionLimits(), snapshot=None):
         self.client = client
         self.search = search
         self.model = model
-        self.profile = load_profile(profile)
         self.limits = limits
         self.temperature = None
         self.snapshot = snapshot
@@ -124,6 +123,8 @@ class AgentPredictor:
             self.limits = PredictionLimits(model_turns=config.max_iterations,
                 search_calls=min(config.max_searches_per_game,
                                  config.max_searches_per_run if config.max_searches_per_run is not None else config.max_searches_per_game))
+        else:
+            self.profile = load_profile(profile)
 
     async def predict(self, input: PredictionInput) -> Prediction:
         try:
@@ -303,6 +304,5 @@ def get_predictor(strategy_type: str, config=None, *, rng=None, client=None, sea
     if strategy_type == "agent" and isinstance(config, dict) and "system_prompt" in config:
         if client is None or search is None or not model:
             raise ValueError("Agent dependencies are required")
-        return AgentPredictor(client=client, search=search, model=model,
-                              profile="FootballAnalysisExpert", snapshot=config)
+        return AgentPredictor(client=client, search=search, model=model, snapshot=config)
     raise ValueError("Unsupported strategy configuration")

@@ -34,13 +34,13 @@ Add BasketballExpert to the existing agent engine with independent version histo
   - Validation: Extend seed and strategy-version tests for direct seed, ORM/API creation, configured model propagation, historical migration compatibility and idempotency before/after publication.
   - Completion notes: Implemented profile-aware immutable V1 defaults and idempotent BasketballExpert CLI seeding. Added snapshot, model propagation, API/ORM creation, and reseeding regression coverage. Syntax and whitespace checks pass; Docker access denied and local pytest unavailable, so runtime verification remains with the runner. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/seed_strategy.py, backend/app/strategy_versions.py, backend/tests/test_strategy_versions.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-02-003.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] BE-03 — Execute basketball through pinned and legacy agent paths
-  - Status: not_started
+- [x] BE-03 — Execute basketball through pinned and legacy agent paths
+  - Status: complete
   - Scope: Update predictor construction so versioned runs never load a Markdown profile, while unversioned runs resolve their registered identity. Reuse the worker, provider adapters and persisted forecast contract.
   - Dependencies: BE-02.
   - Acceptance criteria: Mocked versioned basketball execution uses its pinned sections even after a later version is published; patching the profile loader to fail does not break versioned execution. Legacy basketball runs load the basketball profile. Supplied selection, confidence and concise reasoning persist with saved quote provenance; invalid output, retries and abstention retain existing behavior.
   - Validation: Extend predictor, forecast and durable worker tests with mocked Ollama/Brave responses; retain football, random and legacy regression coverage.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: BE-03 implementation is ready for independent verification. Corrected the regression test to expect failed status after invalid predictions exhaust retries. Syntax and whitespace checks pass; Docker access was denied, so runtime tests remain with the runner. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/predictors.py, backend/tests/test_forecasts.py, backend/tests/test_predictors.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-03-005.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] BE-04 — Verify strategy isolation and shared search accounting
   - Status: not_started
@@ -74,4 +74,11 @@ Add BasketballExpert to the existing agent engine with independent version histo
 - Completed tasks: BE-02.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: Implemented profile-aware immutable V1 defaults and idempotent BasketballExpert CLI seeding. Added snapshot, model propagation, API/ORM creation, and reseeding regression coverage. Syntax and whitespace checks pass; Docker access denied and local pytest unavailable, so runtime verification remains with the runner. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-13 00:02 UTC — BE-03 Ralph execution
+
+- Completed tasks: BE-03.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: BE-03 implementation is ready for independent verification. Corrected the regression test to expect failed status after invalid predictions exhaust retries. Syntax and whitespace checks pass; Docker access was denied, so runtime tests remain with the runner. No protected files or Git state changed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
