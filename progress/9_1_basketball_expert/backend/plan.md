@@ -42,13 +42,13 @@ Add BasketballExpert to the existing agent engine with independent version histo
   - Validation: Extend predictor, forecast and durable worker tests with mocked Ollama/Brave responses; retain football, random and legacy regression coverage.
   - Completion notes: BE-03 implementation is ready for independent verification. Corrected the regression test to expect failed status after invalid predictions exhaust retries. Syntax and whitespace checks pass; Docker access was denied, so runtime tests remain with the runner. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/app/predictors.py, backend/tests/test_forecasts.py, backend/tests/test_predictors.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-03-005.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] BE-04 — Verify strategy isolation and shared search accounting
-  - Status: not_started
+- [x] BE-04 — Verify strategy isolation and shared search accounting
+  - Status: complete
   - Scope: Add PostgreSQL integration coverage for basketball publication, evaluation, reflection and cross-agent research accounting through existing services.
   - Dependencies: BE-03.
   - Acceptance criteria: Basketball versions, parent references, predictions, reflection evidence and evaluations remain scoped to its strategy ID. Cross-strategy references are rejected. Football and basketball reservations share the existing provider budget and lock, including concurrent admission at the cap; adding basketball creates no separate allowance. Settlement and Brier populations preserve existing contracts.
   - Validation: Extend strategy-version, reflection, evaluation, agent-persistence and worker integration tests using disposable PostgreSQL and controlled providers; verify no external credentials or paid calls are required.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Corrected the controlled Brave fixture to use SecretStr, resolving the reported failure. Existing integration coverage checks strategy isolation and shared search accounting. Syntax and whitespace checks pass. Docker access is denied; PostgreSQL regression execution remains with the runner. No progress files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed. Files: backend/tests/test_basketball_isolation.py, progress/9_1_basketball_expert/backend/plan.md, ralph/basketball-expert-backend.progress.json. Logs: .git/ralph/003d7d50df3ba93f/BE-04-007.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] BE-05 — Validate upgrade and standard initialization end to end
   - Status: not_started
@@ -81,4 +81,11 @@ Add BasketballExpert to the existing agent engine with independent version histo
 - Completed tasks: BE-03.
 - Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
 - Completion notes: BE-03 implementation is ready for independent verification. Corrected the regression test to expect failed status after invalid predictions exhaust retries. Syntax and whitespace checks pass; Docker access was denied, so runtime tests remain with the runner. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-13 00:21 UTC — BE-04 Ralph execution
+
+- Completed tasks: BE-04.
+- Validation: Whitespace passed; Start sandbox database passed; Build backend dependencies passed; Backend regressions with disposable PostgreSQL databases passed.
+- Completion notes: Corrected the controlled Brave fixture to use SecretStr, resolving the reported failure. Existing integration coverage checks strategy isolation and shared search accounting. Syntax and whitespace checks pass. Docker access is denied; PostgreSQL regression execution remains with the runner. No progress files or Git state changed.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
