@@ -13,6 +13,7 @@ async function open(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/runs?league=ncaab', r => r.fulfill({ json: [] }))
   await page.route('**/api/strategies', r => r.fulfill({ json: [{ id: 'agent', name: 'Expert', type: 'agent', is_active: true }] }))
   await page.route('**/api/strategies/agent/{versions,configurations}', r => r.fulfill({ json: [{ id: 'v1', version_number: 1, description: 'Frozen baseline', config: {
     model: 'local-prediction-double', temperature: 0.2, max_searches_per_game: 0, max_searches_per_run: 0, min_confidence: 0, max_iterations: 10,
@@ -233,8 +234,11 @@ for (const width of [390, 1280]) test(`basketball reflection review stays scoped
     r.request().url().includes(basketballId) ? [basketballVersion()] : [footballVersion],
   }))
   await page.route('**/api/runs', r => r.fulfill({ json: [
-    { id: 'basketball-run', name: 'Basketball evidence', strategy_id: basketballId, strategy_version_id: basketballVersion().id, execution_status: 'completed' },
     { id: 'football-run', name: 'Football evidence', strategy_id: footballId, strategy_version_id: footballVersion.id, execution_status: 'completed' },
+  ] }))
+  await page.route('**/api/runs?league=ncaab', r => r.fulfill({ json: [
+    { id: 'basketball-run', name: 'Basketball evidence', strategy_id: basketballId, strategy_version_id: basketballVersion().id, execution_status: 'completed' },
+    { id: 'unfinished-basketball-run', strategy_id: basketballId, execution_status: 'running' },
   ] }))
   await page.route(`**/api/strategies/${basketballId}/reflections?*`, r => r.fulfill({ json: [saved] }))
   await page.route(`**/api/strategies/${footballId}/reflections?*`, r => r.fulfill({ json: [] }))

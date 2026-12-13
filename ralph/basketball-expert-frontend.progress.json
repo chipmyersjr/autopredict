@@ -1,7 +1,7 @@
 {
   "version": 1,
   "plan": "progress/9_1_basketball_expert/front_end/plan.md",
-  "area_status": "in_progress",
+  "area_status": "complete",
   "tasks": {
     "FE-01": {
       "title": "Accept basketball identities in the API client",
@@ -62,7 +62,25 @@
     },
     "FE-04": {
       "title": "Validate integration with seeded API and worker",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Fixed reflection Run discovery across both leagues while preserving strategy isolation; updated controlled regression coverage. Whitespace and fixture Python syntax checks pass. Build and browser checks await the runner because npm is unavailable and Docker access is denied. No Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed",
+        "Frontend build and real API/worker PostgreSQL browser acceptance passed"
+      ],
+      "files": [
+        "frontend/src/components/Reflections.tsx",
+        "frontend/tests/evaluation-flow-live.spec.ts",
+        "frontend/tests/reflections.spec.ts",
+        "frontend/tests/strategies-live.spec.ts",
+        "frontend/tests/support/live_backend.py",
+        "progress/9_1_basketball_expert/front_end/plan.md",
+        "ralph/basketball-expert-frontend.progress.json"
+      ]
     }
   }
 }
