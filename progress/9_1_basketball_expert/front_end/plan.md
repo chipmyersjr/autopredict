@@ -24,13 +24,13 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
   - Validation: Run `npm run build` from `frontend`; extend existing client coverage where needed to exercise the basketball response.
   - Completion notes: Extended the API client profile union and controlled fixtures for BasketballExpert, football, and random strategies; added mocked client coverage. git diff --check passed. Build/browser execution is deferred to the runner because npm is unavailable and Docker access is denied. No protected files or Git state changed. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/api/strategies.ts, frontend/tests/agent-clients.spec.ts, progress/9_1_basketball_expert/front_end/plan.md, ralph/basketball-expert-frontend.progress.json. Logs: .git/ralph/8f4a555d89d27036/FE-01-001.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
-- [ ] FE-02 — Verify basketball selection and configuration in existing views
-  - Status: not_started
+- [x] FE-02 — Verify basketball selection and configuration in existing views
+  - Status: complete
   - Scope: Exercise basketball in the guided Run picker and Strategy Manager, making only required integration corrections. Cover initial settings, version history, publishing and reflection review using current components.
   - Dependencies: FE-01; backend BE-02 for real API acceptance.
   - Acceptance criteria: BasketballExpert appears alongside both existing strategies with its server description. Selecting it loads basketball V1 sections and settings; changing strategy clears prior strategy content. Publishing creates a basketball version, preserves V1 and leaves football history unchanged. Unsaved-draft and conflict behavior remain intact. Both agents remain manually selectable under either league.
   - Validation: Extend `strategy-manager.spec.ts`, `version-pinning.spec.ts`, `reflections.spec.ts` and guided-creation coverage at desktop/mobile sizes; verify keyboard selection and readable labels without redesigning the layout.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Displayed server strategy descriptions and added controlled basketball coverage for configuration, publication, history isolation, conflicts, reflections, version selection, and desktop/mobile keyboard flows. Whitespace check passed. Build/browser checks await the runner because npm is unavailable and Docker access is denied. Independent checks: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed. Files: frontend/src/pages/StrategiesPage.tsx, frontend/tests/guided-creation.spec.ts, frontend/tests/reflections.spec.ts, frontend/tests/strategy-manager.spec.ts, frontend/tests/support/basketball.ts, frontend/tests/version-pinning.spec.ts, progress/9_1_basketball_expert/front_end/plan.md, ralph/basketball-expert-frontend.progress.json. Logs: .git/ralph/8f4a555d89d27036/FE-02-002.*. Controlled-provider automated acceptance only; live Ollama/Brave compatibility and prediction quality are not established.
 
 - [ ] FE-03 — Verify basketball Run execution and saved results
   - Status: not_started
@@ -57,4 +57,11 @@ Expose BasketballExpert through existing strategy selection, configuration, hist
 - Completed tasks: FE-01.
 - Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
 - Completion notes: Extended the API client profile union and controlled fixtures for BasketballExpert, football, and random strategies; added mocked client coverage. git diff --check passed. Build/browser execution is deferred to the runner because npm is unavailable and Docker access is denied. No protected files or Git state changed.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-13 00:33 UTC — FE-02 Ralph execution
+
+- Completed tasks: FE-02.
+- Validation: Whitespace passed; Start sandbox database passed; Build current backend and fixture dependencies passed; Build shared isolated browser image passed; Frontend build and controlled browser regressions passed.
+- Completion notes: Displayed server strategy descriptions and added controlled basketball coverage for configuration, publication, history isolation, conflicts, reflections, version selection, and desktop/mobile keyboard flows. Whitespace check passed. Build/browser checks await the runner because npm is unavailable and Docker access is denied.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

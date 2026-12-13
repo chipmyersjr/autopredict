@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { AgentConfig } from '../src/api/strategies'
+import { basketballConfig, basketballId, basketballStrategies, basketballVersion, footballId, footballVersion } from './support/basketball'
 const config: AgentConfig = {
   model: 'local-double', temperature: 0.2, max_searches_per_game: 3,
   max_searches_per_run: null, min_confidence: 0, max_iterations: 10,
@@ -139,4 +140,76 @@ test('failed save retains values and nonblank prompts are required', async ({ pa
   await page.getByRole('button', { name: 'Save new version' }).click()
   await expect(page.getByRole('alert')).toContainText('Version could not be saved')
   await expect(page.getByLabel('Role', { exact: true })).toHaveValue('Preserved role')
+})
+
+for (const width of [390, 1280]) test(`basketball V1, draft protection and isolated publication at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 })
+  const original = basketballVersion()
+  const originalJSON = JSON.stringify(original)
+  const footballJSON = JSON.stringify(footballVersion)
+  let history = [original]
+  await page.route('**/api/strategies', r => r.fulfill({ json: basketballStrategies }))
+  await page.route('**/api/strategies/*/{versions,configurations}', r => r.fulfill({
+    json: r.request().url().includes(basketballId) ? history : [footballVersion],
+  }))
+  await page.reload()
+  const picker = page.getByLabel('Strategy', { exact: true })
+  await expect(picker.locator('option')).toHaveText(['Choose a strategy', 'FootballAnalysisExpert', 'Random Strategy', 'BasketballExpert'])
+  await picker.selectOption(basketballId)
+  await expect(page.getByText('College basketball spread analysis from the server', { exact: true })).toBeVisible()
+  for (const [section, text] of Object.entries(basketballConfig.system_prompt)) {
+    await expect(page.getByRole('textbox', { name: section[0].toUpperCase() + section.slice(1), exact: true })).toHaveValue(text)
+  }
+  for (const [label, value] of [
+    ['Model', basketballConfig.model], ['Temperature', '0.2'], ['Max searches per game', '3'],
+    ['Max searches per run', ''], ['Minimum confidence (%)', '0'], ['Maximum AI steps', '10'],
+    ['Reflection model', basketballConfig.reflection_model], ['Reflection temperature', '0.2'],
+    ['Reflection prompt', basketballConfig.reflection_prompt],
+  ]) await expect(page.getByLabel(label, { exact: true })).toHaveValue(value)
+  await page.getByLabel('Research', { exact: true }).fill('Unsaved basketball research')
+  page.once('dialog', dialog => dialog.dismiss())
+  await picker.selectOption(footballId)
+  await expect(picker).toHaveValue(basketballId)
+  await expect(page.getByLabel('Research', { exact: true })).toHaveValue('Unsaved basketball research')
+  page.once('dialog', dialog => dialog.accept())
+  await picker.selectOption(footballId)
+  await expect(page.getByLabel('Research', { exact: true })).toHaveValue('Football injuries and matchups')
+  await picker.selectOption(basketballId)
+  await expect(page.getByLabel('Research', { exact: true })).toHaveValue(basketballConfig.system_prompt.research)
+  await page.getByLabel('Version description').fill('Basketball revised research')
+  await page.getByLabel('Research', { exact: true }).fill('Basketball rotation evidence')
+  let posts = 0
+  await page.route(`**/api/strategies/${basketballId}/versions`, async r => {
+    if (r.request().method() === 'GET') return r.fulfill({ json: history })
+    posts++
+    const body = r.request().postDataJSON()
+    if (posts === 1) {
+      history = [basketballVersion(2), original]
+      return r.fulfill({ status: 409, json: { detail: 'stale' } })
+    }
+    expect(body).toEqual({ description: 'Basketball revised research', expected_latest_id: basketballVersion(2).id,
+      parent_version_id: original.id, config: { ...basketballConfig, system_prompt: { ...basketballConfig.system_prompt, research: 'Basketball rotation evidence' } } })
+    const saved = { ...basketballVersion(3), ...body }
+    history = [saved, ...history]
+    return r.fulfill({ json: saved })
+  })
+  await page.getByRole('button', { name: 'Save new version' }).click()
+  await expect(page.getByRole('alert')).toContainText('Your draft is preserved')
+  await expect(page.getByLabel('Research', { exact: true })).toHaveValue('Basketball rotation evidence')
+  await expect(page.getByRole('button', { name: 'Save new version' })).toBeDisabled()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button', { name: 'Save new version' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('status')).toContainText('Saved v3')
+  await page.getByRole('button', { name: 'Version History', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Copy v\d into draft/ })).toHaveCount(3)
+  await page.getByRole('button', { name: 'Copy v1 into draft' }).click()
+  await expect(page.getByLabel('Research', { exact: true })).toHaveValue(basketballConfig.system_prompt.research)
+  await picker.selectOption(footballId)
+  await page.getByRole('button', { name: 'Version History', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Copy v\d into draft/ })).toHaveCount(1)
+  expect(JSON.stringify(original)).toBe(originalJSON)
+  expect(JSON.stringify(footballVersion)).toBe(footballJSON)
+  expect(posts).toBe(2)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
