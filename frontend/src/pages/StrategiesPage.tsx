@@ -38,7 +38,7 @@ export default function StrategiesPage() {
       <label htmlFor="managed-strategy">Strategy</label>
       <select id="managed-strategy" value={selected} onChange={e => { if (!dirty.current || window.confirm('Discard the unsaved configuration draft?')) { dirty.current = false; setSelected(e.target.value); setView('configuration') } }}><option value="">Choose a strategy</option>{strategies.map(s => <option key={s.id} value={s.id}>{s.name}{s.is_active ? '' : ' (inactive)'}</option>)}</select>
     </>}
-    {strategy && <><nav className="workspace-tabs" aria-label="Strategy views">{['configuration', 'history', ...(strategy.type === 'agent' ? ['reflections'] : [])].map(tab => <button key={tab} aria-pressed={view === tab} onClick={() => setView(tab)}>{{configuration:'Configuration',history:'Version History',reflections:'Reflections'}[tab]}</button>)}</nav>
+    {strategy && <>{strategy.description && <p>{strategy.description}</p>}<nav className="workspace-tabs" aria-label="Strategy views">{['configuration', 'history', ...(strategy.type === 'agent' ? ['reflections'] : [])].map(tab => <button key={tab} aria-pressed={view === tab} onClick={() => setView(tab)}>{{configuration:'Configuration',history:'Version History',reflections:'Reflections'}[tab]}</button>)}</nav>
       <div hidden={view === 'reflections'}><VersionEditor key={strategy.id} strategy={strategy} publication={publication} view={view} openDraft={() => setView('configuration')} dirty={dirty} /></div>
       {view === 'reflections' && <Reflections key={strategy.id} strategy={strategy} onPublished={() => setPublication(n => n + 1)} />}</>}
   </main>

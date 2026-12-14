@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { basketballConfig, basketballId, basketballStrategies, basketballVersion, footballId, footballVersion } from './support/basketball'
 
 const snapshot = { selected_count: 29, cumulative: { count: 74 }, historical_provenance: 'pinned', reflection_model: 'local-review-double', reflection_temperature: 0.4, reflection_prompt: 'Review saved evidence only' }
 const job = (status = 'queued', count = 29) => ({ id: 'job-1', strategy_id: 'agent', source_run_id: 'run-29', base_version_id: 'v1', status, attempts: 1, created_at: '2026-11-29T00:00:00Z', error: null, stale: false, snapshot: { ...snapshot, selected_count: count } })
@@ -12,6 +13,7 @@ async function open(page: Page) {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route('**/api/runs?league=ncaab', r => r.fulfill({ json: [] }))
   await page.route('**/api/strategies', r => r.fulfill({ json: [{ id: 'agent', name: 'Expert', type: 'agent', is_active: true }] }))
   await page.route('**/api/strategies/agent/{versions,configurations}', r => r.fulfill({ json: [{ id: 'v1', version_number: 1, description: 'Frozen baseline', config: {
     model: 'local-prediction-double', temperature: 0.2, max_searches_per_game: 0, max_searches_per_run: 0, min_confidence: 0, max_iterations: 10,
@@ -218,4 +220,56 @@ test('whole rejection and no-change findings remain visible when revisiting', as
   await expect(page.getByText('No finding or change proposed.').first()).toBeVisible()
   await page.getByText('Saved forecast p1', { exact: true }).first().click()
   await expect(page.getByText(/Brier: 0.640/).first()).toBeVisible()
+})
+
+for (const width of [390, 1280]) test(`basketball reflection review stays scoped when switching agents at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 })
+  const saved = { ...reviewJob(), id: 'basketball-job', strategy_id: basketballId,
+    source_run_id: 'basketball-run', base_version_id: basketballVersion().id,
+    snapshot: { ...reviewJob().snapshot, reflection_model: basketballConfig.reflection_model,
+      base_prompt: { research: basketballConfig.system_prompt.research, confidence: basketballConfig.system_prompt.confidence } },
+  }
+  await page.route('**/api/strategies', r => r.fulfill({ json: basketballStrategies }))
+  await page.route('**/api/strategies/*/{versions,configurations}', r => r.fulfill({ json:
+    r.request().url().includes(basketballId) ? [basketballVersion()] : [footballVersion],
+  }))
+  await page.route('**/api/runs', r => r.fulfill({ json: [
+    { id: 'football-run', name: 'Football evidence', strategy_id: footballId, strategy_version_id: footballVersion.id, execution_status: 'completed' },
+  ] }))
+  await page.route('**/api/runs?league=ncaab', r => r.fulfill({ json: [
+    { id: 'basketball-run', name: 'Basketball evidence', strategy_id: basketballId, strategy_version_id: basketballVersion().id, execution_status: 'completed' },
+    { id: 'unfinished-basketball-run', strategy_id: basketballId, execution_status: 'running' },
+  ] }))
+  await page.route(`**/api/strategies/${basketballId}/reflections?*`, r => r.fulfill({ json: [saved] }))
+  await page.route(`**/api/strategies/${footballId}/reflections?*`, r => r.fulfill({ json: [] }))
+  await page.route('**/api/reflections/basketball-job', r => r.fulfill({ json: saved }))
+  await page.goto('/#/strategies')
+  const picker = page.getByLabel('Strategy', { exact: true })
+  await picker.selectOption(basketballId)
+  await page.getByRole('button', { name: 'Reflections', exact: true }).click()
+  await expect(page.getByLabel('Completed Run').locator('option')).toHaveText(['Choose a completed Run', 'Basketball evidence · v1 — Basketball configuration 1'])
+  await page.getByRole('button', { name: 'Open reflection basketball-job' }).click()
+  await expect(page.getByRole('article', { name: 'Saved reflection' })).toContainText('controlled-reflection-model')
+  await expect(page.getByRole('group', { name: 'research section', exact: true })).toContainText(basketballConfig.system_prompt.research)
+  await page.getByLabel('Accept research change').focus()
+  await page.keyboard.press('Space')
+  await page.getByLabel('Replacement for research').fill('Review basketball rotation and pace evidence')
+  await page.getByLabel('New version description').fill('Reviewed basketball research')
+  let approvals = 0
+  await page.route('**/api/reflections/basketball-job/approve', r => {
+    approvals++
+    expect(r.request().postDataJSON()).toEqual({ description: 'Reviewed basketball research', expected_latest_id: basketballVersion().id,
+      selected_replacements: [{ section: 'research', original_hash: 'a'.repeat(64), replacement: 'Review basketball rotation and pace evidence' }] })
+    return r.fulfill({ json: { ...saved, approval_version_id: basketballVersion(2).id,
+      review: { action: 'approved', selected_changes: r.request().postDataJSON(), created_at: 'now' } } })
+  })
+  await page.getByRole('button', { name: 'Approve selected changes' }).click()
+  await expect(page.getByText(`Resulting version: ${basketballVersion(2).id}`, { exact: false })).toBeVisible()
+  await picker.selectOption(footballId)
+  await page.getByRole('button', { name: 'Reflections', exact: true }).click()
+  await expect(page.getByLabel('Completed Run').locator('option')).toHaveText(['Choose a completed Run', 'Football evidence · v1 — Football baseline'])
+  await expect(page.getByText('No saved reflections.')).toBeVisible()
+  await expect(page.getByRole('article', { name: 'Saved reflection' })).toHaveCount(0)
+  expect(approvals).toBe(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })

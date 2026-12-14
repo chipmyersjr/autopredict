@@ -46,7 +46,11 @@ export default function Reflections({ strategy, onPublished }: { strategy: Strat
   const submitting = useRef(false)
   useEffect(() => { active.current = new AbortController(); return () => active.current.abort() }, [])
   const runList = useResource(async signal => {
-    const rows = await getRuns(signal)
+    // Strategies are shared across leagues; the API's omitted league defaults
+    // to football, so load both populations before filtering by strategy.
+    const rows = (await Promise.all([
+      getRuns(signal, 'ncaaf'), getRuns(signal, 'ncaab'),
+    ])).flat()
     if (!signal.aborted) setRuns(rows.filter(r => r.strategy_id === strategy.id && r.execution_status === 'completed'))
   }, [strategy.id])
   const versionList = useResource(async signal => {

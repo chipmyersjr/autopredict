@@ -23,7 +23,7 @@ from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, Str
 from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
-from app.seed_strategy import seed_strategy, seed_agent_strategy
+from app.seed_strategy import seed_strategy, seed_agent_strategy, seed_basketball_strategy
 from app.seed_user import seed_user
 from app.settings import Settings
 
@@ -40,10 +40,12 @@ def fixture_worker(database, ready, control_path):
 
     def search_response(request):
         query = request.url.params["q"]
+        with Session(engine) as session:
+            league = session.get(Game, UUID(query)).league
         if controls().get(query, {}).get('mode') == 'search_error':
             return httpx.Response(500, json={'error': 'controlled search failure'})
         rows = [] if controls().get(query, {}).get('mode') == 'research_failed' else [
-            dict(title='Fictional fixture evidence', url='https://example.test/football',
+            dict(title='Fictional fixture evidence', url='https://example.test/' + ('basketball' if league == 'ncaab' else 'football'),
                  description='Controlled fictional teams have comparable recent form.')]
         return httpx.Response(200, json={"web": {"results": rows}})
 
@@ -93,7 +95,9 @@ def fixture_worker(database, ready, control_path):
             if evidence_message is not None:
                 evidence = json.loads(evidence_message)['untrusted_evidence']
                 if evidence:
-                    assert evidence[0]['url'] == 'https://example.test/football'
+                    with Session(engine) as session:
+                        league = session.get(Game, UUID(game_id)).league
+                    assert evidence[0]['url'] == 'https://example.test/' + ('basketball' if league == 'ncaab' else 'football')
             message = dict(role='assistant', content=json.dumps(dict(
                 selection_id=context['selections'][0]['selection_id'],
                 confidence=controls().get(game_id, {}).get('confidence', 65),
@@ -421,12 +425,14 @@ def main():
             seed_saved_quotes(engine)
         seed_strategy(engine)
         seed_agent_strategy(engine)
+        seed_basketball_strategy(engine)
         # The shared acceptance fixture starts with complete immutable baselines.
         with Session(engine) as session:
             for strategy, version in session.execute(select(Strategy, StrategyVersion).join(
                     StrategyVersion, StrategyVersion.strategy_id == Strategy.id)):
                 assert version.version_number == 1 and version.description.strip()
-                assert version.config == baseline_config(strategy.type, Settings(_env_file=None).ollama_model)
+                assert version.config == baseline_config(strategy.type, Settings(_env_file=None).ollama_model,
+                    profile=strategy.config['profile'] if strategy.type == 'agent' else 'FootballAnalysisExpert')
         seed_user(engine)
         asyncio.run(serve_fixture(args, database))
     finally:

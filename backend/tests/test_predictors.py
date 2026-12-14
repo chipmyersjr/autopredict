@@ -278,3 +278,45 @@ def test_version_rejects_unsupported_model_before_inference():
     with pytest.raises(PredictionFailure, match="agent_unavailable"):
         version_agent(client, model="unavailable")
     assert client.calls == []
+
+
+@pytest.mark.parametrize("profile", ["FootballAnalysisExpert", "BasketballExpert"])
+def test_version_execution_never_loads_markdown(monkeypatch, profile):
+    from app.strategy_versions import baseline_config, PROMPT_SECTION_ORDER
+
+    def forbidden(_):
+        pytest.fail("Versioned execution must use only its snapshot")
+
+    monkeypatch.setattr("app.predictors.load_profile", forbidden)
+    value = game()
+    config = baseline_config("agent", "fake", profile=profile)
+    client = Client(exchange(tool(arguments={"query": "NCAA availability"})),
+                    answer(value, confidence=101), answer(value))
+    search = Search()
+    predictor = get_predictor("agent", config, client=client, search=search, model="fake")
+    result = asyncio.run(predictor.predict(value))
+    assert result.confidence == 65
+    assert result.reasoning == "Evidence favors covering."
+    prompt = client.calls[0]["messages"][0]["content"]
+    assert prompt.startswith("\n\n".join(
+        f"## {key}\n{config['system_prompt'][key]}" for key in PROMPT_SECTION_ORDER))
+    assert search.calls == ["NCAA availability"]
+    assert any("untrusted_evidence" in m["content"] for m in client.calls[-1]["messages"])
+
+
+def test_legacy_basketball_resolves_registered_profile(monkeypatch):
+    from app.agent_profiles import load_profile
+    loaded = []
+
+    def record(profile):
+        loaded.append(profile)
+        return load_profile(profile)
+
+    monkeypatch.setattr("app.predictors.load_profile", record)
+    value = game()
+    client = Client(answer(value), answer(value))
+    result = asyncio.run(get_predictor("agent", {"profile": "BasketballExpert"},
+        client=client, search=Search(), model="fake").predict(value))
+    assert loaded == ["BasketballExpert"]
+    assert client.calls[0]["messages"][0]["content"].startswith(load_profile("BasketballExpert"))
+    assert resolve_prediction(value, result).selection_id == value.selections[0].selection_id

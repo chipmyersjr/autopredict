@@ -9,6 +9,12 @@ const strategy: Strategy = {
   config: { profile: 'FootballAnalysisExpert' }, description: 'Saved research', is_active: true,
   created_at: '2026-11-19T00:00:00Z', updated_at: '2026-11-19T00:00:00Z',
 }
+const strategies: Strategy[] = [
+  { ...strategy, id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', config: {} },
+  strategy,
+  { ...strategy, id: '40000000-0000-4000-8000-000000000003', name: 'BasketballExpert',
+    description: 'College basketball spread analysis', config: { profile: 'BasketballExpert' } },
+]
 const intent: PendingRun = {
   key: '70000000-0000-4000-8000-000000000001',
   body: { strategy_id: strategy.id, game_ids: [gameId], starting_bankroll: '9999999999.99', stake_per_bet: '0.01', name: 'Agent run' },
@@ -33,8 +39,24 @@ const accepted = {
 
 test.beforeEach(async ({ page }) => {
   await page.route('**/api/games?window=current', r => r.fulfill({ json: [] }))
-  await page.route('**/api/strategies', r => r.fulfill({ json: [strategy] }))
+  await page.route('**/api/strategies', r => r.fulfill({ json: strategies }))
   await page.goto('/')
+})
+
+test('strategy client preserves both agent identities and the random config', async ({ page }) => {
+  await page.route('**/api/strategies', route => {
+    expect(route.request().method()).toBe('GET')
+    expect(route.request().postData()).toBeNull()
+    return route.fulfill({ json: strategies })
+  })
+  const records: Strategy[] = await page.evaluate(async () => {
+    const path = '/src/api/strategies.ts'
+    return (await import(path)).getStrategies(new AbortController().signal)
+  })
+  expect(records).toEqual(strategies)
+  expect(records.map(record => record.type === 'agent' ? record.config.profile : record.config)).toEqual([
+    {}, 'FootballAnalysisExpert', 'BasketballExpert',
+  ])
 })
 
 test('201 accepts empty Bets; 200 replay preserves exact saved key and body after response loss', async ({ page }) => {

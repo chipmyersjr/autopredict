@@ -5,7 +5,7 @@ interface StrategyFields {
 }
 export type Strategy = StrategyFields & (
   { type: 'random'; config: Record<string, never> | null } |
-  { type: 'agent'; config: { profile: 'FootballAnalysisExpert' } }
+  { type: 'agent'; config: { profile: 'FootballAnalysisExpert' | 'BasketballExpert' } }
 )
 export interface Decision {
   game_id: string; market_id: string; selection_id: string; side: string

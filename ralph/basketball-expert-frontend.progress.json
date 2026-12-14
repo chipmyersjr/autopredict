@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/front_end/plan.md",
+  "area_status": "complete",
+  "tasks": {
+    "FE-01": {
+      "title": "Accept basketball identities in the API client",
+      "status": "complete",
+      "summary": "Extended the API client profile union and controlled fixtures for BasketballExpert, football, and random strategies; added mocked client coverage. git diff --check passed. Build/browser execution is deferred to the runner because npm is unavailable and Docker access is denied. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed"
+      ],
+      "files": [
+        "frontend/src/api/strategies.ts",
+        "frontend/tests/agent-clients.spec.ts",
+        "progress/9_1_basketball_expert/front_end/plan.md",
+        "ralph/basketball-expert-frontend.progress.json"
+      ]
+    },
+    "FE-02": {
+      "title": "Verify basketball selection and configuration in existing views",
+      "status": "complete",
+      "summary": "Displayed server strategy descriptions and added controlled basketball coverage for configuration, publication, history isolation, conflicts, reflections, version selection, and desktop/mobile keyboard flows. Whitespace check passed. Build/browser checks await the runner because npm is unavailable and Docker access is denied.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed"
+      ],
+      "files": [
+        "frontend/src/pages/StrategiesPage.tsx",
+        "frontend/tests/guided-creation.spec.ts",
+        "frontend/tests/reflections.spec.ts",
+        "frontend/tests/strategy-manager.spec.ts",
+        "frontend/tests/support/basketball.ts",
+        "frontend/tests/version-pinning.spec.ts",
+        "progress/9_1_basketball_expert/front_end/plan.md",
+        "ralph/basketball-expert-frontend.progress.json"
+      ]
+    },
+    "FE-03": {
+      "title": "Verify basketball Run execution and saved results",
+      "status": "complete",
+      "summary": "Added controlled desktop/mobile basketball Run coverage for explicit submission, reopened progress, saved picks/reasoning/quotes, abstention and skip evaluation, version pinning, and league-state clearing. Whitespace checks passed. Build/browser verification awaits the runner: npm is unavailable and Docker access is denied. Protected files and Git state were untouched.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed"
+      ],
+      "files": [
+        "frontend/tests/basketball-run.spec.ts",
+        "progress/9_1_basketball_expert/front_end/plan.md",
+        "ralph/basketball-expert-frontend.progress.json"
+      ]
+    },
+    "FE-04": {
+      "title": "Validate integration with seeded API and worker",
+      "status": "complete",
+      "summary": "Fixed reflection Run discovery across both leagues while preserving strategy isolation; updated controlled regression coverage. Whitespace and fixture Python syntax checks pass. Build and browser checks await the runner because npm is unavailable and Docker access is denied. No Git operations performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build current backend and fixture dependencies passed",
+        "Build shared isolated browser image passed",
+        "Frontend build and controlled browser regressions passed",
+        "Frontend build and real API/worker PostgreSQL browser acceptance passed"
+      ],
+      "files": [
+        "frontend/src/components/Reflections.tsx",
+        "frontend/tests/evaluation-flow-live.spec.ts",
+        "frontend/tests/reflections.spec.ts",
+        "frontend/tests/strategies-live.spec.ts",
+        "frontend/tests/support/live_backend.py",
+        "progress/9_1_basketball_expert/front_end/plan.md",
+        "ralph/basketball-expert-frontend.progress.json"
+      ]
+    }
+  }
+}

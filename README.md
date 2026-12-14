@@ -16,16 +16,25 @@ To use a private settings file outside the project, run `export ENV_FILE="$HOME/
 
 | Command | What it does |
 | --- | --- |
-| `make build` / `make up` | Build images, start PostgreSQL, migrate/seed both strategies, and start apps and the durable worker. |
+| `make build` / `make up` | Build images, start PostgreSQL, migrate/seed all three strategies, and start apps and the durable worker. |
 | `make dev` | Start the development stack with the same cached build, migrations, and seeds as `make build`. |
 | `make down` | Stop all services and preserve database data. |
 | `make logs` | Follow service logs; Ctrl+C exits logs without stopping services. |
 | `make status` | Show container status and health. |
 | `make db` | Start PostgreSQL only. |
 | `make migrate` | Apply database migrations after the initial build. |
-| `make seed` | Load demo games, both strategies, and the local user; preserve existing records. |
+| `make seed` | Load demo games, all three strategies, and the local user; preserve existing records. |
 | `make help` | List common commands. |
 | `make ralph-preview` / `make ralph` | Preview or run the verified task loop; see [Ralph instructions](ralph/README.md). |
+
+Initialization runs `alembic upgrade head` before `python -m app.seed_strategy`
+and explicitly seeds Random Strategy, FootballAnalysisExpert and BasketballExpert,
+including their V1 configurations. For an existing database, run `make migrate`
+then `make seed` (or use `make build` for the full procedure). Migration alone
+does not add the basketball identity. Repeated seeding preserves existing identity
+records, published versions and saved Runs. Both agents share the Brave allowance;
+the standard seed retains the football identity used as its quota lock anchor.
+Strategy selection remains manual and independent of league selection.
 
 ## Open the app
 
@@ -36,7 +45,7 @@ To use a private settings file outside the project, run `export ENV_FILE="$HOME/
 
 Run creation accepts durable work: POST returns a queued Run with empty Bets.
 Replay the same creation key to recover it; poll `GET /api/runs/{id}/execution`
-and reload Run/Bets after terminal execution. Both strategies use the worker;
+and reload Run/Bets after terminal execution. All three strategies use the worker;
 pending/failed execution cannot settle. The old decisions preview returns 410.
 
 Agent inference uses native Ollama at `OLLAMA_HOST` (default

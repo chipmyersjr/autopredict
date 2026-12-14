@@ -1,5 +1,6 @@
 import { test, expect, baselineVersionId } from './support/version-fixture'
 import { chooseGames, continueToFinalize, finalize } from './support/guided'
+import { basketballId, basketballStrategies, basketballVersion, footballVersion } from './support/basketball'
 
 const random = { id: '40000000-0000-4000-8000-000000000001', name: 'Random Strategy', type: 'random', description: 'Random eligible spread', is_active: true }
 const agent = { ...random, id: '40000000-0000-4000-8000-000000000002', name: 'FootballAnalysisExpert', type: 'agent', description: 'Web research with saved reasoning', config: { profile: 'FootballAnalysisExpert' } }
@@ -13,6 +14,38 @@ const game = (id: string, roles = false) => ({
   ] }],
 })
 const first = '10000000-0000-4000-8000-000000000001', second = '10000000-0000-4000-8000-000000000002'
+
+for (const width of [390, 1280]) test(`both agents remain explicit keyboard choices in either league at ${width}px`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 })
+  await page.route('**/api/strategies', r => r.fulfill({ json: basketballStrategies }))
+  await page.route('**/api/strategies/*/configurations', r => r.fulfill({ json:
+    r.request().url().includes(basketballId) ? [basketballVersion()] : [footballVersion],
+  }))
+  await page.route(url => url.pathname === '/api/games', r => r.fulfill({ json: [game(first)] }))
+  await page.goto('/')
+  for (const league of ['ncaaf', 'ncaab']) {
+    await page.getByLabel('League', { exact: true }).selectOption(league)
+    await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
+    await expect(page.getByRole('radio', { checked: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()
+    for (const strategy of basketballStrategies) {
+      await expect(page.getByRole('radio', { name: strategy.name })).toBeVisible()
+      await expect(page.getByText(strategy.description!, { exact: true })).toBeVisible()
+    }
+    for (const [name, id] of [['BasketballExpert', basketballVersion().id], ['FootballAnalysisExpert', footballVersion.id]]) {
+      await page.getByRole('radio', { name }).focus()
+      await page.keyboard.press('Space')
+      await expect(page.getByLabel('Strategy version')).toHaveValue(id)
+      await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeEnabled()
+    }
+    await expect(page.getByRole('radio', { name: 'FootballAnalysisExpert' })).toBeChecked()
+    await expect(page.getByLabel('Strategy version').locator('option')).toHaveText(['v1 — Football baseline · Latest'])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    // A league switch unmounts the wizard and clears its explicit selection.
+    await page.getByLabel('League', { exact: true }).selectOption(league === 'ncaaf' ? 'ncaab' : 'ncaaf')
+    await expect(page.getByRole('radio')).toHaveCount(0)
+  }
+})
 
 for (const strategy of [random, agent]) test(`shared ${strategy.name} and older version create separate runs in both leagues`, async ({ page }) => {
   const olderVersion = '80000000-0000-4000-8000-000000000002'

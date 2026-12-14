@@ -11,6 +11,19 @@ from app.strategy_versions import seed_baselines
 
 RANDOM_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000001")
 AGENT_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000002")
+BASKETBALL_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000003")
+
+
+def seed_basketball_strategy(engine: Engine) -> bool:
+    with engine.begin() as connection:
+        result = connection.execute(insert(Strategy).values(
+            id=BASKETBALL_STRATEGY_ID, name="BasketballExpert", type="agent",
+            description="Evidence-driven college basketball spread analysis with local inference and web research.",
+            is_active=True, config={"profile": "BasketballExpert"},
+        ).on_conflict_do_nothing(index_elements=[Strategy.id]).returning(Strategy.id))
+        inserted = result.scalar_one_or_none() is not None
+        seed_baselines(connection, strategy_id=BASKETBALL_STRATEGY_ID)
+        return inserted
 
 
 def seed_agent_strategy(engine: Engine) -> bool:
@@ -44,6 +57,8 @@ def main():
         print(f"Random Strategy: {'inserted' if inserted else 'already exists; preserved'} ({RANDOM_STRATEGY_ID})")
         inserted = seed_agent_strategy(engine)
         print(f"FootballAnalysisExpert: {'inserted' if inserted else 'already exists; preserved'} ({AGENT_STRATEGY_ID})")
+        inserted = seed_basketball_strategy(engine)
+        print(f"BasketballExpert: {'inserted' if inserted else 'already exists; preserved'} ({BASKETBALL_STRATEGY_ID})")
     finally:
         engine.dispose()
 

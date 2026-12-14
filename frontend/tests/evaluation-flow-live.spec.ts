@@ -8,11 +8,13 @@ import { completedRun, continueToFinalize } from './support/guided'
 import type { Game } from '../src/api/games'
 import type { RunEvaluation } from '../src/api/runs'
 import type { Strategy, StrategyVersion } from '../src/api/strategies'
+import type { ReflectionJob } from '../src/api/reflections'
 
 // Same migrated disposable database and injected transports as BE-10. All
 // application writes come from the UI; the helper only supplies fictional
 // provider responses and stored final scores. Each viewport owns its database.
-for (const width of [390, 1440]) test(`version to reflection and fresh comparison at ${width}px`, async ({ page, request, context }) => {
+for (const league of ['ncaaf', 'ncaab'] as const)
+for (const width of [390, 1440]) test(`${league} version to reflection and fresh comparison at ${width}px`, async ({ page, request, context }) => {
   test.skip(!process.env.LIVE_API, 'Requires disposable PostgreSQL browser acceptance')
   test.setTimeout(180000)
   page.setDefaultTimeout(15000)
@@ -29,7 +31,7 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
   const base = `http://127.0.0.1:${port}`
   const origin = new URL(test.info().project.use.baseURL!).origin
   const env = { ...process.env, CFBD_API_KEY: '', ODDS_API_KEY: '', BRAVE_SEARCH_API_KEY: '', OLLAMA_API_KEY: '', OLLAMA_HOST: 'http://127.0.0.1:9', PYTHONDONTWRITEBYTECODE: '1' }
-  const child = spawn(python, [helper, '--metadata', metadata, '--port', String(port), '--origin', origin, '--agent-worker', '--saved-quotes'], { env })
+  const child = spawn(python, [helper, '--metadata', metadata, '--port', String(port), '--origin', origin, '--agent-worker', '--saved-quotes', '--league', league], { env })
   let logs = ''
   child.stdout.on('data', data => { logs += data }); child.stderr.on('data', data => { logs += data })
   const fixture = (...args: string[]) => execFileSync(python, [helper, '--metadata', metadata, ...args], { env, encoding: 'utf8', timeout: 15000 })
@@ -58,11 +60,25 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
       await route.fulfill({ response })
     })
     await page.setViewportSize({ width, height: 1000 })
-    const agent = (await get<Strategy[]>('/strategies')).find(s => s.type === 'agent' && s.is_active)!
+    const profile = league === 'ncaab' ? 'BasketballExpert' : 'FootballAnalysisExpert'
+    const strategies = await get<Strategy[]>('/strategies')
+    const agent = strategies.find(s => s.type === 'agent' && s.config.profile === profile && s.is_active)!
+    expect(agent).toBeTruthy()
+    if (league === 'ncaab') expect(agent.id).toBe('40000000-0000-4000-8000-000000000003')
+    const other = strategies.find(s => s.type === 'agent' && s.id !== agent.id)!
+    const otherVersions = await get<StrategyVersion[]>(`/strategies/${other.id}/versions`)
+    const otherReflections = await get(`/strategies/${other.id}/reflections`)
     const versionsPath = `/strategies/${agent.id}/versions`
     const initial = (await get<StrategyVersion[]>(versionsPath))[0]
+    expect(initial.version_number).toBe(1)
+    if (league === 'ncaab') expect(JSON.stringify(initial.config)).toContain('basketball')
     await page.goto('/#/strategies')
+    await page.getByRole('combobox', { name: 'League', exact: true }).selectOption(league)
     await page.getByLabel('Strategy', { exact: true }).selectOption(agent.id)
+    await expect(page.getByRole('main')).toContainText(agent.description!)
+    await page.getByRole('button', { name: 'Version History', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Copy v1 into draft', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Configuration', exact: true }).click()
     await page.getByLabel('Version description').fill(`Browser baseline ${width}`)
     await page.getByLabel('Minimum confidence (%)', { exact: true }).fill('60')
     await page.getByLabel('Max searches per game', { exact: true }).fill('1')
@@ -70,7 +86,7 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     await expect(page.getByRole('status')).toContainText(`Browser baseline ${width}`)
     const baseline = (await get<StrategyVersion[]>(versionsPath))[0]
     expect(baseline.config).toEqual({ ...initial.config, min_confidence: 60, max_searches_per_game: 1 })
-    const games = (await get<Game[]>('/games?window=current')).filter(g => g.status === 'scheduled' && g.markets.some(m => m.selections.length === 2))
+    const games = (await get<Game[]>(`/games?window=current&league=${league}`)).filter(g => g.status === 'scheduled' && g.markets.some(m => m.selections.length === 2))
     expect(games).toHaveLength(4)
     const sourceGames = games.slice(0, 2), freshGames = games.slice(2)
     fixture('--control', JSON.stringify(Object.fromEntries(games.map((g, i) => [g.id, {
@@ -94,9 +110,12 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
       await page.getByRole('button', { name: 'Create Run', exact: true }).click()
       const created = await (await response).json()
       expect(created.run.strategy_version_id).toBe(version.id)
+      expect(created.run.strategy_id).toBe(agent.id)
+      expect([...created.run.game_ids].sort()).toEqual(selected.map(g => g.id).sort())
       await expect(page).toHaveURL(new RegExp(created.run.id))
       const saved = await completedRun(request, base, created.run.id)
       expect(saved.bets).toHaveLength(1)
+      expect(saved.run.strategy_version?.config).toEqual(version.config)
       return saved.run.id
     }
     const evaluate = (id: string) => get<RunEvaluation>(`/runs/${id}/evaluation`)
@@ -148,13 +167,13 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
       await accepted.locator('summary').click()
       await expect(accepted).toContainText('Executed Bet: Yes')
       const history = accepted.getByRole('region', { name: 'Saved search history', exact: true })
-      await expect(history).toContainText('https://example.test/football')
+      await expect(history).toContainText(`https://example.test/${league === 'ncaab' ? 'basketball' : 'football'}`)
       await expect(history).toContainText('Incomplete evidence')
       const abstention = evaluation.locator('summary').filter({ hasText: '· abstained ·' })
       await abstention.click()
       await expect(evaluation).toContainText('No · zero stake exposure')
       await expect(evaluation).toContainText('Controlled fictional research supports this saved spread selection.')
-      await expect(evaluation).toContainText('https://example.test/football')
+      await expect(evaluation).toContainText(`https://example.test/${league === 'ncaab' ? 'basketball' : 'football'}`)
       await expect(evaluation).toContainText('Fictional fixture bookmaker')
     }
     await reopenSource()
@@ -165,13 +184,16 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     await page.getByLabel('Completed Run').selectOption(sourceId)
     await expect(page.getByText('Selected-run eligible predictions: 2', { exact: true })).toBeVisible()
     await expect(page.getByRole('alert')).toContainText('Small sample warning')
+    const launched = page.waitForResponse(r => new URL(r.url()).pathname === `/api/strategies/${agent.id}/reflections` && r.request().method() === 'POST')
     await page.getByRole('button', { name: 'Launch reflection', exact: true }).click()
+    const job: ReflectionJob = await (await launched).json()
+    expect(job).toMatchObject({ strategy_id: agent.id, source_run_id: sourceId, base_version_id: baseline.id })
     const reflection = page.getByRole('article', { name: 'Saved reflection' })
     await expect(reflection.getByRole('status')).toContainText('Status: completed', { timeout: 30000 })
     await expect(reflection).toContainText('Cumulative eligible predictions:')
     await expect(reflection.getByRole('button', { name: 'Approve selected changes' })).toBeDisabled()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-    if (process.env.ACCEPTANCE_SCREENSHOTS) await page.screenshot({path: join(process.env.ACCEPTANCE_SCREENSHOTS, `review-${width}.png`), fullPage:true})
+    if (process.env.ACCEPTANCE_SCREENSHOTS) await page.screenshot({path: join(process.env.ACCEPTANCE_SCREENSHOTS, `${league}-review-${width}.png`), fullPage:true})
     await reflection.getByLabel('Accept confidence change', { exact: true }).check()
     await reflection.getByLabel('New version description', { exact: true }).fill(`Reviewed successor ${width}`)
     await reflection.getByRole('button', { name: 'Approve selected changes', exact: true }).click()
@@ -233,7 +255,7 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     await page.getByLabel('Version', { exact: true }).selectOption(successor.id)
     const overall = page.getByRole('region', { name: 'Overall forecast evaluation', exact: true })
     await expect(overall.getByRole('region', { name: 'All valid forecasts (including abstentions)', exact: true })).toHaveText(detailText!)
-    const dashboard = await get<{ evaluation: RunEvaluation }>(`/dashboard?strategy_id=${agent.id}&strategy_version_id=${successor.id}`)
+    const dashboard = await get<{ evaluation: RunEvaluation }>(`/dashboard?league=${league}&strategy_id=${agent.id}&strategy_version_id=${successor.id}`)
     expect(dashboard.evaluation.all_forecasts).toEqual(freshEvaluation.all_forecasts)
     expect(dashboard.evaluation.executed_only).toEqual(freshEvaluation.executed_only)
     expect(dashboard.evaluation.coverage).toEqual(freshEvaluation.coverage)
@@ -245,6 +267,12 @@ for (const width of [390, 1440]) test(`version to reflection and fresh compariso
     expect(await evaluate(sourceId)).toEqual(originalEvaluation)
     expect(await Promise.all(tracePaths.map(p => get(p)))).toEqual(originalTraces)
     expect((await get<StrategyVersion[]>(versionsPath)).find(v => v.id === baseline.id)?.config).toEqual(baseline.config)
+    expect((await get<StrategyVersion[]>(versionsPath)).find(v => v.id === initial.id)?.config).toEqual(initial.config)
+    const reflections = await get<ReflectionJob[]>(`/strategies/${agent.id}/reflections`)
+    expect(reflections.map(r => r.id)).toContain(job.id)
+    expect(reflections.every(r => r.strategy_id === agent.id)).toBe(true)
+    expect(await get<StrategyVersion[]>(`/strategies/${other.id}/versions`)).toEqual(otherVersions)
+    expect(await get(`/strategies/${other.id}/reflections`)).toEqual(otherReflections)
   } finally {
     if (child.exitCode === null) {
       const exited = new Promise<void>(done => child.once('exit', () => done()))

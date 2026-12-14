@@ -255,3 +255,154 @@ def test_downgrade_cannot_discard_final_forecasts(api, migrated_database):
         assert len(session.scalars(select(SavedPrediction)).all()) == 1
         assert session.scalar(select(Bet)).prediction_id is not None
     command.check(config)
+
+
+@pytest.mark.parametrize('legacy,outcome', [
+    (False, 'accepted'), (False, 'abstained'), (False, 'invalid'), (True, 'accepted'),
+])
+def test_basketball_worker_pinned_and_legacy_forecasts(api, monkeypatch, legacy, outcome):
+    import asyncio
+    import json
+    import httpx
+    from app.agent_profiles import load_profile
+    from app.agent_services import BraveSearch, local_model_client
+    from app.models import Market, QuoteObservation, RefreshRun, WeeklyRefreshBucket
+    from app.predictors import get_predictor
+    from app.run_worker import process_claim
+    from app.seed_strategy import BASKETBALL_STRATEGY_ID, seed_basketball_strategy
+    from app.settings import Settings
+    from test_predictors import exchange, tool
+    from test_strategies import NOW
+    from datetime import timedelta
+
+    client, engine, games = api
+    seed_agent_strategy(engine)  # Retain the shared Brave quota anchor.
+    seed_basketball_strategy(engine)
+    config = baseline_config('agent', 'fixture-local', profile='BasketballExpert')
+    config.update(min_confidence=65, max_searches_per_game=1)
+    with Session(engine) as session, session.begin():
+        game = session.get(Game, games[0].id)
+        game.league, game.week = 'ncaab', None
+        market = session.scalar(select(Market).where(Market.game_id == game.id))
+        pair = session.scalars(select(Selection).where(Selection.market_id == market.id)).all()
+        home = next(s for s in pair if s.side in ('home', game.home_team))
+        away = next(s for s in pair if s.id != home.id)
+        bucket = WeeklyRefreshBucket(week_start=NOW, week_end=NOW + timedelta(days=7), accepted_attempts=1)
+        session.add(bucket)
+        session.flush()
+        refresh = RefreshRun(bucket_id=bucket.id, league='ncaab', started_at=NOW,
+                             deadline_at=NOW + timedelta(seconds=45), status='running')
+        session.add(refresh)
+        session.flush()
+        quote = QuoteObservation(game_id=game.id, market_id=market.id, run_id=refresh.id,
+            external_event_id='basketball-fixture', bookmaker='fixture-book',
+            home_line=home.line, away_line=away.line, home_price=home.price, away_price=away.price,
+            source_timestamp=NOW, fetched_at=NOW, content_hash='a' * 64, is_current=True)
+        version = StrategyVersion(strategy_id=BASKETBALL_STRATEGY_ID, version_number=2,
+                                  description='Pinned basketball', config=config)
+        session.add_all([quote, version])
+        session.flush()
+        version_id, quote_id = version.id, quote.id
+    response = post(client, {**body(games[:1]), 'strategy_id': str(BASKETBALL_STRATEGY_ID),
+                            'strategy_version_id': str(version_id)})
+    assert response.status_code == 201, response.text
+    run_id = UUID(response.json()['run']['id'])
+    with Session(engine) as session, session.begin():
+        if legacy:
+            session.get(Run, run_id).strategy_version_id = None
+        later = baseline_config('agent', 'later-model', profile='BasketballExpert')
+        later['system_prompt']['role'] = 'Later basketball instructions must not leak.'
+        session.add(StrategyVersion(strategy_id=BASKETBALL_STRATEGY_ID, version_number=3,
+                                   description='Published after creation', config=later))
+
+    loaded, requests, searches, inputs = [], [], [], []
+
+    def profile_loader(profile):
+        assert legacy, 'Pinned execution attempted a Markdown load'
+        loaded.append(profile)
+        return load_profile(profile)
+
+    monkeypatch.setattr('app.predictors.load_profile', profile_loader)
+    # Fail the first complete attempt, then exercise the existing worker retry.
+    attempts = []
+
+    async def execute():
+        settings = Settings(_env_file=None, ollama_host='http://fixture:11434',
+                            brave_search_api_key='fixture', ollama_model='fixture-local')
+
+        def brave(request):
+            searches.append(request)
+            return httpx.Response(200, json={'web': {'results': [
+                {'title': 'Availability', 'url': 'https://example.test/pregame',
+                 'description': 'Controlled pregame rotation report.'}]}})
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(brave)) as http:
+            search = BraveSearch(http, settings.brave_search_api_key, lambda: None)
+
+            def factory(kind, captured, claim):
+                attempts.append(captured)
+                turn = 0
+
+                def ollama(request):
+                    nonlocal turn
+                    payload = json.loads(request.content)
+                    requests.append(payload)
+                    turn += 1
+                    if turn == 1:
+                        value = json.loads(payload['messages'][1]['content'])
+                        inputs.append(value)
+                        return httpx.Response(200, json={'model': 'fixture-local', 'done': True,
+                            **exchange(tool(arguments={'query': 'NCAA basketball rotation availability'}))})
+                    value = inputs[-1]
+                    decision = {'message': {'role': 'assistant', 'content': json.dumps({
+                        'selection_id': value['selections'][0]['selection_id'],
+                        'confidence': 101 if len(attempts) == 1 or outcome == 'invalid' else (
+                            64 if outcome == 'abstained' else 65),
+                        'reasoning': ' Controlled rotation evidence supports the saved spread. ',
+                    })}}
+                    return httpx.Response(200, json={'model': 'fixture-local', 'done': True, **decision})
+
+                transport = httpx.MockTransport(ollama)
+                class Deferred:
+                    async def predict(self, value):
+                        async with local_model_client(settings, transport=transport) as model:
+                            return await get_predictor(kind, captured, client=model, search=search,
+                                model='fixture-local').predict(value)
+                return Deferred()
+
+            await process_claim(engine, claim_next(engine), factory)
+
+    asyncio.run(execute())
+    assert len(attempts) == 2 and len(searches) == 2
+    assert loaded == (['BasketballExpert'] * 2 if legacy else [])
+    assert all(c == ({'profile': 'BasketballExpert'} if legacy else config) for c in attempts)
+    assert all(r['model'] == 'fixture-local' for r in requests)
+    for request in requests:
+        prompt = request['messages'][0]['content']
+        assert 'Later basketball instructions' not in prompt
+        assert (load_profile('BasketballExpert') if legacy else config['system_prompt']['role']) in prompt
+    with Session(engine) as session:
+        row = session.scalar(select(RunGame).where(RunGame.run_id == run_id))
+        forecasts = session.scalars(select(SavedPrediction).where(SavedPrediction.run_game_id == row.id)).all()
+        bets = session.scalars(select(Bet).where(Bet.run_id == run_id)).all()
+        assert row.attempts == 2
+        assert session.get(Run, run_id).execution_status == ('failed' if outcome == 'invalid' else 'completed')
+        if outcome == 'invalid':
+            assert row.skip_reason == 'invalid_agent_decision'
+            assert forecasts == bets == []
+        else:
+            assert len(forecasts) == 1
+            forecast = forecasts[0]
+            supplied = inputs[-1]['selections'][0]
+            assert str(forecast.selection_id) == supplied['selection_id']
+            assert (forecast.line, forecast.price) == (Decimal(supplied['line']), Decimal(supplied['price']))
+            assert forecast.disposition == outcome
+            assert forecast.confidence == (64 if outcome == 'abstained' else 65)
+            assert forecast.reasoning == 'Controlled rotation evidence supports the saved spread.'
+            assert (forecast.observation_id, forecast.bookmaker, forecast.source_timestamp, forecast.fetched_at) == (
+                quote_id, 'fixture-book', NOW, NOW)
+            assert len(bets) == (1 if outcome == 'accepted' else 0)
+            if bets:
+                assert bets[0].prediction_id == forecast.id
+                assert (bets[0].observation_id, bets[0].confidence, bets[0].reasoning) == (
+                    quote_id, forecast.confidence, forecast.reasoning)

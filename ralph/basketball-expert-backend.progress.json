@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "plan": "progress/9_1_basketball_expert/backend/plan.md",
+  "area_status": "complete",
+  "tasks": {
+    "BE-01": {
+      "title": "Register basketball profile and expand identity validation",
+      "status": "complete",
+      "summary": "BE-01 implementation reviewed; fixed the ingress downgrade regression to assert preservation of the starting migration revision. Whitespace check passes. Docker access is denied and local pytest is unavailable, so regression execution remains with the runner. No progress files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/agent_profiles/BasketballExpert.md",
+        "backend/app/agent_profiles/__init__.py",
+        "backend/app/models.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_agent_services.py",
+        "backend/tests/test_ingress_persistence.py",
+        "migrations/versions/0017_basketball_expert.py",
+        "progress/9_1_basketball_expert/backend/plan.md",
+        "ralph/basketball-expert-backend.progress.json"
+      ]
+    },
+    "BE-02": {
+      "title": "Create profile-aware immutable V1 snapshots",
+      "status": "complete",
+      "summary": "Implemented profile-aware immutable V1 defaults and idempotent BasketballExpert CLI seeding. Added snapshot, model propagation, API/ORM creation, and reseeding regression coverage. Syntax and whitespace checks pass; Docker access denied and local pytest unavailable, so runtime verification remains with the runner. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/seed_strategy.py",
+        "backend/app/strategy_versions.py",
+        "backend/tests/test_strategy_versions.py",
+        "progress/9_1_basketball_expert/backend/plan.md",
+        "ralph/basketball-expert-backend.progress.json"
+      ]
+    },
+    "BE-03": {
+      "title": "Execute basketball through pinned and legacy agent paths",
+      "status": "complete",
+      "summary": "BE-03 implementation is ready for independent verification. Corrected the regression test to expect failed status after invalid predictions exhaust retries. Syntax and whitespace checks pass; Docker access was denied, so runtime tests remain with the runner. No protected files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/app/predictors.py",
+        "backend/tests/test_forecasts.py",
+        "backend/tests/test_predictors.py",
+        "progress/9_1_basketball_expert/backend/plan.md",
+        "ralph/basketball-expert-backend.progress.json"
+      ]
+    },
+    "BE-04": {
+      "title": "Verify strategy isolation and shared search accounting",
+      "status": "complete",
+      "summary": "Corrected the controlled Brave fixture to use SecretStr, resolving the reported failure. Existing integration coverage checks strategy isolation and shared search accounting. Syntax and whitespace checks pass. Docker access is denied; PostgreSQL regression execution remains with the runner. No progress files or Git state changed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "backend/tests/test_basketball_isolation.py",
+        "progress/9_1_basketball_expert/backend/plan.md",
+        "ralph/basketball-expert-backend.progress.json"
+      ]
+    },
+    "BE-05": {
+      "title": "Validate upgrade and standard initialization end to end",
+      "status": "complete",
+      "summary": "Fixed fresh initialization coverage to seed the required local user and verify reseeding preserves users, strategies and versions. Whitespace and syntax checks passed. Docker access is denied and local pytest is unavailable; PostgreSQL regressions await runner verification. No Git operations or protected-file edits performed.",
+      "checks": [
+        "Whitespace passed",
+        "Start sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regressions with disposable PostgreSQL databases passed"
+      ],
+      "files": [
+        "README.md",
+        "backend/tests/test_basketball_initialization.py",
+        "progress/9_1_basketball_expert/backend/plan.md",
+        "ralph/basketball-expert-backend.progress.json"
+      ]
+    }
+  }
+}

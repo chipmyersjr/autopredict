@@ -7,7 +7,7 @@ from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError, DataError, IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import Run, StrategyVersion
+from app.models import Run, Strategy, StrategyVersion
 from app.predictors import AgentDecision, Prediction
 from app.run_worker import begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import AGENT_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_agent_strategy, seed_strategy
@@ -15,6 +15,75 @@ from app.strategy_versions import PROMPT_SECTION_ORDER, baseline_config, seed_ba
 from test_runs import api, body, post, legacy_forecast_fixture
 from app.schemas import AgentVersionConfig
 from pydantic import ValidationError
+from app.seed_strategy import BASKETBALL_STRATEGY_ID, seed_basketball_strategy
+
+
+def test_basketball_baseline_sections_and_shared_defaults():
+    football = baseline_config("agent", "fixture-model")
+    basketball = baseline_config("agent", "fixture-model", "BasketballExpert")
+    assert AgentVersionConfig.model_validate(basketball).model_dump() == basketball
+    assert {k: v for k, v in basketball.items() if k != "system_prompt"} == {
+        k: v for k, v in football.items() if k != "system_prompt"}
+    assert tuple(basketball["system_prompt"]) == PROMPT_SECTION_ORDER
+    assert basketball["system_prompt"] == {
+        "role": "You are an evidence-driven college basketball analyst. Be analytical, skeptical and balanced.",
+        "research": "Prioritize player availability and rotation, opponent-adjusted efficiency and pace, then the most important matchup or context gap. Consider shooting, turnovers, rebounding, free throws, venue, rest and travel when supported by evidence. Adapt follow-up searches to remaining gaps and avoid duplicate queries.",
+        "evidence": "Prefer verified, timely pregame facts and independent sources. Distinguish facts, opinions and assumptions; acknowledge conflicting or missing evidence.",
+        "prediction": "Compare both supplied spread selections, not just the likely winner. Consider the saved spread and supplied prices; never replace them with a searched line.",
+        "confidence": "Estimate a realistic probability of covering the saved spread conditional on a decisive outcome. Account for uncertain lineups, sample size, opponent quality and missing evidence; avoid unwarranted certainty.",
+        "reasoning": "Explain the key supporting factors concisely, distinguishing evidence from assumptions.",
+    }
+    basketball["system_prompt"]["role"] = "Changed locally"
+    assert "college basketball" in baseline_config("agent", "fixture-model", "BasketballExpert")["system_prompt"]["role"]
+    assert baseline_config("agent", "fixture-model", "FootballAnalysisExpert") == football
+    with pytest.raises(ValueError, match="Unknown Agent profile"):
+        baseline_config("agent", "fixture-model", "unknown")
+
+
+def test_basketball_seed_creation_and_immutable_history(api, monkeypatch):
+    client, engine, _ = api
+    monkeypatch.setenv("OLLAMA_MODEL", "basketball-fixture-model")
+    seed_agent_strategy(engine)
+    football_before = versions(client, AGENT_STRATEGY_ID)
+    random_before = versions(client)
+    assert seed_basketball_strategy(engine)
+    assert not seed_basketball_strategy(engine)
+    original = versions(client, BASKETBALL_STRATEGY_ID)
+    assert len(original) == 1 and original[0]["version_number"] == 1
+    assert original[0]["config"] == baseline_config("agent", "basketball-fixture-model", "BasketballExpert")
+    with Session(engine) as session:
+        identity = session.get(Strategy, BASKETBALL_STRATEGY_ID)
+        assert identity.name == "BasketballExpert" and identity.is_active
+        assert identity.config == {"profile": "BasketballExpert"}
+        assert len(session.scalars(select(Strategy).where(
+            Strategy.config == {"profile": "BasketballExpert"})).all()) == 1
+    successor = {**original[0]["config"], "temperature": 0.4}
+    assert publish(client, original[0], config=successor).status_code == 201
+    before = versions(client, BASKETBALL_STRATEGY_ID)
+    monkeypatch.setenv("OLLAMA_MODEL", "changed-fixture-model")
+    assert not seed_basketball_strategy(engine)
+    assert not seed_agent_strategy(engine)
+    assert not seed_strategy(engine)
+    with engine.begin() as connection:
+        seed_baselines(connection)
+    assert versions(client, BASKETBALL_STRATEGY_ID) == before
+    assert before[-1] == original[0]
+    assert versions(client, AGENT_STRATEGY_ID) == football_before
+    assert versions(client) == random_before
+    response = client.post("/api/strategies", json=dict(
+        name="API basketball", type="agent", config={"profile": "BasketballExpert"}))
+    assert response.status_code == 201, response.text
+    created = versions(client, UUID(response.json()["id"]))
+    assert len(created) == 1
+    expected = baseline_config("agent", "changed-fixture-model", "BasketballExpert")
+    assert created[0]["config"] == expected
+    with Session(engine) as session:
+        identity = Strategy(name="ORM basketball", type="agent", is_active=True,
+                            config={"profile": "BasketballExpert"})
+        session.add(identity)
+        session.commit()
+        snapshot = session.scalar(select(StrategyVersion).where(StrategyVersion.strategy_id == identity.id))
+        assert snapshot.version_number == 1 and snapshot.config == expected
 
 
 @pytest.mark.parametrize("field,value", [

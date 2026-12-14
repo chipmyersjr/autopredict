@@ -5,6 +5,7 @@ from types import MappingProxyType
 
 PROFILES = MappingProxyType({
     "FootballAnalysisExpert": Path(__file__).with_name("FootballAnalysisExpert.md"),
+    "BasketballExpert": Path(__file__).with_name("BasketballExpert.md"),
 })
 
 

@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { finalize } from './support/guided'
 import type { AgentConfig } from '../src/api/strategies'
+import { basketballId, basketballStrategies, basketballVersion, footballId, footballVersion } from './support/basketball'
 
 const strategyId = '40000000-0000-4000-8000-000000000001'
 const otherId = '40000000-0000-4000-8000-000000000002'
@@ -122,4 +123,34 @@ test('default latest is submitted explicitly', async ({ page }) => {
   await finalize(page, 'Expert')
   await page.getByRole('button', { name: 'Create Run', exact: true }).click()
   await expect(page.getByRole('alert')).toBeVisible()
+})
+
+test('switching to basketball clears football content and ignores a late football version response', async ({ page }) => {
+  await page.route('**/api/strategies', r => r.fulfill({ json: basketballStrategies }))
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let requested = false
+  await page.route(`**/api/strategies/${footballId}/configurations`, async r => {
+    requested = true
+    await gate
+    await r.fulfill({ json: [footballVersion] }).catch(() => {})
+  })
+  await page.route(`**/api/strategies/${basketballId}/configurations`, r => r.fulfill({ json: [basketballVersion(2), basketballVersion()] }))
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
+  await page.getByRole('radio', { name: 'FootballAnalysisExpert' }).check()
+  await expect.poll(() => requested).toBe(true)
+  await expect(page.getByRole('button', { name: 'Continue to Games' })).toBeDisabled()
+  await page.getByRole('radio', { name: 'BasketballExpert' }).check()
+  await expect(page.getByLabel('Strategy version')).toHaveValue(basketballVersion(2).id)
+  await page.getByLabel('Strategy version').selectOption(basketballVersion().id)
+  release()
+  await expect(page.getByLabel('Strategy version')).toHaveValue(basketballVersion().id)
+  await page.getByRole('button', { name: 'Continue to Games' }).click()
+  await page.getByRole('button', { name: 'Continue to Finalize' }).click()
+  const review = page.getByRole('region', { name: 'Finalize Run' })
+  await expect(review).toContainText('BasketballExpert')
+  await expect(review).toContainText('v1 — Basketball configuration 1')
+  await expect(review).toContainText('controlled-local-model')
+  await expect(review).not.toContainText('Football baseline')
 })
