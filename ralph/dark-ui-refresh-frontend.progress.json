@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "plan": "progress/10_1_dark_ui_refresh/front_end/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "FE-01": {"title": "Dark theme and responsive navigation", "status": "not_started"},
+    "FE-02": {"title": "Restyle all views and verify visual and functional coverage", "status": "not_started"}
+  }
+}
