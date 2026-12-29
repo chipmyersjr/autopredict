@@ -43,19 +43,24 @@ export function RunsPage({ league }: { league: League }) {
     getRuns(controller.signal, league).then(items => { if (!controller.signal.aborted) setRuns(items) }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Runs could not be loaded.') })
     return () => controller.abort()
   }, [attempt, league])
-  return <main><header className="page-header"><h1>Runs</h1><p className="intro">Saved theoretical simulations and their Bet snapshots.</p></header>
-    {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> : <ul className="history-list">{runs.map(run => <li key={run.id}><article className="state-panel">
-      <h2><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a></h2>
-      <p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
-      <p>{leagueLabel(run)}</p>
-      <p>Version: {runVersionLabel(run)}</p>
-      <p>Execution: {run.execution_status}</p>
-      <p><time dateTime={run.start_time}>{date(run.start_time)}</time> · <span className="badge" data-status={run.status}>{run.status}</span> · {run.bet_count} Bets</p>
-      <p>{accountingState(run)} · Realized profit: {run.total_profit ?? 'Not settled'} · ROI: {formatRatio(run.roi)}</p>
-      <p>Win Percentage: <strong>{formatWinPercentage(run.win_count, run.loss_count)}</strong></p>
-      <p>Open Bets: {run.open_bet_count} · Settled Bets: {run.settled_bet_count} · Wins: {run.win_count} · Losses: {run.loss_count} · Pushes: {run.push_count} · Voids: {run.void_count}</p>
-      {run.status === 'completed' && <p>Final bankroll: {run.final_bankroll}{run.end_time && <> · Ended <time dateTime={run.end_time}>{date(run.end_time)}</time></>}</p>}
-    </article></li>)}</ul>}
+  return <main><header className="runs-heading"><div><h1>Runs</h1><p className="intro">Saved theoretical simulations and bet snapshots.</p></div><a className="run-create" href="#/games">New simulated run</a></header>
+    {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> :
+      <section className="run-history" aria-labelledby="history-title">
+        <header><h2 id="history-title">Run history</h2><span>{runs.length} saved {runs.length === 1 ? 'run' : 'runs'}</span></header>
+        <div className="table-scroll"><table aria-labelledby="history-title">
+          <thead><tr>{['Run', 'Status', 'Bets', 'Profit', 'ROI'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <tbody>{runs.map(run => {
+            const status = run.execution_status !== 'completed' ? run.execution_status : run.status === 'completed' ? 'settled' : run.total_profit !== null ? 'partially settled' : 'open'
+            return <tr key={run.id}>
+              <td><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a>
+                <small><time dateTime={run.start_time} title={date(run.start_time)}>{new Date(run.start_time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time> · {names[run.strategy_id] ?? run.strategy_id} {run.strategy_version ? `v${run.strategy_version.version_number}` : runVersionLabel(run)}</small></td>
+              <td><span className="badge" data-status={status === 'settled' ? 'completed' : status}>{status}</span></td><td>{run.bet_count}</td>
+              <td data-sign={Math.sign(Number(run.total_profit))}>{run.total_profit === null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' }).format(Number(run.total_profit))}</td>
+              <td data-sign={Math.sign(Number(run.roi))}>{Number(run.roi) > 0 ? '+' : ''}{formatRatio(run.roi)}</td>
+            </tr>
+          })}</tbody>
+        </table></div>
+      </section>}
   </main>
 }
 export function RunDetail({ id }: { id: string }) {

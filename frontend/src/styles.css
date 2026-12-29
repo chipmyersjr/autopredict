@@ -331,3 +331,21 @@ button:not(:disabled):hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+.runs-heading, .run-history > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.runs-heading { margin-bottom: 24px; }
+.runs-heading p, .run-history h2 { margin: 0; }
+.run-create { padding: 9px 16px; border: 1px solid var(--primary-border); border-radius: 8px; background: var(--primary); color: white; text-decoration: none; font-weight: 650; }
+.run-history { overflow: hidden; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+.run-history > header { padding: 14px 18px; color: var(--muted); }
+.run-history h2 { font-size: 1.1rem; color: var(--text); }
+.run-history table { width: 100%; border-collapse: collapse; }
+.run-history .table-scroll :is(th, td) { text-align: left; padding: 12px 18px; }
+.run-history th { font-size: .78rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.run-history td:first-child { width: 46%; overflow-wrap: anywhere; }
+.run-history td a { font-weight: 650; text-decoration: none; }
+.run-history td a:hover, .run-create:hover { text-decoration: underline; }
+.run-history small { display: block; margin-top: 3px; color: var(--muted); }
+.run-history tr:last-child td { border-bottom: 0; }
+.run-history [data-sign="1"] { color: var(--green); }
+.run-history [data-sign="-1"] { color: var(--red); }
+.run-history .badge[data-status="open"] { background: var(--raised); color: var(--muted); }
