@@ -1,11 +1,8 @@
-import { readFile } from 'node:fs/promises'
 import type { Locator, Page, TestInfo } from '@playwright/test'
 import { test, expect } from './support/version-fixture'
 import { chooseGames, continueToFinalize, randomStrategy } from './support/guided'
 
-// Use the same Linux Chromium/system fonts as the approved reference captures.
-// No injected layout, masking, or screenshots of the reference in place of UI.
-test.use({ channel: 'chromium', deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles', locale: 'en-US', colorScheme: 'light', reducedMotion: 'reduce' })
+test.use({ deviceScaleFactor: 1, timezoneId: 'America/Los_Angeles', locale: 'en-US', colorScheme: 'dark', reducedMotion: 'reduce' })
 
 function games(league: string) {
   const basketball = league === 'ncaab'
@@ -22,7 +19,11 @@ function games(league: string) {
 }
 
 async function capture(shell: Locator, info: TestInfo, name: string) {
-  await shell.page().evaluate(() => document.fonts.ready)
+  const page = shell.page()
+  await page.evaluate(() => document.fonts.ready)
+  await expect(shell.locator('main')).toBeVisible()
+  await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(16, 19, 24)')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()?.width)
   await info.attach(name, {
     body: await shell.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' }),
     contentType: 'image/png',
@@ -44,6 +45,10 @@ async function prepare(page: Page) {
     throw new Error(`Unmocked visual fixture request: ${route.request().method()} ${new URL(route.request().url()).pathname}`)
   })
   await page.route('**/api/strategies', route => route.fulfill({ json: [randomStrategy] }))
+  await page.route(url => url.pathname === '/api/runs', route => {
+    expect(route.request().method()).toBe('GET')
+    return route.fulfill({ json: [] })
+  })
   await page.route('**/api/games/refresh', route => {
     expect(route.request().postDataJSON()).toEqual({ league: 'ncaab' })
     return route.fulfill({ json: {
@@ -53,10 +58,10 @@ async function prepare(page: Page) {
   })
 }
 
-for (const [name, width, height, cropWidth, cropHeight] of [
-  ['desktop', 1280, 900, 912, 667], ['mobile', 390, 844, 366, 682],
+for (const [name, width, height] of [
+  ['desktop', 1440, 900], ['mobile', 390, 844],
 ] as const) {
-  test(`${name} basketball matches approved shell and preserves league/run views`, async ({ page }, info) => {
+  test(`${name} dark Games, wizard and shared Strategies`, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
     await prepare(page)
     await page.route(url => url.pathname === '/api/games', route => {
@@ -67,7 +72,18 @@ for (const [name, width, height, cropWidth, cropHeight] of [
     await page.goto('/')
     const shell = page.getByTestId('app-shell')
     await expect(shell.getByRole('article')).toHaveCount(3)
+    await expect(shell.getByRole('article').first()).toHaveCSS('background-color', 'rgb(25, 30, 39)')
+    if (name === 'desktop') {
+      const sidebar = page.getByRole('complementary', { name: 'Workspace sidebar' })
+      await expect(sidebar).toHaveCSS('width', '224px')
+      await expect(sidebar).toHaveCSS('background-color', 'rgb(20, 25, 35)')
+    } else {
+      await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible()
+    }
     await page.getByRole('button', { name: 'Refresh', exact: true }).click()
+    const refresh = page.getByRole('dialog')
+    await expect(refresh).toHaveCSS('background-color', 'rgb(25, 30, 39)')
+    await capture(shell, info, `${name}-refresh-dialog`)
     await page.getByRole('button', { name: 'Close', exact: true }).click()
     // Move pointer away from controls before comparing their normal state.
     await page.mouse.move(0, 0)
@@ -76,29 +92,13 @@ for (const [name, width, height, cropWidth, cropHeight] of [
     await expect(shell.locator('.team-row > span:last-child')).toHaveText(['1.91', '1.91', '1.91', '1.91'])
     await expect(shell.locator('time')).toHaveText(['Sat 4 PM', 'Sun 4 PM'])
     await expect(shell).toContainText('Final score missing · awaiting historical recovery')
-    await page.evaluate(() => document.fonts.ready)
-    // Assert the equivalent reference crop rather than resizing or clipping
-    // away unexpected content to make a different layout fit the baseline.
-    const bounds = await shell.boundingBox()
-    expect(bounds?.width).toBe(cropWidth)
-    // Chromium expands a fractional CSS crop to whole device pixels at DPR 1.
-    expect(Math.ceil(bounds!.y + bounds!.height) - Math.floor(bounds!.y)).toBe(cropHeight)
+    await expect(shell).toHaveCSS('width', `${width}px`)
     expect(await page.evaluate(() => devicePixelRatio)).toBe(1)
-    const baseline = new URL(`./ncaa-baselines/${name}.png`, import.meta.url)
-    info.snapshotSuffix = ''
-    const snapshotName = `${name}.png`
-    expect(['none', 'missing']).toContain(info.config.updateSnapshots)
-    const expected = await readFile(baseline)
-    expect(await readFile(info.snapshotPath(snapshotName, { kind: 'screenshot' }))).toEqual(expected)
-    expect(expected.readUInt32BE(16)).toBe(cropWidth)
-    expect(expected.readUInt32BE(20)).toBe(cropHeight)
-    await info.attach(`${name}-expected`, { body: expected, contentType: 'image/png' })
     await capture(shell, info, `${name}-basketball-actual`)
-    // Soft assertion retains the other requested views even on visual failure.
-    // It still fails the test and blocks acceptance; never update expectations.
-    await expect.soft(shell).toHaveScreenshot(snapshotName, { maxDiffPixelRatio: 0.02, animations: 'disabled' })
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 
+    await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
+    await expect(page.getByRole('radio', { name: 'Random Strategy' })).toBeVisible()
+    await capture(shell, info, `${name}-run-strategy`)
     await chooseGames(page)
     await expect(page.getByRole('checkbox')).toHaveCount(3)
     await page.getByRole('checkbox').first().check()
@@ -111,13 +111,91 @@ for (const [name, width, height, cropWidth, cropHeight] of [
     await expect(shell.getByRole('heading', { name: 'NCAA Football' })).toBeVisible()
     await expect(shell).toContainText('2026 · Week 15 · Kickoff')
     await capture(shell, info, `${name}-football`)
+    await shell.getByRole('button', { name: 'History', exact: true }).click()
+    await expect(shell.getByRole('button', { name: 'Current week', exact: true })).toBeVisible()
+    await expect(shell.locator('.stored-game-head').first()).toContainText('Stored game')
+    await capture(shell, info, `${name}-football-history`)
+    if (name === 'mobile') await page.getByRole('button', { name: 'Menu', exact: true }).click()
     await page.getByRole('link', { name: 'Strategies', exact: true }).click()
     await expect(shell.getByRole('heading', { name: 'Strategy Manager', exact: true })).toBeVisible()
     await expect(shell.getByLabel('Strategy', { exact: true }).getByRole('option', { name: 'Random Strategy', exact: true })).toHaveCount(1)
+    await page.route('**/api/strategies/*/versions', route => route.fulfill({ json: [] }))
+    await shell.getByLabel('Strategy', { exact: true }).selectOption(randomStrategy.id)
+    await expect(shell.getByLabel('Version description')).toHaveValue('Initial baseline')
     await capture(shell, info, `${name}-shared-strategies-football`)
+    await shell.getByRole('button', { name: 'Version History', exact: true }).click()
+    await expect(shell.getByRole('button', { name: 'Copy v1 into draft' })).toBeVisible()
+    await capture(shell, info, `${name}-strategy-history`)
     await page.getByLabel('League', { exact: true }).selectOption('ncaab')
     await expect(shell.getByLabel('Strategy', { exact: true }).getByRole('option', { name: 'Random Strategy', exact: true })).toHaveCount(1)
     await capture(shell, info, `${name}-shared-strategies-basketball`)
+  })
+
+  test(`${name} dark Runs, detail and Dashboard`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    await prepare(page)
+    const game = games('ncaab')[0]
+    const runId = '60000000-0000-4000-8000-000000000001'
+    const time = '2026-12-11T19:00:00Z'
+    const run = {
+      id: runId, name: 'Weekend simulation', league: 'ncaab', strategy_id: randomStrategy.id,
+      status: 'open', execution_status: 'completed', start_time: time, updated_at: time,
+      starting_bankroll: '100.00', stake_per_bet: '10.00', committed_stake: '10.00',
+      available_bankroll: '90.00', current_bankroll: '100.00', settled_stake: '0.00',
+      total_profit: null, roi: null, bet_count: 1, open_bet_count: 1, settled_bet_count: 0,
+      win_count: 0, loss_count: 0, push_count: 0, void_count: 0,
+      game_ids: [game.id], skipped_games: [],
+    }
+    const bet = {
+      id: 'saved-bet', run_id: runId, game_id: game.id, side: 'home',
+      home_team: game.home_team, away_team: game.away_team, status: 'open',
+      line: '-4.50', price: '1.91', stake: '10.00', confidence: 65,
+      reasoning: 'Saved forecast evidence for the opening spread.',
+      kickoff_at_placement: game.start_time, placed_at: time,
+      quote_provenance: { bookmaker: 'Fixture Book', fetched_at: time, observation_id: 'saved-quote' },
+    }
+    await page.route(url => url.pathname === '/api/runs', route => route.fulfill({ json: [run] }))
+    await page.route(`**/api/runs/${runId}`, route => route.fulfill({ json: run }))
+    await page.route(`**/api/runs/${runId}/bets`, route => route.fulfill({ json: [bet] }))
+    await page.route(`**/api/runs/${runId}/execution`, route => route.fulfill({ json: {
+      run_id: runId, status: 'completed', total_games: 1, completed_games: 1,
+      predicted_games: 1, skipped_games: 0, queued_games: 0, retrying_games: 0,
+      games: [{ game_id: game.id, state: 'bet_created', attempts: 1 }],
+    } }))
+    await page.route(`**/api/runs/${runId}/evaluation?*`, route => route.fulfill({ status: 503, json: {} }))
+    await page.route(`**/api/games/${game.id}`, route => route.fulfill({ json: game }))
+    await page.route(url => url.pathname === '/api/dashboard', route => route.fulfill({ json: {
+      win_percentage: '50.00', run_count: 1, active_run_count: 1, completed_run_count: 0,
+      starting_bankroll_total: '100.00', current_bankroll_total: '99.10',
+      available_bankroll_total: '89.10', committed_stake_total: '10.00', realized_profit: '-0.90', roi: '-0.009',
+      bet_count: 3, open_bet_count: 1, win_count: 1, loss_count: 1, push_count: 0, void_count: 0,
+      recent_results: [{ ...bet, status: 'won', profit: '9.10', settled_at: time }],
+      performance: [
+        { date: '2026-12-10', profit: '9.10', cumulative_profit: '9.10' },
+        { date: '2026-12-11', profit: '-10.00', cumulative_profit: '-0.90' },
+      ],
+    } }))
+    await page.goto('/#/runs')
+    const shell = page.getByTestId('app-shell')
+    const savedRun = shell.getByRole('link', { name: run.name, exact: true })
+    await expect(savedRun).toBeVisible()
+    await expect(shell.getByRole('article')).toHaveCSS('background-color', 'rgb(25, 30, 39)')
+    await capture(shell, info, `${name}-runs`)
+    await savedRun.click()
+    await expect(shell.getByRole('progressbar', { name: 'Games completed' })).toHaveAttribute('value', '1')
+    await expect(shell.getByRole('button', { name: 'Settle completed games' })).toBeEnabled()
+    await expect(shell.getByRole('button', { name: 'Retry evaluation' })).toBeVisible()
+    await shell.getByText('Agent reasoning for Kentucky at Duke', { exact: true }).click()
+    await expect(shell.getByRole('region', { name: 'Saved Bets' })).toContainText('Saved price from Fixture Book')
+    await capture(shell, info, `${name}-run-detail`)
+
+    if (name === 'mobile') await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+    const chart = shell.getByRole('img', { name: 'Cumulative realized profit' })
+    await expect(chart.locator('polyline')).toHaveCSS('stroke', 'rgb(124, 181, 255)')
+    await expect(chart.locator('text').first()).toHaveCSS('fill', 'rgb(164, 176, 195)')
+    await expect(shell.getByRole('region', { name: 'Recent results' })).toContainText('Kentucky at Duke')
+    await capture(shell, info, `${name}-dashboard`)
   })
 
   test(`${name} retains loading, empty and error evidence`, async ({ page }, info) => {

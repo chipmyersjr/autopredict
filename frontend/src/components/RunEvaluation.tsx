@@ -19,7 +19,7 @@ export function EvaluationPopulation({ label, data }: { label: string; data: For
         {group.calibration.map(bin => <div className="calibration-row" key={bin.lower}>
           <span>{bin.lower}–{bin.upper}%</span><div>{bin.count ? <><i style={{width: percent(bin.mean_confidence)}}/><i style={{width: percent(bin.observed_rate)}}/></> : '—'}</div><small>n={bin.count}</small>
         </div>)}</figure>
-      <div className="table-scroll"><table><caption>Calibration · {label} · {contractLabel(contract)}</caption><thead><tr><th>Confidence bin</th><th>Count</th><th>Mean confidence</th><th>Observed cover rate</th><th>Gap</th><th>Sample</th></tr></thead>
+      <div className="table-scroll" role="region" aria-label={`Calibration values · ${label} · ${contractLabel(contract)}`} tabIndex={0}><table><caption>Calibration · {label} · {contractLabel(contract)}</caption><thead><tr><th>Confidence bin</th><th>Count</th><th>Mean confidence</th><th>Observed cover rate</th><th>Gap</th><th>Sample</th></tr></thead>
         <tbody>{group.calibration.map(bin => <tr key={bin.lower}><td>{bin.lower}–{bin.upper}%{bin.upper === 100 ? ' inclusive' : ' (upper excluded)'}</td><td>{bin.count}</td><td>{percent(bin.mean_confidence)}</td><td>{percent(bin.observed_rate)}</td><td>{percent(bin.gap)}</td><td>{bin.sparse ? 'Sparse (<30)' : '30+'}</td></tr>)}</tbody></table></div>
     </details>)}
   </section>

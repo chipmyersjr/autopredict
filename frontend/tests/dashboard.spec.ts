@@ -89,6 +89,12 @@ test('dashboard calibration preserves contracts, empty bins and resource denomin
   await expect(table).toContainText('90–100% inclusive1100.00%0.00%100.00%Sparse (<30)')
   await expect(view).toContainText('Legacy probability: push counts as non-cover')
   await expect(view).toContainText('Decisive spread probability: excludes pushes and voids')
+  await page.setViewportSize({ width: 390, height: 844 })
+  const calibration = table.locator('..')
+  await calibration.focus()
+  await expect(calibration).toBeFocused()
+  expect(await calibration.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
 test('late dashboard responses cannot overwrite a newer filter', async ({ page }) => {
@@ -188,8 +194,10 @@ for (const width of [375, 1280]) test(`multiple simulations, exact results, navi
   await expect(page).toHaveURL(new RegExp(`#/runs/${runId}$`))
   await page.goBack(); await expect(totals).toBeVisible()
   await page.goForward(); await expect(page).toHaveURL(new RegExp(`#/runs/${runId}$`))
+  if (width <= 768) await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await page.reload(); await expect(totals).toContainText('Realized profit-0.50')
+  if (width <= 768) await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await expect(page.getByRole('link', { name: 'Dashboard', exact: true })).toHaveAttribute('aria-current', 'page')
 })
 
