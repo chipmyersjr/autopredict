@@ -364,7 +364,12 @@ def test_api_frozen_replay_theme_dedup_and_corrections(agent_run, monkeypatch):
     assert start(client, run_id).status_code == 404
 
 
-def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run, caplog):
+def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run, caplog, monkeypatch):
+    import io
+    import json
+    from app import monitor
+    output = io.StringIO()
+    monkeypatch.setattr(monitor.logger.handlers[0], 'stream', output)
     client, engine, run_id = agent_run
     job = start(client, run_id).json()
     old = reflection.claim_next(engine)
@@ -384,6 +389,12 @@ def test_worker_recovery_fencing_and_bounded_malformed_retry(agent_run, caplog):
     assert "exception=ValidationError" in caplog.text
     assert "frames=" in caplog.text
     assert reflection.claim_next(engine) is None
+    events = [json.loads(line.removeprefix('MONITOR ')) for line in output.getvalue().splitlines()]
+    assert [e['event'] for e in events] == ['llm_call', 'llm_result', 'agent_correction', 'llm_call', 'llm_result']
+    assert all(e['attributes']['workflow'] == 'reflection' for e in events)
+    assert events[0]['attributes']['operation_id'] == events[1]['attributes']['operation_id']
+    assert events[3]['attributes']['operation_id'] == events[4]['attributes']['operation_id']
+    assert events[0]['attributes']['operation_id'] != events[3]['attributes']['operation_id']
 
 
 def test_zero_samples_skips_model_and_retains_unknown_history_base(agent_run):
@@ -466,7 +477,7 @@ def test_worker_uses_separate_settings_and_never_searches(monkeypatch, count):
         base_prompt={key: 'Original guidance' for key in reflection.PROMPT_SECTION_ORDER},
         reflection_model='reflection-local', reflection_temperature=.7,
         reflection_prompt='Cautious review', **reflection.sample_summary(rows))
-    job = SimpleNamespace(snapshot=snapshot)
+    job = SimpleNamespace(snapshot=snapshot, source_run_id=uuid4(), base_version_id=uuid4())
     session = SimpleNamespace(begin=lambda: nullcontext())
     monkeypatch.setattr(reflection, 'Session', lambda _: nullcontext(session))
     monkeypatch.setattr(reflection, 'owned', lambda *_: (job, None))

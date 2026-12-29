@@ -12,6 +12,79 @@ These instructions apply to the entire repository. Read them before planning or 
 - Read the relevant design documents before planning each epic or implementing its tasks. If document order or conflicting requirements are ambiguous, ask CHIP rather than inventing precedence.
 - If requested work conflicts with the design, identify the conflict and ask CHIP to resolve it through a subsequent design document before implementing the conflicting behavior. Continue independent work that remains consistent with the design.
 
+## Operational logging
+
+- Use `backend/app/monitor.py` for operational events and preserve ordinary diagnostic logs. Emit exactly `MONITOR ` at byte zero followed by one UTF-8 JSON object per physical line. Required fields are integer `version: 1`, UTC RFC3339 `timestamp`, `app: "autopredict"`, `level` (DEBUG/INFO/WARN/ERROR; WARNING maps to WARN), `event`, and string `detail`. No other top-level fields except optional `attributes`, no duplicate keys or container/source metadata.
+- App/event names must match `^[a-z][a-z0-9]*(_[a-z0-9]+)*$` and fit 64 ASCII bytes. Detail fits 2048 UTF-8 bytes. Attributes have at most 16 unique keys of 1–64 UTF-8 bytes, with only strings up to 512 UTF-8 bytes, finite numbers, or booleans. Omit unavailable values. Entire JSON payload fits 4096 bytes excluding marker/newline. Bound and sanitize before JSON serialization; never truncate encoded JSON.
+- Log only safe fixed classifications and identifiers; never credentials, raw prompts, search bodies, or unsanitized exception content. Instrumentation failures must not interrupt work or swallow application exceptions. Prevent duplicate output through propagation.
+- `llm_call` counts actual outbound model request attempts, including retries for prediction/reflection, excluding blocked requests. `web_search` counts Brave HTTP dispatch attempts after admission, never reservations or wrappers. Pair `llm_result`/`web_search_result` with the same unique per-attempt `operation_id`, known status, and numeric monotonic `duration_ms`; interrupted attempts may lack outcomes. Search outcomes distinguish successful, empty, and failed. Inspect SDK retries and disclose unobservable attempts without changing retry settings.
+- Emit `tool_failure` for each failed tool execution with tool/safe reason, `agent_correction` only for actual corrections with model_turn/safe reason, `prediction_failed` per failed prediction attempt with reason/attempt/next_state, and `prediction_retry` when a retry begins. Include available run_id, game_id, strategy_version, model, workflow, attempt, tool, operation_id within limits. Monitoring is observed-attempt telemetry, never authoritative billing/accounting.
+- Preserve business behavior, budgets, durable reservation/dispatch-unknown/terminal semantics, retries, exception handling, and returns. Relevant future changes must extend `backend/tests/test_monitor.py` and boundary tests in `test_agent_services.py`, `test_predictors.py`, `test_reflections.py`, and `test_run_worker.py`, using mocks and final handler output; no paid calls or Monitor dependency.
+
+## Feature observability and Monitor dashboard handoff
+
+- Event and dashboard definitions, including proposed YAML, may live in the governing documents in `design/` and be developed in parallel with the Ralph loop for that design. Keep them aligned with the feature's events as implementation proceeds, subject to the design-edit authorization rules above. Reference those definitions from implementation plans rather than duplicating them in `progress/`; still provide the matching YAML handoff when delivering the feature.
+- When a feature needs monitoring, design its events and dashboard together. Identify actual operations, outcomes, failures, and useful numeric measurements. Reuse existing event names and attributes when their meaning matches; emit through the operational logging contract above. Keep names stable, attributes scalar, and measurements numeric with documented units. Define exactly what each event counts: distinguish attempts from outcomes and scheduled work from work that actually begins. Preserve business behavior, avoid duplicate emission, and do not instrument unrelated features without a reason.
+- Personal Monitor is intended to render YAML dashboards without application-specific Go or frontend changes. Its planned V1 model uses one YAML file per application with top-level `app: autopredict`, `title`, `icon`, and `panels`. Each panel has a unique `id`, `title`, and `type`: `counter`, `gauge`, `time_series`, `bar`, or `log_table`. Every panel is scoped to the configured app and selected time range. Queries filter events; aggregations calculate values from them. Configuration loads at startup; restart Monitor to reload it.
+- Planned query semantics include exact filters on top-level fields and scalar attributes, optional detail substring matching, and AND-combined filters. Planned aggregations include counts, numeric averages, latest numeric values, grouped counts, and fixed time buckets. Missing numeric samples mean unavailable, not zero. Counts cover observed retained events, not authoritative billing or lifetime totals. Average result duration covers only requests with known recorded outcomes.
+- Monitor's implemented configuration schema, validator, and passing fixtures take precedence over design examples. Check its current implementation, schema, documentation, and validated examples before claiming compatibility. Do not invent YAML spellings for attribute filters, latest values, dashboard controls, units, or other unspecified options. If this authority is unavailable, label the output **“proposed YAML based on the design; not validated against Monitor.”** Request the current schema only when needed to produce a compatible configuration.
+
+When implementing a feature that needs a dashboard addition:
+
+1. Implement and test the relevant AutoPredict events, including actual emitted output.
+2. Explain each event's emission boundary, attributes, types, units, and counting semantics.
+3. Include a fenced YAML block in the final response for CHIP to pass to the Monitor repository. Do not write into Monitor from AutoPredict.
+4. If an existing AutoPredict dashboard is supplied, preserve unrelated panels and avoid duplicate panel IDs. Identify whether the YAML is a complete replacement or an addition to its `panels` list.
+5. Include fictional event examples and identify which events feed each panel.
+6. State required Monitor capabilities that are not yet available. Generating YAML does not establish that a dashboard is installed, validated, or working. Validate emitted events in AutoPredict; leave dashboard installation and end-to-end verification to the Monitor workspace.
+
+Illustrative planned YAML only; verify compatibility against Monitor before handoff:
+
+```yaml
+app: autopredict
+title: AutoPredict
+icon: activity
+panels:
+  - id: llm_calls
+    title: LLM request attempts
+    type: counter
+    query:
+      event: llm_call
+    aggregation: count
+
+  - id: llm_latency
+    title: Average LLM latency (ms)
+    type: gauge
+    query:
+      event: llm_result
+    aggregation: avg
+    field: attributes.duration_ms
+    min: 0
+    max: 10000
+
+  - id: llm_activity
+    title: LLM attempts over time
+    type: time_series
+    query:
+      event: llm_call
+    aggregation: count
+    interval: 1m
+
+  - id: errors
+    title: Errors by event
+    type: bar
+    query:
+      level: ERROR
+    aggregation: count
+    group_by: event
+
+  - id: logs
+    title: Application logs
+    type: log_table
+    searchable: true
+    columns: [timestamp, level, event, detail]
+```
+
 ## Change visibility
 
 - Use the dedicated `apply_patch` tool for every manual text-file creation, edit, or deletion so changes appear in the interface's review/diff card. Do not make these edits through shell redirection, Python file writes, or other shell-based replacements. Apply edits directly as patches; do not delete and recreate unchanged files just to generate a review card.

@@ -120,7 +120,12 @@ def test_restart_boundaries_and_retained_prediction(queued):
         assert execution_snapshot(session, run_id, uuid4()) is None
 
 
-def test_prediction_failure_retry_and_no_open_transaction(queued):
+def test_prediction_failure_retry_and_no_open_transaction(queued, monkeypatch):
+    import io
+    import json
+    from app import monitor
+    output = io.StringIO()
+    monkeypatch.setattr(monitor.logger.handlers[0], 'stream', output)
     engine, run_id = queued
     calls = []
 
@@ -138,6 +143,13 @@ def test_prediction_failure_retry_and_no_open_transaction(queued):
     asyncio.run(process_claim(engine, claim, lambda *_: Fake()))
     progress = snapshot(engine, run_id)
     assert len(calls) == 4
+    events = [json.loads(line.removeprefix('MONITOR ')) for line in output.getvalue().splitlines()]
+    failures = [event['attributes'] for event in events if event['event'] == 'prediction_failed']
+    retries = [event['attributes'] for event in events if event['event'] == 'prediction_retry']
+    assert len(failures) == 4 and len(retries) == 2
+    assert [event['attempt'] for event in failures] == [1, 2, 1, 2]
+    assert [event['next_state'] for event in failures] == ['retrying', 'skipped']*2
+    assert all(event['attempt'] == 2 and event['run_id'] == str(run_id) for event in retries)
     assert progress["completed_games"] == progress["skipped_games"] == 2
     assert all(g["attempts"] == 2 and g["skip_reason"] == "research_failed" for g in progress["games"])
     # Repeated reads never invoke a predictor or mutate durable progress.

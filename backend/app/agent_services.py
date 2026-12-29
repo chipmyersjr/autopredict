@@ -8,6 +8,7 @@ import re
 import httpx
 
 from app.settings import Settings
+from app.monitor import Operation, model_request_hook, model_response_hook
 
 
 class ResearchFailure(Exception):
@@ -27,10 +28,12 @@ async def local_model_client(settings: Settings, *, transport=None):
         trust_env=False,
         follow_redirects=False,
         transport=transport or httpx.AsyncHTTPTransport(retries=0),
+        event_hooks={"request": [model_request_hook], "response": [model_response_hook]},
     )
     # Some SDK releases populate Authorization from OLLAMA_API_KEY even when
     # headers were supplied. This dedicated client's requests never use it.
     client._client.headers.pop("authorization", None)
+    client._autopredict_monitor_hooks = True
     try:
         yield client
     finally:
@@ -116,6 +119,7 @@ class BraveSearch:
             purpose.strip().replace(secret, "[redacted]")[:160]) if self.recorder else self.reserve()
         if self.recorder:
             self.recorder.dispatch(trace)
+        operation = Operation("web_search", tool="web_search")
         try:
             response = await self.client.get(
                 "https://api.search.brave.com/res/v1/web/search",
@@ -138,19 +142,23 @@ class BraveSearch:
             if not isinstance(rows, list):
                 raise ResearchFailure("Research unavailable")
             if not rows:
+                operation.finish("empty")
                 if self.recorder:
                     self.recorder.finish(trace, "empty", [])
                 return []
             results = normalize_results(rows)
+            operation.finish("successful")
             if self.recorder:
                 self.recorder.finish(trace, "successful", [
                     SearchResult("", r.url.replace(secret, "[redacted]"), "") for r in results])
             return results
         except (StopRunResearch, ResearchFailure):
+            operation.finish("failed")
             if self.recorder:
                 self.recorder.finish(trace, "failed", [])
             raise
         except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            operation.finish("failed")
             if self.recorder:
                 self.recorder.finish(trace, "failed", [])
             raise ResearchFailure("Research unavailable") from None
