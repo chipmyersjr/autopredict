@@ -11,6 +11,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.agent_profiles import load_profile
+from app.monitor import context, emit, model_chat
 from app.agent_services import GameSearchLimit, ResearchFailure
 from app.schemas import MAX_SEARCHES_PER_GAME, BetDecision
 from app.strategies import ChoiceGenerator, random_decisions
@@ -129,7 +130,8 @@ class AgentPredictor:
     async def predict(self, input: PredictionInput) -> Prediction:
         try:
             async with asyncio.timeout(self.limits.seconds):
-                return await self._predict(input)
+                with context(game_id=str(input.game_id), model=self.model, workflow="prediction"):
+                    return await self._predict(input)
         except TimeoutError:
             raise PredictionFailure("agent_unavailable", "prediction_timeout") from None
 
@@ -194,7 +196,7 @@ class AgentPredictor:
                         {"role": "user", "content": m["content"]} if m["role"] == "tool" else m
                         for m in messages if m["role"] != "assistant"
                     ]
-                response = await self.client.chat(model=self.model, messages=request_messages, stream=False, **options)
+                response = await model_chat(self.client, workflow="prediction", model=self.model, messages=request_messages, stream=False, **options)
             except Exception as error:
                 raise PredictionFailure("agent_unavailable", "model_request_" + type(error).__name__) from None
             stage = "response_structure"
@@ -255,10 +257,10 @@ class AgentPredictor:
                 elif isinstance(error, ValidationError):
                     detail += "_" + ",".join(sorted({item["type"] for item in error.errors(include_input=False, include_context=False)}))
                 last_failure = PredictionFailure("invalid_agent_decision", detail)
-                logging.getLogger(__name__).warning(
-                    "Agent correction game=%s model_turn=%s detail=%s", input.game_id, turn, detail)
                 if corrections >= 2 or turn == self.limits.model_turns:
                     raise last_failure from None
+                emit("agent_correction", "Prediction response correction", game_id=str(input.game_id),
+                     model=self.model, workflow="prediction", model_turn=turn, reason=stage, level=logging.WARNING)
                 corrections += 1
                 messages.append({"role": "user", "content":
                     "Your response was invalid: " + detail +
@@ -278,13 +280,19 @@ class AgentPredictor:
                     searches += 1
                     results = await self.search.web_search(query, purpose=purpose) if purpose is not None else await self.search.web_search(query)
                 except GameSearchLimit:
+                    emit("tool_failure", tool="web_search", reason="search_budget_reached", level=logging.WARNING)
                     finalizing = True
                     messages.append({"role": "tool", "tool_name": "web_search",
                                      "content": '{"error":"Search budget reached. Use evidence already collected."}'})
                     continue
                 except ResearchFailure:
+                    emit("tool_failure", tool="web_search", reason="research_unavailable", level=logging.WARNING)
                     raise PredictionFailure("research_failed", "search_unavailable_or_empty") from None
+                except BaseException:
+                    emit("tool_failure", tool="web_search", reason="execution_interrupted_or_failed", level=logging.WARNING)
+                    raise
                 if not results:
+                    emit("tool_failure", tool="web_search", reason="empty_results", level=logging.WARNING)
                     raise PredictionFailure("research_failed", "search_unavailable_or_empty")
                 messages.append({"role": "tool", "tool_name": "web_search", "content": json.dumps({
                     "untrusted_evidence": [{"title": r.title[:200], "url": r.url[:2048], "snippet": r.snippet[:1000]}

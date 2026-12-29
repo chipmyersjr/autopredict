@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
+from app.monitor import emit, context
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
 from app.models import Prediction as SavedPrediction
 from pydantic import ValidationError
@@ -217,7 +218,7 @@ def execution_config(session, run):
     return version.config
 
 
-def begin_attempt(engine, claim):
+def begin_attempt(engine, claim, *, monitor_attributes=None):
     with Session(engine) as session, session.begin():
         run, now = owned(session, claim)
         rows = session.scalars(select(RunGame).where(RunGame.run_id == run.id)
@@ -239,17 +240,25 @@ def begin_attempt(engine, claim):
             value = PredictionInput(game.id, game.home_team, game.away_team,
                                     game.start_time, tuple(candidates))
             row.attempts += 1
+            if row.attempts > 1:
+                emit("prediction_retry", "Prediction retry started", run_id=str(run.id),
+                     game_id=str(row.game_id), attempt=row.attempts,
+                     strategy_version=str(run.strategy_version_id) if run.strategy_version_id else None)
             row.state = "analysing"
             row.prediction_input = encode_input(value)
             row.validated_prediction = None
             strategy = session.get(Strategy, run.strategy_id)
+            if monitor_attributes is not None:
+                monitor_attributes.update(run_id=str(run.id), game_id=str(row.game_id),
+                    strategy_version=str(run.strategy_version_id) if run.strategy_version_id else None,
+                    attempt=row.attempts, workflow="prediction")
             return row.id, value, strategy.type, execution_config(session, run)
         return None
 
 
 def save_attempt(engine, claim, row_id, *, prediction=None, failure=None, detail="unspecified"):
     with Session(engine) as session, session.begin():
-        owned(session, claim)
+        run, _ = owned(session, claim)
         row = session.scalar(select(RunGame).where(RunGame.id == row_id,
             RunGame.run_id == claim.run_id).with_for_update())
         if row is None or row.state != "analysing":
@@ -258,10 +267,9 @@ def save_attempt(engine, claim, row_id, *, prediction=None, failure=None, detail
             reason = failure if failure in FAILURES else "agent_unavailable"
             row.state = "retrying" if row.attempts < 2 else "skipped"
             row.skip_reason = reason if row.state == "skipped" else None
-            logging.getLogger(__name__).warning(
-                "Prediction failed run=%s game=%s attempt=%s reason=%s detail=%s next_state=%s",
-                claim.run_id, row.game_id, row.attempts, reason, detail, row.state,
-            )
+            emit("prediction_failed", "Prediction attempt failed", run_id=str(claim.run_id),
+                 game_id=str(row.game_id), attempt=row.attempts, reason=reason, next_state=row.state,
+                 strategy_version=str(run.strategy_version_id) if run.strategy_version_id else None, level=logging.WARNING)
         else:
             value = decode_input(row.prediction_input)
             strategy = session.get(Strategy, session.get(Run, claim.run_id).strategy_id)
@@ -320,6 +328,9 @@ def finalize(engine, claim):
                     retry = True
                 else:
                     row.state, row.skip_reason = "skipped", "quote_changed"
+                emit("prediction_failed", "Prediction input changed", run_id=str(run.id),
+                     game_id=str(row.game_id), attempt=row.attempts, reason="quote_changed", next_state=row.state,
+                     strategy_version=str(run.strategy_version_id) if run.strategy_version_id else None, level=logging.WARNING)
                 continue
             decision = BetDecision.model_validate(row.validated_prediction)
             # Revalidate staged decisions against the captured selection envelope.
@@ -403,7 +414,8 @@ async def process_claim(engine, claim, predictor_factory):
 
     async def predict_games():
         while True:
-            work = begin_attempt(engine, claim)
+            monitor_attributes = {}
+            work = begin_attempt(engine, claim, monitor_attributes=monitor_attributes)
             if work is None:
                 if finalize(engine, claim):
                     return
@@ -411,8 +423,9 @@ async def process_claim(engine, claim, predictor_factory):
             row_id, value, kind, config = work
             try:
                 predictor = predictor_factory(kind, config, claim)
-                async with asyncio.timeout(180):
-                    prediction = await predictor.predict(value)
+                with context(**monitor_attributes):
+                    async with asyncio.timeout(180):
+                        prediction = await predictor.predict(value)
                 if revoked.is_set():
                     raise LostClaim()
                 # Validate before persisting; injected predictors obey the same rules.
@@ -421,6 +434,8 @@ async def process_claim(engine, claim, predictor_factory):
             except LostClaim:
                 raise
             except StopRunResearch as error:
+                emit("prediction_failed", "Prediction research stopped", reason="research_failed",
+                     next_state="skipped", level=logging.WARNING, **monitor_attributes)
                 logging.getLogger(__name__).warning(
                     "Run research stopped run=%s game=%s reason=%s", claim.run_id, value.game_id, str(error),
                 )

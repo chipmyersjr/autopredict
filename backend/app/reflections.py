@@ -15,6 +15,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.orm import Session
 
 from app.evaluation import observations, summarize, diagnostics
+from app.monitor import context, emit, model_chat
 from app.models import Reflection, ReflectionTheme, ReflectionEvidence, Run, RunGame, Strategy, StrategyVersion, PredictionSearch
 from app.run_worker import db_now, LostClaim
 from app.strategy_versions import PROMPT_SECTION_ORDER
@@ -440,6 +441,8 @@ async def process_claim(engine, claim, client, model):
         with Session(engine) as session:
             job, _ = owned(session, claim)
             snapshot = job.snapshot
+            monitor_attributes = dict(run_id=str(job.source_run_id), strategy_version=str(job.base_version_id),
+                                      workflow="reflection", model=model)
         if not snapshot['selected_count']:
             finish(engine, claim, dict(themes=[], findings=[], replacements=[]))
             return
@@ -464,10 +467,11 @@ async def process_claim(engine, claim, client, model):
             # Corrections share the original time budget and frozen evidence.
             async with asyncio.timeout(180):
                 for response_attempt in range(2):
-                    response = await client.chat(
-                        model=model, messages=messages,
-                        format=ReflectionOutput.model_json_schema(),
-                        options={'temperature': snapshot['reflection_temperature'], 'num_predict': 8192})
+                    with context(**monitor_attributes, attempt=response_attempt+1):
+                        response = await model_chat(client, workflow="reflection",
+                            model=model, messages=messages,
+                            format=ReflectionOutput.model_json_schema(),
+                            options={'temperature': snapshot['reflection_temperature'], 'num_predict': 8192})
                     message = response.message
                     if getattr(message, 'tool_calls', None) or len(message.content or '') > 100_000:
                         raise ValueError('Invalid reflection response')
@@ -477,10 +481,10 @@ async def process_claim(engine, claim, client, model):
                     except (ValueError, TypeError) as exc:
                         if response_attempt:
                             raise
-                        logging.getLogger(__name__).warning(
-                            "Reflection response correction job=%s exception=%s",
-                            claim.id, type(exc).__name__,
-                        )
+                        emit("agent_correction", "Reflection response correction", workflow="reflection",
+                             run_id=monitor_attributes['run_id'], strategy_version=monitor_attributes['strategy_version'],
+                             model=model, model_turn=response_attempt+1,
+                             reason="response_validation", level=logging.WARNING)
                         messages.extend([
                             dict(role='assistant', content=message.content or ''),
                             dict(role='user', content=(
