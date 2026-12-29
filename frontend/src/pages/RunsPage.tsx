@@ -48,13 +48,14 @@ export function RunsPage({ league }: { league: League }) {
       <section className="run-history" aria-labelledby="history-title">
         <header><h2 id="history-title">Run history</h2><span>{runs.length} saved {runs.length === 1 ? 'run' : 'runs'}</span></header>
         <div className="table-scroll"><table aria-labelledby="history-title">
-          <thead><tr>{['Run', 'Status', 'Bets', 'Profit', 'ROI'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <thead><tr>{['Run', 'Status', 'Bets', 'Win %', 'Profit', 'ROI'].map(label => <th key={label} scope="col">{label}</th>)}</tr></thead>
           <tbody>{runs.map(run => {
             const status = run.execution_status !== 'completed' ? run.execution_status : run.status === 'completed' ? 'settled' : run.total_profit !== null ? 'partially settled' : 'open'
             return <tr key={run.id}>
               <td><a href={`#/runs/${run.id}`}>{run.name ?? `Run ${run.id.slice(0, 8)}`}</a>
                 <small><time dateTime={run.start_time} title={date(run.start_time)}>{new Date(run.start_time).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time> · {names[run.strategy_id] ?? run.strategy_id} {run.strategy_version ? `v${run.strategy_version.version_number}` : runVersionLabel(run)}</small></td>
               <td><span className="badge" data-status={status === 'settled' ? 'completed' : status}>{status}</span></td><td>{run.bet_count}</td>
+              <td>{formatWinPercentage(run.win_count, run.loss_count)}</td>
               <td data-sign={Math.sign(Number(run.total_profit))}>{run.total_profit === null ? '—' : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', signDisplay: 'exceptZero' }).format(Number(run.total_profit))}</td>
               <td data-sign={Math.sign(Number(run.roi))}>{Number(run.roi) > 0 ? '+' : ''}{formatRatio(run.roi)}</td>
             </tr>
