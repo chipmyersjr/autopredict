@@ -1,0 +1,53 @@
+# Historical data foundation and score-aware Elo — frontend
+
+Area status: `not_started`
+
+Expose full-week basketball schedules, historical sync coverage and manual Elo training through the existing dark shell and simulated-run wizard.
+
+Governing scope and acceptance: [historical data foundation and Elo, §§1–9](../../../design/13_historical_data_foundation_elo.html). Apply the existing [basketball ingress](../../../design/8_1_ncaa_basketball_ingress.html), [shared strategy catalog](../../../design/4_shared_strategies.html), [versioning and evaluation](../../../design/7_evaluation_rag_props_versioning_self_reflection.html) and [dark UI](../../../design/10_dark_ui_refresh.html) conventions. Cross-area dependencies refer to the [backend plan](../backend/plan.md).
+
+## Task checklist
+
+- [ ] FE-01 — Full-week Games list and run game selection
+  - Status: not_started
+  - Scope (phase 2): Extend api/games.ts and GamesPage.tsx with This week (current) and Next 7 days (next_7_days). Use the same league/window query in Games and wizard step 2. Render provider date precision and authoritative quote eligibility.
+  - Dependencies: BE-04.
+  - Acceptance criteria: Every returned day appears. TBD tips are labeled. Games without a valid spread show “No spread available” and cannot enter Finalize. Revalidate selected games on range, league or refresh changes.
+  - Validation: Playwright fixtures cover days 1–7, a Pacific week boundary, canceled/TBD games, lost eligibility and rapid league/window switching.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] FE-02 — Independent refresh feedback
+  - Status: not_started
+  - Scope (phase 2): Read schedule_results and odds from stage_outcomes on the existing Refresh action. Display provider messages, exact required_env and remediation. Reload saved games when data_changed is true, including partial outcomes.
+  - Dependencies: BE-04.
+  - Acceptance criteria: Users can distinguish updated schedules from missing prices, rejected keys, quota pauses and outages. Saved games remain readable after a failed stage.
+  - Validation: Mock both successful, either failing, both missing, empty schedules and restored credentials in refresh.spec.ts. Verify the visible provider states and the rows after reload.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] FE-03 — Historical coverage and manual sync
+  - Status: not_started
+  - Scope (phase 3): Add Data Management to App.tsx with the shared league selector and Design 10 shell. Use §5 endpoints for coverage, start, progress, errors and cancel. Recover active/latest job ID from coverage on navigation or reload and stop polling at terminal status or league change.
+  - Dependencies: BE-05.
+  - Acceptance criteria: One Sync Historical Data action becomes disabled Syncing… while active. Show progress, counts, seasons, line coverage, quota, last success and a details drawer with source, slice, checkpoint, gaps, errors and cancel. Distinguish unknown denominators, empty, bulk-only, partial, paused, failed, canceled and unsupported league views.
+  - Validation: Browser-test start, duplicate click, reload, cancel, resume and unsupported leagues. Check key remediation, paged errors, keyboard access, stacked mobile metrics and horizontal table scrolling.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] FE-04 — Elo training and version history in Strategy Manager
+  - Status: not_started
+  - Scope (phase 4): Extend api/strategies.ts and StrategiesPage.tsx with an explicit elo type. Render training start season, K, home advantage and carry. Start and poll the training job, reattach on reload and refresh versions after publication. Render cutoff, staleness, coverage, test metrics and version history from the selected artifact.
+  - Dependencies: BE-07.
+  - Acceptance criteria: The untrained card is visible. Insufficient data has actionable feedback. Failed retraining retains the previous model. Unsupported leagues explain compatibility. Empty and unavailable metrics remain distinguishable from zero.
+  - Validation: Browser-test untrained, running, failed, stale and newly trained states, selecting an old version, unsupported leagues and existing Random/Agent manager views.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] FE-05 — Pinned Elo in both wizard entry points and saved Run details
+  - Status: not_started
+  - Scope (phase 4): Extend GamesPage.tsx, VersionSettings.tsx and the saved run view. Use the shared strategy catalog, filter Elo versions by trained basketball compatibility, default to the latest and preserve an explicit older selection through Games and Finalize. Submit strategy_id and strategy_version_id via the existing run API.
+  - Dependencies: FE-01, FE-04, BE-08.
+  - Acceptance criteria: Games → Create simulated run and Runs → New simulated run show Elo alongside existing strategies. Untrained or unsupported choices explain why Continue is disabled. The summary displays the selected version, cutoff, MOV, K, home advantage and carry. Saved Run details show the same version.
+  - Validation: Build the frontend and run Playwright strategy, version-pinning and guided-run regressions for Random and both Agents. Train locally, select a compatible artifact, execute a real local simulation and inspect the saved run. Capture desktop/mobile picker and selected-version summary screenshots and compare with §7 and Design 10.
+  - Completion notes: Pending implementation and validation.
+
+## Loop log
+
+- 2026-12-30 — Planning only. Completed task IDs: none. Checked design coverage, existing entry points and cross-area dependencies. Implementation validation is pending. Planning blockers: none. Next: FE-01 once the BE-04 fixtures are available.
