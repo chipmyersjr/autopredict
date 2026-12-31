@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoPredict Design 12 — Pacific Brave Search allowance</title>
+</head>
+<body>
+  <main>
+    <h1>Pacific Brave Search allowance</h1>
+    <p>This design supersedes the UTC calendar rules in <a href="11_brave_monthly_search_allowance.html">Design 11</a>. The shared Brave allowance uses America/Los_Angeles local dates, including daylight saving time. At Pacific midnight, unlock the next day's cumulative allowance of floor(1000 × day of month ÷ days in month). The first midnight of each Pacific calendar month resets usage.</p>
+    <p>On December 30 in Pacific time, the ceiling stays at 967 through 11:59:59 p.m. The ceiling increases to 1,000 at Pacific midnight on December 31. The budget starts over with 32 reservations at Pacific midnight on January 1. Stop messages give the next date with capacity and identify midnight as Pacific time.</p>
+    <p>At rollout, rebuild the active month's usage from durable reservation timestamps, including unsuccessful and unresolved reservations. Where a retained daily counter contains older reservations without timestamps, carry the unmatched usage from overlapping source dates into the active month conservatively. Existing per-run, per-game, and Brave account limits still apply.</p>
+  </main>
+</body>
+</html>

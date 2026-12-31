@@ -85,6 +85,11 @@ panels:
     columns: [timestamp, level, event, detail]
 ```
 
+## Local worker updates
+
+- When a change affects the running AutoPredict worker, refresh the local worker before calling the work complete. Use the same Compose project and environment file as the running stack. Changes to bind-mounted Python modules require a worker restart because the worker does not reload them automatically. Rebuild and recreate the worker when its image, dependencies or Compose settings change.
+- If the change includes a database migration, stop the worker before applying it and start the worker after the migration succeeds. Reuse the existing initialization workflow. Check that the worker starts against the expected schema and that `GET /api/ready` succeeds. Report any rollout or verification blocker in chat.
+
 ## Change visibility
 
 - Use the dedicated `apply_patch` tool for every manual text-file creation, edit, or deletion so changes appear in the interface's review/diff card. Do not make these edits through shell redirection, Python file writes, or other shell-based replacements. Apply edits directly as patches; do not delete and recreate unchanged files just to generate a review card.

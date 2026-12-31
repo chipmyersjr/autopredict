@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AutoPredict Design 11 — Monthly Brave Search allowance</title>
+  <style>
+    :root { color-scheme: light dark; font: 1rem/1.6 system-ui, sans-serif; }
+    body { max-width: 48rem; margin: 3rem auto; padding: 0 1.25rem; }
+    h1, h2 { line-height: 1.2; }
+    h2 { margin-top: 2rem; }
+    header { border-bottom: 1px solid GrayText; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: .5rem; border-bottom: 1px solid GrayText; text-align: left; }
+    caption { text-align: left; margin-bottom: .5rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p>AutoPredict · Design 11</p>
+      <h1>Monthly Brave Search allowance</h1>
+      <p>Release a share of the search budget each day so agents can use the full monthly allowance while reserving capacity for later in the month.</p>
+    </header>
+
+    <h2>Count searches within the UTC calendar month</h2>
+    <p>This rule supersedes the application-wide cap of 900 searches across 32 UTC dates in <a href="6_agent_strategy.html">Design 6</a>. The budget uses CHIP’s figures of $5 per month at $0.005 per search, equivalent to 1,000 searches. Dollar amounts are estimates of AutoPredict usage. Brave enforces its own account limits.</p>
+    <p>At 00:00 UTC each day, unlock that day’s share. The cumulative ceiling is <code>floor(1000 × day of month ÷ days in month)</code>. Use the actual month length, including leap years. Unused capacity carries forward through the last day. The first day of the next month starts a fresh count with one day’s share available.</p>
+
+    <table>
+      <caption>Examples assuming 900 searches already reserved in December</caption>
+      <thead><tr><th scope="col">UTC date</th><th scope="col">Cumulative ceiling</th><th scope="col">Additional searches available</th></tr></thead>
+      <tbody>
+        <tr><td>December 30</td><td>967</td><td>67 (about $0.34 more)</td></tr>
+        <tr><td>December 31</td><td>1,000</td><td>100 if usage is still 900</td></tr>
+        <tr><td>January 1</td><td>32</td><td>32 before January’s first search</td></tr>
+      </tbody>
+    </table>
+
+    <h2>Enforce the ceiling before dispatch</h2>
+    <p>All agents and workers share the existing durable daily counts. Include reservations already recorded this month when the change goes live. Under the shared accounting lock, admit one search only if the month-to-date count is below today’s ceiling. Charge it in the existing reservation transaction. Existing per-game and per-run limits and provider failure handling still apply.</p>
+    <p>When the ceiling blocks a search, stop research for that run, retain completed picks, and skip unfinished games. Show the limiting count and the next UTC unlock time in the run’s existing stop message. For example, “December usage is 967 searches. Today’s allowance is 967. More searches unlock December 31 at 00:00 UTC.” A later run can use the newly available capacity. The stopped run stays closed.</p>
+
+    <h2>Acceptance checks</h2>
+    <ul>
+      <li>On December 30 with 900 December reservations, admit 67 more and block the next. Two workers competing for the last slot can reserve it only once.</li>
+      <li>At rollout, count December’s existing reservations and exclude November’s. If usage already exceeds today’s ceiling, preserve that count and block until the ceiling exceeds usage or the month resets. The stop message identifies the first date with capacity.</li>
+      <li>Check UTC midnight, month and year rollover, and February in leap and ordinary years. Every month unlocks exactly 1,000 searches by its final day.</li>
+      <li>A locally blocked search creates no reservation or outbound search event. Admitted searches retain existing dispatch, result, and retry accounting. Verify with mocked searches.</li>
+    </ul>
+  </main>
+</body>
+</html>

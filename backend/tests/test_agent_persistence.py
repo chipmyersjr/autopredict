@@ -152,7 +152,7 @@ def test_basketball_identity_upgrade_and_safe_downgrade(migrated_database):
     with pytest.raises(DBAPIError, match="retained BasketballExpert identities"):
         command.downgrade(config, "0016")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0017"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
         assert connection.execute(text("SELECT * FROM strategies ORDER BY id")).all() == retained
         connection.execute(text("DELETE FROM strategies WHERE id=:id"), {"id": basketball_id})
     command.check(config)

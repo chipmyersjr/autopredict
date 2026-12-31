@@ -54,8 +54,12 @@ Install/start the model separately on the host; the app never pulls models.
 Set `BRAVE_SEARCH_API_KEY` in your private runtime settings for Agent research.
 In the Brave Search dashboard set paid monthly usage to $0 and turn off auto-reload.
 Run `make dev` after changing keys. Every outgoing search counts against both
-a Run limit of three requests per selected game and a shared 900-request limit over 32 UTC dates.
-The shared cap covers workers using this database. Brave's account limit also
+a Run limit of three requests per selected game and a shared allowance of 1,000 searches per Pacific calendar month.
+At midnight Pacific time (America/Los_Angeles), the cumulative allowance increases to `floor(1000 × day of month / days in month)`.
+For example, December 30 allows 967 reservations, leaving 67 available if December usage is 900.
+For the UTC-to-Pacific upgrade, use `make build` to stop the worker while its
+saved search reservations are re-bucketed. The shared cap covers workers using
+this database. Brave's account limit also
 covers other apps and keys. Random Strategy uses no search credits.
 
 Send `POST /api/runs/{id}/settle` with no body to resolve saved Bets against
