@@ -20,6 +20,8 @@ def publish_version(session, strategy_id, body):
     strategy = session.scalar(select(Strategy).where(Strategy.id == strategy_id).with_for_update())
     if strategy is None:
         raise HTTPException(404, "Strategy not found")
+    if strategy.type == "elo":
+        raise HTTPException(422, "Elo versions are published by training")
     for reference in (body.expected_latest_id, body.parent_version_id):
         if reference is not None and session.scalar(select(StrategyVersion.id).where(
                 StrategyVersion.id == reference, StrategyVersion.strategy_id == strategy_id)) is None:
@@ -92,6 +94,8 @@ def seed_baselines(connection, *, strategy_id=None, model=None):
     if strategy_id is not None:
         query = query.where(Strategy.id == strategy_id)
     for identity, kind, identity_config in connection.execute(query):
+        if kind == "elo":
+            continue
         connection.execute(insert(StrategyVersion).values(
             strategy_id=identity, version_number=1,
             description="Initial expert configuration" if kind == "agent" else "Initial random configuration",

@@ -230,6 +230,8 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         return result(prior), False
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
+    if strategy.type == "elo":
+        raise HTTPException(422, "Elo simulation is unavailable")
     StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
     version = (session.scalar(select(StrategyVersion).where(
         StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))

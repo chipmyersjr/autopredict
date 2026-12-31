@@ -16,6 +16,10 @@ INITIAL_RATING = 1500
 CODE_VERSION = "elo-v1"
 
 
+class EloDataError(ValueError):
+    """Known input sufficiency or calibration failure with actionable feedback."""
+
+
 @dataclass(frozen=True)
 class EloParameters:
     k: float = 20
@@ -163,6 +167,17 @@ def freeze_snapshot(candidates: Iterable[GameCandidate], cutoff: datetime,
                        sha256(payload.encode()).hexdigest())
 
 
+def result_fingerprint(games: Iterable[FrozenGame]) -> str:
+    """Compare rating inputs independently of coverage and market evidence."""
+    digest = sha256()
+    for game in games:
+        result = (game.id, game.season, game.day, game.tip, game.home_id, game.away_id,
+                  game.home_score, game.away_score, game.neutral)
+        digest.update(json.dumps(result, default=lambda value: value.isoformat()).encode())
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
 def home_rating_difference(home: float, away: float, neutral: bool | None,
                            parameters: EloParameters) -> float:
     return home - away + (0 if neutral is True else parameters.home_advantage)
@@ -232,7 +247,7 @@ class Calibration:
 
 def fit_calibration(training: tuple[Pregame, ...], calibration: tuple[Pregame, ...]) -> Calibration:
     if len(training) < 2 or len(calibration) < 2:
-        raise ValueError("Import more eligible finals. Training and calibration each need two games.")
+        raise EloDataError("Import more eligible finals. Training and calibration each need two games.")
     x_mean = math.fsum(row.difference for row in training) / len(training)
     y_mean = math.fsum(row.game.margin for row in training) / len(training)
     variance = math.fsum((row.difference - x_mean) ** 2 for row in training)
@@ -245,7 +260,7 @@ def fit_calibration(training: tuple[Pregame, ...], calibration: tuple[Pregame, .
         (row.game.margin - (intercept + slope * row.difference)) ** 2 for row in calibration
     ) / len(calibration))
     if not math.isfinite(residual_sd) or residual_sd <= 1e-9:
-        raise ValueError("Calibration residuals are degenerate. Import more varied eligible finals.")
+        raise EloDataError("Calibration residuals are degenerate. Import more varied eligible finals.")
     return Calibration(intercept, slope, residual_sd)
 
 

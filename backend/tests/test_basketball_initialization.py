@@ -10,7 +10,7 @@ from app.main import app
 from app.predictors import AgentDecision, Prediction
 from app.run_worker import begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import (
-    AGENT_STRATEGY_ID, BASKETBALL_STRATEGY_ID, RANDOM_STRATEGY_ID,
+    AGENT_STRATEGY_ID, BASKETBALL_STRATEGY_ID, ELO_STRATEGY_ID, RANDOM_STRATEGY_ID,
     main as seed_main, seed_agent_strategy,
 )
 from app.seed_user import main as seed_user_main
@@ -33,7 +33,8 @@ def assert_seeded_api(client, model):
     response = client.get("/api/strategies")
     assert response.status_code == 200, response.text
     rows = {row["id"]: row for row in response.json()}
-    assert set(rows) == {str(RANDOM_STRATEGY_ID), str(AGENT_STRATEGY_ID), str(BASKETBALL_STRATEGY_ID)}
+    assert set(rows) == {str(RANDOM_STRATEGY_ID), str(AGENT_STRATEGY_ID), str(BASKETBALL_STRATEGY_ID),
+                         str(ELO_STRATEGY_ID)}
     # Same identity envelope consumed by the existing frontend API client.
     assert set(rows[str(BASKETBALL_STRATEGY_ID)]) == set(rows[str(AGENT_STRATEGY_ID)])
     basketball = rows[str(BASKETBALL_STRATEGY_ID)]
@@ -43,6 +44,8 @@ def assert_seeded_api(client, model):
     baseline, = versions(client, BASKETBALL_STRATEGY_ID)
     assert baseline["version_number"] == 1
     assert baseline["config"] == baseline_config("agent", model, "BasketballExpert")
+    assert rows[str(ELO_STRATEGY_ID)]["type"] == "elo"
+    assert versions(client, ELO_STRATEGY_ID) == []
     assert client.get("/api/ready").json() == {"status": "ready"}
 
 

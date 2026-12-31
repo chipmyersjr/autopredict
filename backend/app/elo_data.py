@@ -23,7 +23,8 @@ def _division_i(division: str | None) -> bool | None:
     return None
 
 
-def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime) -> EloSnapshot:
+def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime,
+                      include_market: bool = True) -> EloSnapshot:
     """Freeze one statement's view even when imports are writing concurrently."""
     home, away = aliased(TeamSeason), aliased(TeamSeason)
     conflicted = select(HistoricalConflict.id).where(
@@ -44,22 +45,25 @@ def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime) 
     statement = (
         select(Game.id, Game.season, basketball_day(), Game.start_time, Game.home_team_id, Game.away_team_id,
                Game.home_score, Game.away_score, Game.neutral_site, Game.status,
-               home.division, away.division, conflicted, market.c.id, market.c.provider,
-               market.c.book, market.c.line_kind, market.c.home_spread, market.c.home_price,
-               market.c.away_price, market.c.known_at)
+               home.division, away.division, conflicted)
         .select_from(Game)
         .outerjoin(home, (home.team_id == Game.home_team_id) & (home.season == Game.season)
                    & (home.league == Game.league))
         .outerjoin(away, (away.team_id == Game.away_team_id) & (away.season == Game.season)
                    & (away.league == Game.league))
-        .outerjoin(market, (market.c.game_id == Game.id) & (Game.status == "completed"))
         .where(Game.league == "ncaab", Game.season >= start_season)
     )
+    if include_market:
+        statement = statement.add_columns(
+            market.c.id, market.c.provider, market.c.book, market.c.line_kind, market.c.home_spread,
+            market.c.home_price, market.c.away_price, market.c.known_at,
+        ).outerjoin(market, (market.c.game_id == Game.id) & (Game.status == "completed"))
+    else:
+        statement = statement.where(Game.status == "completed")
     candidates = {}
     lines = defaultdict(list)
     for (game_id, season, day, tip, home_id, away_id, home_score, away_score, neutral, status,
-         home_division, away_division, conflict, line_id, provider, book, kind, spread,
-         home_price, away_price, known_at) in session.execute(statement):
+         home_division, away_division, conflict, *market_row) in session.execute(statement):
         key = str(game_id)
         if key not in candidates:
             divisions = (_division_i(home_division), _division_i(away_division))
@@ -68,7 +72,8 @@ def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime) 
                 key, season, day, tip, str(home_id) if home_id else None, str(away_id) if away_id else None,
                 home_score, away_score, neutral, status == "completed", division_i, conflict,
             )
-        if line_id is not None:
+        if market_row and market_row[0] is not None:
+            line_id, provider, book, kind, spread, home_price, away_price, known_at = market_row
             lines[key].append(MarketLine(str(line_id), provider, book, kind, float(spread),
                                          float(home_price) if home_price is not None else None,
                                          float(away_price) if away_price is not None else None, known_at))

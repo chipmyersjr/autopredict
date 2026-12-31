@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
+from app import elo_training
 from app.ingress import PACIFIC
 from app.monitor import emit, context
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
@@ -539,6 +540,8 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
                 finally:
                     stopping.cancel()
                     await asyncio.gather(stopping, return_exceptions=True)
+            if claim is None and reflection_claim is None and not stop.is_set():
+                await asyncio.to_thread(elo_training.work_once, engine)
             if once:
                 if historical_job is not None:
                     stopping = asyncio.create_task(stop.wait())

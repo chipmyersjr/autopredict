@@ -12,7 +12,9 @@ from app.database import get_session
 from app.models import Game, Market, Strategy, StrategyVersion
 from app.schemas import GameResponse, MarketResponse, QuoteProvenance
 from app.schemas import StrategyCreate, StrategyResponse, ExecutionResponse
-from app.schemas import StrategyVersionCreate, StrategyVersionResponse, StrategyVersionSummaryResponse
+from app.schemas import (StrategyDetailResponse, StrategyVersionCreate, StrategyVersionRead,
+                         StrategyVersionResponse, StrategyVersionSummaryResponse)
+from app.elo_training_api import router as elo_training_router, strategy_training_detail, version_staleness
 from app.strategy_versions import publish_version
 from app.strategies import resolve_candidates, utc_now
 from app.run_worker import execution_snapshot
@@ -38,6 +40,7 @@ from app.historical_api import router as historical_router
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
 router.include_router(historical_router)
+router.include_router(elo_training_router)
 DatabaseSession = Annotated[Session, Depends(get_session)]
 GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections), joinedload(Market.current_quote))
 
@@ -207,27 +210,35 @@ def create_strategy(body: StrategyCreate, session: DatabaseSession):
     return strategy
 
 
-@router.get("/strategies/{strategy_id}", response_model=StrategyResponse, tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
+@router.get("/strategies/{strategy_id}", response_model=StrategyDetailResponse, response_model_exclude_unset=True,
+            tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
 def strategy_detail(strategy_id: UUID, session: DatabaseSession):
-    return find_strategy(session, strategy_id)
+    strategy = find_strategy(session, strategy_id)
+    training = strategy_training_detail(session, strategy_id) if strategy.type == "elo" else {}
+    return StrategyDetailResponse(**StrategyResponse.model_validate(strategy).model_dump(), **training)
 
 
-@router.get("/strategies/{strategy_id}/configurations", response_model=list[StrategyVersionResponse], tags=["Strategies"])
+@router.get("/strategies/{strategy_id}/configurations", response_model=list[StrategyVersionRead],
+            response_model_exclude_unset=True, tags=["Strategies"])
 def strategy_configurations(strategy_id: UUID, session: DatabaseSession):
-    find_strategy(session, strategy_id)
-    return session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
-                           .order_by(StrategyVersion.version_number.desc())).all()
-
-
-@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse], tags=["Strategies"])
-def strategy_versions(strategy_id: UUID, session: DatabaseSession):
-    find_strategy(session, strategy_id)
+    strategy = find_strategy(session, strategy_id)
     versions = session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
-                              .order_by(StrategyVersion.version_number.desc())).all()
+                               .order_by(StrategyVersion.version_number.desc())).all()
+    if strategy.type != "elo":
+        return versions
+    staleness = version_staleness(session, versions)
+    return [StrategyVersionRead(**StrategyVersionResponse.model_validate(version).model_dump(), stale=staleness[version.id])
+            for version in versions]
+
+
+@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse],
+            response_model_exclude_unset=True, tags=["Strategies"])
+def strategy_versions(strategy_id: UUID, session: DatabaseSession):
+    versions = strategy_configurations(strategy_id, session)
     rows = observations(session, run_filters(session, local_user(session), strategy_id))
     result = []
     for version in versions:
-        view = StrategyVersionSummaryResponse(**StrategyVersionResponse.model_validate(version).model_dump(),
+        view = StrategyVersionSummaryResponse(**StrategyVersionRead.model_validate(version).model_dump(exclude_unset=True),
             evaluation=summarize([r for r in rows if r['strategy_version_id'] == version.id]))
         result.append(view)
     return result

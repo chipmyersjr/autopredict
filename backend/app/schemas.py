@@ -117,10 +117,42 @@ class StrategyCreate(BaseModel):
 class StrategyResponse(TimestampResponse):
     id: UUID
     name: str
-    type: Literal["random", "agent"]
+    type: Literal["random", "agent", "elo"]
     description: str | None
     is_active: bool
     config: dict | None
+
+
+EloTrainingStatus = Literal["queued", "running", "completed", "failed"]
+
+
+class EloTrainingCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    league: Literal["ncaab"]
+    request_id: UUID
+    start_season: int = Field(ge=1, le=9999)
+    k: float = Field(default=20, gt=0)
+    home_advantage: float = Field(default=60, ge=0)
+    carry: float = Field(default=0.75, ge=0, le=1)
+
+
+class EloTrainingResponse(TimestampResponse):
+    job_id: UUID = Field(validation_alias="id")
+    strategy_id: UUID
+    league: Literal["ncaab"]
+    status: EloTrainingStatus
+    settings: dict
+    started_at: datetime | None
+    finished_at: datetime | None
+    version_id: UUID | None
+    error: str | None
+    message: str | None = None
+
+
+class StrategyDetailResponse(StrategyResponse):
+    latest_training_job_id: UUID | None = None
+    latest_training_status: EloTrainingStatus | None = None
+    latest_artifact: dict | None = None
 
 
 class DecisionRequest(BaseModel):
@@ -242,7 +274,11 @@ class StrategyVersionResponse(TimestampResponse):
     reflection_id: UUID | None
 
 
-class StrategyVersionSummaryResponse(StrategyVersionResponse):
+class StrategyVersionRead(StrategyVersionResponse):
+    stale: bool | None = None
+
+
+class StrategyVersionSummaryResponse(StrategyVersionRead):
     evaluation: dict
 
 

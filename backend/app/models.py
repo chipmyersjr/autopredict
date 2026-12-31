@@ -96,9 +96,10 @@ class Strategy(Timestamps, Base):
     brave_daily_usage: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     __tablename__ = "strategies"
     __table_args__ = (
-        CheckConstraint("type IN ('random', 'agent')", name="ck_strategies_type"),
+        CheckConstraint("type IN ('random', 'agent', 'elo')", name="ck_strategies_type"),
         CheckConstraint("length(trim(name)) > 0", name="ck_strategies_name"),
-        CheckConstraint("(type = 'random' AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
+        CheckConstraint("(type IN ('random', 'elo') AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
+        Index("uq_strategies_elo", "type", unique=True, postgresql_where=text("type = 'elo'")),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -135,6 +136,47 @@ class StrategyVersion(Timestamps, Base):
     config: Mapped[dict] = mapped_column(JSONB)
     parent_version_id: Mapped[UUID | None] = mapped_column(Uuid)
     reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+class EloTrainingJob(Timestamps, Base):
+    __tablename__ = "elo_training_jobs"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "id", name="uq_elo_training_jobs_pair"),
+        ForeignKeyConstraint(["strategy_id", "version_id"], ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             name="fk_elo_training_version"),
+        Index("uq_elo_training_active", "strategy_id", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
+        CheckConstraint("league = 'ncaab'", name="ck_elo_training_league"),
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_elo_training_status"),
+        CheckConstraint("(status = 'running') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)",
+                        name="ck_elo_training_owner"),
+        CheckConstraint("(status = 'completed') = (version_id IS NOT NULL)", name="ck_elo_training_version"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"))
+    league: Mapped[str] = mapped_column(String(16))
+    settings: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16), server_default="queued")
+    snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
+    owner_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    error: Mapped[str | None] = mapped_column(String(64))
+
+
+class EloTrainingRequest(Base):
+    __tablename__ = "elo_training_requests"
+    __table_args__ = (
+        ForeignKeyConstraint(["strategy_id", "job_id"], ["elo_training_jobs.strategy_id", "elo_training_jobs.id"],
+                             name="fk_elo_training_request_job", ondelete="CASCADE"),
+    )
+
+    strategy_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(Uuid)
 
 
 class Reflection(Timestamps, Base):

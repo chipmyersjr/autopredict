@@ -5,7 +5,7 @@ from itertools import accumulate, groupby
 import math
 
 from app.elo import (
-    CODE_VERSION, Calibration, EloParameters, EloSnapshot, FrozenGame, Pregame,
+    CODE_VERSION, Calibration, EloDataError, EloParameters, EloSnapshot, FrozenGame, Pregame,
     SpreadProbabilities, fit_calibration, replay, spread_probabilities,
 )
 
@@ -35,7 +35,7 @@ def _split_indices(snapshot: EloSnapshot):
     boundaries = [end for end in accumulate(day_counts) if 2 <= end < size]
     possible_test = [end for end in boundaries if end - boundaries[0] >= 2]
     if not possible_test:
-        raise ValueError("Import more eligible finals across distinct game days for training, calibration and test.")
+        raise EloDataError("Import more eligible finals across distinct game days for training, calibration and test.")
     test_start = min(possible_test, key=lambda end: abs(5 * end - 4 * size))
     training_end = min((end for end in boundaries if test_start - end >= 2),
                        key=lambda end: abs(5 * end - 3 * size))
