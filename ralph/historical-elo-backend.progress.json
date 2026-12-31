@@ -134,7 +134,22 @@
     },
     "BE-06": {
       "title": "Deterministic Elo replay and evaluation",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented deterministic Division I Elo replay, chronological margin calibration, and holdout evaluation against win/loss Elo and market baselines. The split targets 60/20/20 and keeps Pacific game days together. Unknown venue flags use the configured home advantage and are counted in coverage. ROI requires paired prices and verified pregame timing. All 10 local Elo tests passed, whitespace checks passed, and the snapshot query compiled for PostgreSQL. The broader suite had 371 passes, 363 skips, and one failure because PyArrow was unavailable. Docker sandbox restrictions left disposable PostgreSQL verification to the runner. Free-provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo.py",
+        "backend/app/elo_data.py",
+        "backend/app/elo_evaluation.py",
+        "backend/tests/test_elo.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-07": {
       "title": "Manual training and immutable versions",
