@@ -54,6 +54,24 @@ test('persists global selection, scopes reads and metrics, and keeps strategies 
   await page.goto('/#/runs/60000000-0000-4000-8000-000000000001')
   await page.getByLabel('League', { exact: true }).selectOption('ncaab')
   await expect(page).toHaveURL(/#\/runs$/)
+
+  const strategyReads: string[] = []
+  await page.route(url => url.pathname === '/api/strategies', route => {
+    strategyReads.push(new URL(route.request().url()).search)
+    return route.fulfill({ json: [randomStrategy] })
+  })
+  await page.getByRole('link', { name: 'Strategies', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Strategy Manager' })).toBeVisible()
+  await expect(page.getByLabel('Strategy', { exact: true }).locator('option').last()).toHaveText(randomStrategy.name)
+  // Development Strict Mode may dispatch both the aborted and the completed mount read.
+  const initialStrategyReads = strategyReads.length
+  expect(initialStrategyReads).toBeGreaterThan(0)
+  expect(strategyReads).toEqual(Array(initialStrategyReads).fill(''))
+  await page.getByLabel('League', { exact: true }).selectOption('ncaaf')
+  await expect(page.getByLabel('League', { exact: true })).toHaveValue('ncaaf')
+  await expect(page).toHaveURL(/#\/strategies$/)
+  await expect(page.getByLabel('Strategy', { exact: true }).locator('option').last()).toHaveText(randomStrategy.name)
+  expect(strategyReads).toEqual(Array(initialStrategyReads).fill(''))
 })
 
 test('late dashboard totals cannot overwrite the newly selected league', async ({ page }) => {

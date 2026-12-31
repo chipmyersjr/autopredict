@@ -18,10 +18,10 @@ function Performance({ points }: { points: PerformancePoint[] }) {
     <svg className="profit-chart" viewBox="0 0 600 240" role="img" aria-labelledby="profit-title profit-description">
       <title id="profit-title">Cumulative realized profit</title>
       <desc id="profit-description">UTC settlement dates, earliest to latest. Exact daily and cumulative amounts are in the performance table below. The dashed line marks zero.</desc>
-      <line x1="60" x2="540" y1={y(0)} y2={y(0)} stroke="currentColor" strokeDasharray="5 5" />
+      <line className="chart-zero" x1="60" x2="540" y1={y(0)} y2={y(0)} strokeDasharray="5 5" />
       <text x="52" y={y(0) + 4} textAnchor="end">0</text>
-      <polyline points={values.map((value, index) => `${x(index)},${y(value)}`).join(' ')} fill="none" stroke="#176451" strokeWidth="3" />
-      {values.map((value, index) => <circle key={points[index].date} cx={x(index)} cy={y(value)} r="4" fill="#176451" />)}
+      <polyline points={values.map((value, index) => `${x(index)},${y(value)}`).join(' ')} fill="none" strokeWidth="3" />
+      {values.map((value, index) => <circle key={points[index].date} cx={x(index)} cy={y(value)} r="4" />)}
       <text x="60" y="220">{points[0].date}</text>
       {points.length > 1 && <text x="540" y="220" textAnchor="end">{points[points.length - 1].date}</text>}
     </svg>
@@ -72,8 +72,8 @@ export default function DashboardPage({ league }: { league: League }) {
     })
     return () => controller.abort()
   }, [attempt, strategyId, versionId, league])
-  return <main><h1>Dashboard</h1><p className="intro">Saved results across independent theoretical simulations.</p>
-    <div className="form-grid"><div className="dashboard-filter">
+  return <main className="dashboard"><header className="page-header"><h1>Dashboard</h1><p className="intro">Saved results across independent theoretical simulations.</p></header>
+    <div className="form-grid dashboard-filters"><div className="dashboard-filter">
       <label htmlFor="dashboard-strategy">Strategy</label><select id="dashboard-strategy" value={strategyId} onChange={event => {
         setData(null)
         setVersionId(''); setVersions([])
@@ -108,7 +108,7 @@ export default function DashboardPage({ league }: { league: League }) {
           {!data.recent_results.length ? <p>No settled results yet.</p> : <ol className="bet-list">{data.recent_results.slice(0, 10).map(bet => <li key={bet.id}>
             <a href={`#/runs/${bet.run_id}`}>{bet.away_team} at {bet.home_team} — View saved Run</a>
             <p>{bet.side} {formatLine(bet.line)} · Price {bet.price} · Stake {bet.stake}</p>
-            <p>Outcome: {bet.status} · Profit: {bet.profit ?? '—'}</p>
+            <p>Outcome: <span className="badge" data-status={bet.status}>{bet.status}</span> · Profit: {bet.profit ?? '—'}</p>
             {bet.settled_at && <p>Settled (UTC): <time dateTime={bet.settled_at}>{bet.settled_at}</time></p>}
           </li>)}</ol>}
         </section>

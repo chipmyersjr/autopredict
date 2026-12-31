@@ -172,6 +172,7 @@ for (const width of [375, 1280]) test(`basketball execution reopens immutable re
   await expect(page.getByRole('link', { name: 'Basketball saved Run', exact: true })).toBeVisible()
   expect(listLeagues).toContain('ncaaf')
   expect(listLeagues).toContain('ncaab')
+  if (width <= 768) await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.getByRole('link', { name: 'Games', exact: true }).click()
   await page.getByRole('button', { name: 'Create simulated run', exact: true }).click()
   await expect(page.getByRole('radio', { name: 'BasketballExpert' })).not.toBeChecked()

@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "plan": "progress/10_1_dark_ui_refresh/front_end/plan.md",
+  "progress_file": "ralph/dark-ui-refresh-frontend.progress.json",
+  "context": ["design/10_dark_ui_refresh.html"],
+  "allowed_paths": ["frontend/src/*", "frontend/tests/*", "frontend/index.html"],
+  "protected_paths": ["backend", "migrations", "design", "frontend/Dockerfile", "docker-compose.yml"],
+  "environment": {"ENV_FILE": ".env"},
+  "max_attempts": 3,
+  "task_timeout": 3600,
+  "instructions": "Implement the selected Design 10 phase. Open the interactive HTML alongside the running application at desktop and mobile sizes. Preserve accessible names, test IDs and behavioral assertions. For FE-01 verify the shell and league behavior before page styling. For FE-02 compare real renders before changing screenshot tests and review diffs before accepting baselines. Cover the views, states and viewport sizes in UI-05. Report the visual comparisons actually performed. Use controlled fixtures. The runner owns progress updates and commits.",
+  "checks": [
+    {"name": "Whitespace", "argv": ["git", "diff", "--check"], "timeout": 15},
+    {"name": "Prepare sandbox settings", "argv": ["make", "setup"], "timeout": 120},
+    {"name": "Build current frontend image", "argv": ["docker", "compose", "build", "frontend"], "timeout": 600}
+  ],
+  "tasks": [
+    {
+      "id": "FE-01",
+      "dependencies": [],
+      "checks": [{
+        "name": "Frontend build and shell and league regressions",
+        "argv": ["docker", "compose", "run", "--rm", "--no-deps", "--volume", "{repo}/frontend/tests:/app/frontend/tests:ro", "--volume", "{repo}/frontend/playwright.config.ts:/app/frontend/playwright.config.ts:ro", "--env", "PLAYWRIGHT_CHANNEL=chromium", "frontend", "sh", "-ec", "npx playwright install --with-deps chromium && npm run build && npm test -- ncaa-games-shell.spec.ts ncaa-league.spec.ts"],
+        "timeout": 900
+      }]
+    },
+    {
+      "id": "FE-02",
+      "dependencies": ["FE-01"],
+      "checks": [{
+        "name": "Frontend build and full controlled Playwright suite",
+        "argv": ["docker", "compose", "run", "--rm", "--no-deps", "--volume", "{repo}/frontend/tests:/app/frontend/tests:ro", "--volume", "{repo}/frontend/playwright.config.ts:/app/frontend/playwright.config.ts:ro", "--env", "PLAYWRIGHT_CHANNEL=chromium", "--env", "LIVE_API=", "--env", "LIVE_RUN_DB_FILE=", "frontend", "sh", "-ec", "npx playwright install --with-deps chromium && npm run build && npm test"],
+        "timeout": 900
+      }]
+    }
+  ]
+}

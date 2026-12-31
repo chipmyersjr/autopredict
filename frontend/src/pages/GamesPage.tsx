@@ -225,8 +225,12 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
       <header className="refresh-toolbar">
         <div><h1 ref={heading} tabIndex={-1}>{creating ? 'Create a Run' : league === 'ncaab' ? 'NCAA Basketball' : 'NCAA Football'}</h1>
         <small>{history ? 'Stored history' : 'Current week'} · Pacific time{remainingRefreshes !== null ? ` · ${remainingRefreshes} refreshes remaining (shared)` : ''}</small></div>
-        <button ref={refreshButton} aria-label={refreshing ? 'Refreshing…' : 'Refresh'} disabled={refreshing} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh games'}</button>
+        <div className="page-actions">
+          <button className="secondary" ref={refreshButton} aria-label={refreshing ? 'Refreshing…' : 'Refresh'} disabled={refreshing} onClick={refresh}>{refreshing ? 'Refreshing…' : 'Refresh games'}</button>
+          {!creating && <button onClick={() => { setHistory(false); setCreating(true) }}>Create simulated run</button>}
+        </div>
       </header>
+      {!creating && <div className="games-actions"><button className="history-button" onClick={() => setHistory(value => !value)}>{history ? 'Current week' : 'History'}</button></div>}
       <dialog ref={dialog} aria-labelledby="refresh-title" aria-describedby="refresh-message"
         onKeyDown={event => {
           // The dialog has one focusable control. Keep both tab directions on it,
@@ -252,7 +256,6 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
       </div>}
       {!creating && <>
         {state.status === 'success' && (state.games.length ? <div className="stored-games">{state.games.map(game => <StoredGameCard key={game.id} game={game} now={now} history={history} />)}</div> : <div className="state-panel"><h2>No games stored yet</h2><p>No games stored for this {history ? 'league' : 'week'}. Use Refresh to load this week’s {league === 'ncaab' ? 'NCAA basketball' : 'FBS'} games.</p></div>)}
-        <div className="games-actions"><button onClick={() => { setHistory(false); setCreating(true) }}>Create simulated run</button><button className="history-button" onClick={() => setHistory(value => !value)}>{history ? 'Current week' : 'History'}</button></div>
       </>}
       {creating && <>
       <ol className="stepper" aria-label="Run creation steps">

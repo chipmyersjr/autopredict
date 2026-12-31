@@ -5,7 +5,7 @@ export const versionLabel = (version: StrategyVersion) => `v${version.version_nu
 
 export default function VersionSettings({ version, gameCount }: { version: StrategyVersion; gameCount: number }) {
   const config = version.config as Partial<AgentConfig>
-  return <section aria-label="Selected version settings">
+  return <section className="version-settings" aria-label="Selected version settings">
     <p>Version: <strong>{versionLabel(version)}</strong></p>
     {config.model === undefined ? <p>Random baseline · No agent settings.</p> : <>
       <dl>
