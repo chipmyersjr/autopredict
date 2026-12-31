@@ -82,7 +82,9 @@ class GameResponse(TimestampResponse):
     week: int | None
     home_team: str
     away_team: str
-    start_time: datetime
+    start_time: datetime | None
+    game_date: date | None
+    date_precision: Literal["exact", "day"]
     status: str
     home_score: int | None
     away_score: int | None
@@ -91,8 +93,8 @@ class GameResponse(TimestampResponse):
     markets: list[MarketResponse]
 
     @field_serializer("start_time")
-    def serialize_start_time(self, value: datetime) -> str:
-        return value.astimezone(timezone.utc).isoformat()
+    def serialize_start_time(self, value: datetime | None) -> str | None:
+        return value.astimezone(timezone.utc).isoformat() if value is not None else None
 
 
 class StrategyCreate(BaseModel):

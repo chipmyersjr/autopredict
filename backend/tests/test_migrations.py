@@ -18,6 +18,11 @@ INGRESS_TABLES = {
     "provider_call_reservations", "provider_calendars", "team_aliases",
     "provider_game_links", "quote_observations", "game_result_changes",
 }
+HISTORICAL_TABLES = {
+    "teams", "players", "conferences", "team_seasons", "provider_team_links", "provider_player_links",
+    "team_game_stats", "player_game_stats", "team_snapshots", "historical_records", "historical_lines",
+    "historical_conflicts", "historical_sync_runs", "historical_sync_partitions",
+}
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("RUN_POSTGRES_TESTS") != "1",
@@ -28,7 +33,7 @@ pytestmark = pytest.mark.skipif(
 def test_schema_and_migration_cycle(migrated_database):
     engine, config = migrated_database
     inspector = inspect(engine)
-    assert set(inspector.get_table_names()) == {"alembic_version"} | CORE_TABLES | INGRESS_TABLES
+    assert set(inspector.get_table_names()) == {"alembic_version"} | CORE_TABLES | INGRESS_TABLES | HISTORICAL_TABLES
     for table in CORE_TABLES | INGRESS_TABLES:
         columns = {c["name"]: c for c in inspector.get_columns(table)}
         assert str(columns["id"]["type"]) == "UUID"
@@ -52,7 +57,7 @@ def test_schema_and_migration_cycle(migrated_database):
     assert inspect(engine).get_table_names() == ["alembic_version"]
     command.upgrade(config, "head")
     command.check(config)
-    assert set(inspect(engine).get_table_names()) == {"alembic_version"} | CORE_TABLES | INGRESS_TABLES
+    assert set(inspect(engine).get_table_names()) == {"alembic_version"} | CORE_TABLES | INGRESS_TABLES | HISTORICAL_TABLES
 
 
 def test_relationships_values_and_constraints(migrated_database):

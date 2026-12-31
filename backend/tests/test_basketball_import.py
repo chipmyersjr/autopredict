@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.basketball_import import BasketballImporter, completed_scores, normalize
 from app.ingress import ProviderError, current_week
-from app.models import (Game, GameResultChange, Market, ProviderGameLink,
+from app.models import (Game, GameResultChange, HistoricalConflict, Market, ProviderGameLink,
                         QuoteObservation, RefreshRun, Selection, TeamAlias)
 from app.odds_import import OddsImporter
 from app.refresh_admission import OwnershipLost, RefreshAdmission
@@ -252,6 +252,9 @@ def test_previous_week_finals_corrections_missing_scores_and_no_automatic_settle
             assert len(games) == 2
             assert sorted((g.status, g.home_score or 0) for g in games) == [("completed", 81), ("scheduled", 0)]
             assert session.scalar(select(func.count()).select_from(GameResultChange)) == 2
+            conflict = session.scalars(select(HistoricalConflict)).one()
+            assert conflict.reason == "contradictory_result" and conflict.refresh_run_id == owner.run_id
+            assert conflict.evidence == {"saved": ["completed", 80, 70], "reported": ["completed", 81, 70]}
             assert not any(session.scalars(select(Selection.is_active)))
             assert not any(session.scalars(select(QuoteObservation.is_current)))
 

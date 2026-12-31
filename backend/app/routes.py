@@ -110,7 +110,8 @@ def game_view(game, now=None):
     """Derive availability without writing stale source state back to storage."""
     view = GameResponse.model_validate(game)
     view.result_available = game.status == "completed" and game.home_score is not None and game.away_score is not None
-    unavailable = game.status != "scheduled" or game.start_time <= (now if now is not None else utc_now())
+    unavailable = (game.status != "scheduled" or game.start_time is None
+                   or game.start_time <= (now if now is not None else utc_now()))
     for market, stored in zip(view.markets, game.markets, strict=True):
         quote = stored.current_quote
         for selection in market.selections:

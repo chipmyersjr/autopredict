@@ -1,6 +1,7 @@
 """Basketball discovery normalization for admitted Odds API refresh stages.
 
-Events and odds use the same provider identity, without aliases or fuzzy joins.
+Events and odds use the same provider identity, with verified canonical links
+where available.
 Discovery never infers results or cancellations. Scores only update known IDs;
 spread projections reuse the shared OddsImporter with league="ncaab".
 """
@@ -8,6 +9,9 @@ spread projections reuse the shared OddsImporter with league="ncaab".
 from sqlalchemy import select
 
 from app.cfbd_import import identity, name, timestamp
+from app.historical_identity import (
+    BasketballIdentity, lock_basketball_identity, record_conflict, resolve_basketball_game,
+)
 from app.ingress import PACIFIC, ProviderError
 from app.models import Game, GameResultChange, ProviderGameLink, QuoteObservation
 from app.odds_import import OddsImporter, quota_metadata
@@ -43,8 +47,9 @@ def normalize(row):
         raise ValueError("ambiguous_teams")
     kickoff = timestamp(row["commence_time"])
     local = kickoff.astimezone(PACIFIC)
+    venue = name(row["venue"]) if row.get("venue") else None
     return dict(external=external, home=home, away=away, kickoff=kickoff,
-                season=local.year + (local.month >= 7))
+                season=local.year + (local.month >= 7), venue=venue)
 
 
 class BasketballImporter:
@@ -102,6 +107,7 @@ class BasketballImporter:
                 invalid.append(dict(provider="odds", league="ncaab", index=index,
                                     reason="invalid_score_record"))
         with self.owner.transaction() as (session, run):
+            lock_basketball_identity(session)
             failures = list(run.item_failures or []) + invalid
             outcome["quarantined"] = len(invalid)
             for external, entries in indexed.items():
@@ -115,6 +121,13 @@ class BasketballImporter:
                     failures.extend(dict(provider="odds", league="ncaab", index=entry[0],
                                          reason="conflicting_score_identity") for entry in entries)
                     outcome["quarantined"] += len(entries)
+                    record_conflict(session, provider="odds", external_id=external,
+                                    reason="conflicting_score_identity",
+                                    evidence={"entries": [
+                                        {"home_identity": entry[1]["home"], "away_identity": entry[1]["away"],
+                                         "scores": list(entry[2]) if entry[2] is not None else None}
+                                        for entry in entries]},
+                                    game_id=link.game_id if link else None, refresh_run_id=run.id)
                     continue
                 if link is None or scores is None:
                     outcome["excluded"] += 1
@@ -129,6 +142,22 @@ class BasketballImporter:
                 old = game.status, game.home_score, game.away_score
                 new = "completed", *scores
                 if old != new:
+                    if (old[0] == "canceled" or (old[0] == "completed" and any(
+                            saved is not None and saved != incoming
+                            for saved, incoming in zip(old[1:], scores, strict=True)))):
+                        record_conflict(session, provider="odds", external_id=external,
+                                        reason="contradictory_result",
+                                        evidence={"saved": list(old), "reported": list(new)},
+                                        game_id=game.id, refresh_run_id=run.id)
+                        # Keep existing same-source audited corrections; a
+                        # contradictory result from another source needs review.
+                        latest = max(history, key=lambda change: change.fetched_at, default=None)
+                        if (old[0] == "canceled" or latest is None or latest.historical_sync_run_id is not None
+                                or (latest.new_status, latest.new_home_score, latest.new_away_score) != old):
+                            outcome["quarantined"] += 1
+                            failures.append(dict(provider="odds", league="ncaab", index=entries[0][0],
+                                                 reason="contradictory_result"))
+                            continue
                     session.add(GameResultChange(game_id=game.id, run_id=run.id,
                         old_status=old[0], old_home_score=old[1], old_away_score=old[2],
                         new_status=new[0], new_home_score=new[1], new_away_score=new[2],
@@ -136,7 +165,8 @@ class BasketballImporter:
                     game.status, game.home_score, game.away_score = new
                     run.data_changed = True
                 for market in game.markets:
-                    market.status = "closed"
+                    if market.status == "active":
+                        market.status = "closed"
                     for selection in market.selections:
                         selection.is_active = False
                 for quote in session.scalars(select(QuoteObservation).where(
@@ -170,6 +200,7 @@ class BasketballImporter:
                 invalid.append(dict(provider="odds", league="ncaab", index=index,
                                     reason="invalid_required_field"))
         with self.owner.transaction() as (session, run):
+            lock_basketball_identity(session)
             failures = list(run.item_failures or []) + invalid
             outcome["quarantined"] = len(invalid)
             for external, entries in indexed.items():
@@ -183,6 +214,12 @@ class BasketballImporter:
                 if link and (link.home_identity, link.away_identity) != (data["home"], data["away"]):
                     reason = "identity_conflict"
                 if reason:
+                    record_conflict(session, provider="odds", external_id=external, reason=reason,
+                                    evidence={"entries": [
+                                        {"home_identity": item["home"], "away_identity": item["away"],
+                                         "tipoff": item["kickoff"].isoformat(), "venue": item["venue"]}
+                                        for _, item in entries]},
+                                    game_id=link.game_id if link else None, refresh_run_id=run.id)
                     failures.extend(dict(provider="odds", league="ncaab", index=index, reason=reason)
                                     for index, _ in entries)
                     outcome["quarantined"] += len(entries)
@@ -192,10 +229,21 @@ class BasketballImporter:
                     continue
                 if link and link.fetched_at >= fetched:
                     continue
-                game = session.get(Game, link.game_id) if link else Game(
-                    league="ncaab", status="scheduled", home_team=data["home"], away_team=data["away"])
+                tip_date = data["kickoff"].astimezone(PACIFIC).date()
+                resolved = resolve_basketball_game(session, BasketballIdentity(
+                    provider="odds", external_id=external, season=data["season"],
+                    home_identity=data["home"], away_identity=data["away"],
+                    home_name=data["home"], away_name=data["away"], game_date=tip_date,
+                    start_time=data["kickoff"], venue=data["venue"],
+                ), fetched_at=fetched, refresh_run_id=run.id, allow_legacy_odds=True)
+                if resolved is None:
+                    failures.append(dict(provider="odds", league="ncaab", index=entries[0][0],
+                                         reason="unresolved_canonical_identity"))
+                    outcome["quarantined"] += 1
+                    continue
+                game, resolved_link, created = resolved
                 changed = link is None or game.start_time != data["kickoff"] or game.season != data["season"]
-                if link and game.start_time != data["kickoff"]:
+                if not created and game.start_time != data["kickoff"]:
                     # A saved quote described the old tipoff. Preserve its audit
                     # and selection IDs while withdrawing the old projection.
                     for market in game.markets:
@@ -207,13 +255,10 @@ class BasketballImporter:
                             QuoteObservation.game_id == game.id, QuoteObservation.is_current)):
                         quote.is_current = False
                 game.start_time, game.season, game.week = data["kickoff"], data["season"], None
-                session.add(game)
-                session.flush()
-                if link is None:
-                    link = ProviderGameLink(provider="odds", league="ncaab", external_id=external,
-                                            game_id=game.id, home_identity=data["home"],
-                                            away_identity=data["away"], source_state="discovered")
-                    session.add(link)
+                game.date_precision = "exact"
+                if game.game_date is not None:
+                    game.game_date = tip_date
+                link = resolved_link
                 link.season, link.week = data["season"], None
                 link.source_kickoff, link.fetched_at = data["kickoff"], fetched
                 run.data_changed = run.data_changed or changed

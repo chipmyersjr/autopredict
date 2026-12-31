@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, DataError, IntegrityError
 
+from app.database import migration_head
 from app.schemas import BetDecision, StrategyCreate
 from test_runs import api, body, finished_post as post, legacy_execution_fixture
 
@@ -152,7 +153,7 @@ def test_basketball_identity_upgrade_and_safe_downgrade(migrated_database):
     with pytest.raises(DBAPIError, match="retained BasketballExpert identities"):
         command.downgrade(config, "0016")
     with engine.begin() as connection:
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == "0018"
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == migration_head()
         assert connection.execute(text("SELECT * FROM strategies ORDER BY id")).all() == retained
         connection.execute(text("DELETE FROM strategies WHERE id=:id"), {"id": basketball_id})
     command.check(config)

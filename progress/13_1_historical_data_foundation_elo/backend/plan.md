@@ -1,6 +1,6 @@
 # Historical data foundation and score-aware Elo — backend
 
-Area status: `not_started`
+Area status: `in_progress`
 
 Build the canonical basketball dataset, repair weekly discovery and settlement, and execute an immutable locally trained Elo artifact through the existing run worker.
 
@@ -8,13 +8,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 
 ## Task checklist
 
-- [ ] BE-01 — Canonical schema and identity
-  - Status: not_started
+- [x] BE-01 — Canonical schema and identity
+  - Status: complete
   - Scope (phase 1): Extend models and Alembic migrations per §4. Keep existing game IDs and display names, represent day precision explicitly, and add league-scoped provider links, season memberships, player/team stats, snapshots, optional records and research lines. Add durable partition, conflict and job records.
   - Dependencies: None.
   - Acceptance criteria: Old games, quotes, bets and prediction snapshots survive upgrade. Verified crosswalks or unique team/date/venue matches link providers. Ambiguities and contradictory results produce reviewable records before any correction. Research lines cannot activate selections.
   - Validation: Upgrade empty and populated databases. Exercise same-name teams, duplicate provider events, uncertain tips, nullable prices/times, and settled bets in migration and persistence fixtures.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: The canonical historical schema and basketball identity resolution are ready for independent verification. Fixed demo seeding to use the database default for date precision and added regression coverage for retained score-conflict evidence. Local checks passed: 335 tests, offline Alembic upgrade and downgrade SQL generation, demo INSERT verification, and git diff --check. Docker socket access was denied, leaving the 334 PostgreSQL tests, deployment migration, worker restart, and readiness check unverified. Free-provider smoke checks remain outstanding. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/basketball_import.py, backend/app/historical_identity.py, backend/app/models.py, backend/app/routes.py, backend/app/schemas.py, backend/app/seed.py, backend/tests/test_agent_persistence.py, backend/tests/test_basketball_import.py, backend/tests/test_basketball_initialization.py, backend/tests/test_games_api.py, backend/tests/test_historical_identity.py, backend/tests/test_ingress_persistence.py, backend/tests/test_migrations.py, migrations/versions/0019_historical_data_foundation.py, progress/13_1_historical_data_foundation_elo/backend/plan.md, ralph/historical-elo-backend.progress.json. Logs: .git/ralph/9465febffa03e98f/BE-01-005.*.
 
 - [ ] BE-02 — Bulk discovery and import
   - Status: not_started
@@ -83,3 +83,10 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 ## Loop log
 
 - 2026-12-30 — Planning only. Completed task IDs: none. Checked design coverage, existing entry points and cross-area dependencies. Implementation validation is pending. Planning blockers: none. Next: BE-01.
+
+### 2026-12-30 23:24 PST — BE-01 Ralph execution
+
+- Completed tasks: BE-01.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: The canonical historical schema and basketball identity resolution are ready for independent verification. Fixed demo seeding to use the database default for date precision and added regression coverage for retained score-conflict evidence. Local checks passed: 335 tests, offline Alembic upgrade and downgrade SQL generation, demo INSERT verification, and git diff --check. Docker socket access was denied, leaving the 334 PostgreSQL tests, deployment migration, worker restart, and readiness check unverified. Free-provider smoke checks remain outstanding.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
