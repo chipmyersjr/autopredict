@@ -9,7 +9,7 @@ import signal
 import logging
 from calendar import monthrange
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import func, or_, select
@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
+from app.ingress import PACIFIC
 from app.monitor import emit, context
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
 from app.models import Prediction as SavedPrediction
@@ -118,7 +119,7 @@ def reserve_monthly_search(daily_usage, today):
             unlock += timedelta(days=1)
         raise StopRunResearch(
             f"{today:%B} usage is {used} searches. Today’s allowance is {ceiling}. "
-            f"More searches unlock {unlock:%B} {unlock.day} at 00:00 UTC."
+            f"More searches unlock {unlock:%B} {unlock.day} at midnight Pacific time."
         )
     daily[day] = daily.get(day, 0) + 1
     return daily
@@ -149,14 +150,14 @@ def reserve_search(engine, claim, query="Legacy research query unavailable", pur
                 raise StopRunResearch("This Run reached its search budget of three per selected game.")
             raise GameSearchLimit()
         # Read the reservation time after acquiring the shared lock: a waiter
-        # can cross UTC midnight while another worker holds the last slot.
+        # can cross Pacific midnight while another worker holds the last slot.
         account = session.get(Strategy, AGENT_STRATEGY_ID, with_for_update=True)
         if account is None:
             raise StopRunResearch("Brave Search usage accounting is unavailable.")
         now = db_now(session)
         if run.execution_lease_expires_at <= now:
             raise LostClaim()
-        account.brave_daily_usage = reserve_monthly_search(account.brave_daily_usage, now.astimezone(UTC).date())
+        account.brave_daily_usage = reserve_monthly_search(account.brave_daily_usage, now.astimezone(PACIFIC).date())
         run.search_calls += 1
         game.search_calls += 1
         attempt_id = uuid5(game.id, str(game.attempts))

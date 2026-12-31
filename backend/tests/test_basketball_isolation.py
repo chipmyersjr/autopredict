@@ -1,6 +1,7 @@
 """Cross-profile PostgreSQL oracles; all inference and research are controlled."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -79,8 +80,9 @@ def reflect(client, strategy, run_id, **extra):
         headers={'Idempotency-Key': str(uuid4())})
 
 
-def test_shared_cap_serializes_football_and_basketball_reservations(api):
+def test_shared_cap_serializes_football_and_basketball_reservations(api, monkeypatch):
     client, engine, games = api
+    monkeypatch.setattr("app.run_worker.db_now", lambda session: NOW + timedelta(hours=7))
     seed_agents(engine)
     runs = [create_run(client, games[:1], strategy)
             for strategy in (AGENT_STRATEGY_ID, BASKETBALL_STRATEGY_ID)]

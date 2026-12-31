@@ -113,7 +113,7 @@ def test_search_dispatch_and_blocking(output, status, body, outcome):
             def blocked():
                 reserve_monthly_search({'2026-12-30': 967}, date(2026, 12, 30))
             search = BraveSearch(client, SecretStr('private credential'), blocked)
-            with pytest.raises(StopRunResearch, match='allowance is 967'):
+            with pytest.raises(StopRunResearch, match='allowance is 967.*midnight Pacific time'):
                 await search.web_search('query')
             assert not output.getvalue()
             with pytest.raises(ResearchFailure):

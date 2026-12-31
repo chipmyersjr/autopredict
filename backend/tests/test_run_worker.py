@@ -2,15 +2,18 @@
 import asyncio
 from concurrent.futures import ProcessPoolExecutor
 from calendar import monthrange
-from datetime import UTC, date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from multiprocessing import get_context
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
-from sqlalchemy import create_engine, null, text
+from alembic.script import ScriptDirectory
+from sqlalchemy import create_engine, null, select, text
 from sqlalchemy.orm import Session
 
-from app.models import Run, RunGame
+from app.ingress import PACIFIC
+from app.models import Game, PredictionSearch, Run, RunGame, Strategy
 from app.predictors import Prediction, PredictionFailure
 from app.run_worker import (LostClaim, begin_attempt, claim_next, execution_snapshot,
                             heartbeat, process_claim, release, save_attempt)
@@ -240,11 +243,11 @@ def test_monthly_search_allowance_rollout_and_year_rollover():
     for _ in range(67):
         counts = reserve_monthly_search(counts, date(2026, 12, 30))
     assert counts == {"2026-12-01": 900, "2026-12-30": 67}
-    with pytest.raises(StopRunResearch, match="usage is 967.*allowance is 967.*December 31 at 00:00 UTC"):
+    with pytest.raises(StopRunResearch, match="usage is 967.*allowance is 967.*December 31 at midnight Pacific time"):
         reserve_monthly_search(counts, date(2026, 12, 30))
     for _ in range(33):
         counts = reserve_monthly_search(counts, date(2026, 12, 31))
-    with pytest.raises(StopRunResearch, match="allowance is 1000.*January 1 at 00:00 UTC"):
+    with pytest.raises(StopRunResearch, match="allowance is 1000.*January 1 at midnight Pacific time"):
         reserve_monthly_search(counts, date(2026, 12, 31))
     assert reserve_monthly_search(counts, date(2027, 1, 1)) == {"2027-01-01": 1}
 
@@ -261,9 +264,72 @@ def test_first_day_with_monthly_capacity(today, used, ceiling, next_date):
     from app.run_worker import reserve_monthly_search
 
     counts = {today.isoformat(): used}
-    with pytest.raises(StopRunResearch, match=f"usage is {used}.*allowance is {ceiling}.*{next_date} at 00:00 UTC"):
+    with pytest.raises(StopRunResearch, match=f"usage is {used}.*allowance is {ceiling}.*{next_date} at midnight Pacific time"):
         reserve_monthly_search(counts, today)
     assert counts == {today.isoformat(): used}
+
+
+@pytest.mark.parametrize("window,prior_date,used", [
+    (datetime(2026, 12, 31, 8, tzinfo=UTC), "2026-12-30", 967),
+    (datetime(2027, 1, 1, 8, tzinfo=UTC), "2026-12-31", 1000),
+    (datetime(2027, 7, 1, 7, tzinfo=UTC), "2027-06-30", 1000),
+])
+def test_reserve_search_changes_allowance_at_pacific_midnight(queued, monkeypatch, window, prior_date, used):
+    from app.agent_services import StopRunResearch
+    from app.run_worker import reserve_search
+    from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
+
+    engine, run_id = queued
+    seed_agent_strategy(engine)
+    now = window - timedelta(seconds=1)
+    monkeypatch.setattr("app.run_worker.db_now", lambda session: now)
+    with Session(engine) as session, session.begin():
+        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {prior_date: used}
+        for game in session.scalars(select(Game).join(RunGame).where(RunGame.run_id == run_id)):
+            game.start_time = window + timedelta(days=1)
+    claim = claim_next(engine)
+    assert begin_attempt(engine, claim) is not None
+    with pytest.raises(StopRunResearch, match=f"allowance is {used}.*midnight Pacific time"):
+        reserve_search(engine, claim)
+    with Session(engine) as session:
+        assert session.get(Run, run_id).search_calls == 0
+        assert session.scalars(select(PredictionSearch)).all() == []
+
+    now = window
+    reserve_search(engine, claim)
+    with Session(engine) as session:
+        usage = session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage
+        expected = {prior_date: used} if window.day != 1 else {}
+        assert usage == {**expected, window.date().isoformat(): 1}
+
+
+def test_search_allowance_cutover_reconciles_saved_counts_and_traces(queued, migrated_database):
+    from app.seed_strategy import AGENT_STRATEGY_ID, seed_agent_strategy
+
+    engine, run_id = queued
+    _, config = migrated_database
+    migration = ScriptDirectory.from_config(config).get_revision("0018").module
+    seed_agent_strategy(engine)
+    with Session(engine) as session, session.begin():
+        account = session.get(Strategy, AGENT_STRATEGY_ID)
+        account.brave_daily_usage = {"2027-01-01": 4}
+        run_game_id = session.scalars(select(RunGame.id).where(RunGame.run_id == run_id)).first()
+        for reserved_at in (
+            datetime(2026, 12, 31, 23, tzinfo=UTC),
+            datetime(2027, 1, 1, 0, tzinfo=UTC),
+        ):
+            session.add(PredictionSearch(run_game_id=run_game_id, execution_attempt_id=uuid4(),
+                search_number=1, query="Pregame availability", research_purpose="Fixture",
+                reserved_at=reserved_at, results=[]))
+
+    with engine.begin() as connection:
+        migration.rebucket(connection, ZoneInfo("UTC"), PACIFIC,
+                            datetime(2027, 1, 1, 1, tzinfo=UTC))
+    with Session(engine) as session:
+        # One December trace survives UTC ledger rollover. The January bucket
+        # contains one traced and three untraced Pacific December reservations.
+        assert session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage == {"2026-12-31": 5}
+        assert len(session.scalars(select(PredictionSearch)).all()) == 2
 
 
 def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
@@ -275,7 +341,7 @@ def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
     seed_agent_strategy(engine)
     claim = claim_next(engine)
     with Session(engine) as session, session.begin():
-        today = session.scalar(text("SELECT clock_timestamp()")).astimezone(UTC).date()
+        today = session.scalar(text("SELECT clock_timestamp()")).astimezone(PACIFIC).date()
         ceiling = 1000 * today.day // monthrange(today.year, today.month)[1]
         session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today.isoformat(): ceiling - 1}
         session.get(Run, run_id).search_calls = 5
