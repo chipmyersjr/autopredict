@@ -79,7 +79,26 @@
     },
     "BE-04": {
       "title": "Weekly discovery, settlement and Games reads",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented independent CBBD schedule and results refresh, audited score recovery, separate provider outcomes, and both Pacific Games windows with date precision and spread eligibility. Whitespace and 66 focused local tests passed. The broader local suite passed 360 tests and encountered one existing Parquet test failure because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. Free-provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/basketball_schedule.py",
+        "backend/app/historical_identity.py",
+        "backend/app/ingress.py",
+        "backend/app/refresh.py",
+        "backend/app/routes.py",
+        "backend/tests/test_basketball_refresh.py",
+        "backend/tests/test_weekly_basketball.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-05": {
       "title": "Durable historical sync and coverage API",

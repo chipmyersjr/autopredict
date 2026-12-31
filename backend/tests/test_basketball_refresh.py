@@ -12,6 +12,11 @@ from test_refresh import setup, service
 
 def handler_for(requests, failure=None):
     def handler(request):
+        if request.url.host == "api.collegebasketballdata.com":
+            if request.url.path == "/games":
+                return httpx.Response(200, json=[])
+            return httpx.Response(200, json={"date": request.url.params["date"],
+                "selection": "explicit", "coverage": {}, "games": [], "nextCursor": None})
         requests.append(request)
         stage = request.url.path.rsplit("/", 1)[-1]
         assert request.url.path == "/v4/sports/basketball_ncaab/" + stage
@@ -29,10 +34,12 @@ def handler_for(requests, failure=None):
 def test_basketball_stages_costs_and_partial_failure(setup, failure):
     engine, _ = setup
     requests = []
-    result = asyncio.run(service(setup, handler_for(requests, failure)).run(league="ncaab"))
+    result = asyncio.run(service(setup, handler_for(requests, failure), cbbd_api_key="fake").run(league="ncaab"))
     assert result.body["league"] == "ncaab"
     assert result.body["reason"] == ("refreshed" if failure is None else "partial_failure")
-    assert set(result.body["stage_outcomes"]) == {"events", "scores", "odds"}
+    assert set(result.body["stage_outcomes"]) == {"schedule_results", "odds"}
+    assert result.body["stage_outcomes"]["schedule_results"]["outcome"] == "empty"
+    assert set(result.body["stage_outcomes"]["odds"]["feeds"]) == {"events", "scores", "odds"}
     assert result.body["remaining_refreshes"] == 19
     assert [r.url.path.rsplit("/", 1)[-1] for r in requests] == ["events", "scores", "odds"]
     assert requests[1].url.params["daysFrom"] == "3"
@@ -41,11 +48,12 @@ def test_basketball_stages_costs_and_partial_failure(setup, failure):
     with Session(engine) as session:
         run = session.get(RefreshRun, result.body["run_id"])
         assert run.league == "ncaab" and run.stage_outcomes == result.body["stage_outcomes"]
-        calls = session.scalars(select(ProviderCallReservation)).all()
+        calls = session.scalars(select(ProviderCallReservation).where(
+            ProviderCallReservation.endpoint.like("basketball/%"))).all()
         assert {c.endpoint: c.estimated_cost for c in calls} == {
             "basketball/events": 0, "basketball/scores": 2, "basketball/odds": 1}
         assert all(c.actual_cost is not None for c in calls)
-        assert session.scalar(select(ProviderQuotaPeriod.reserved)) == 0
+        assert all(value == 0 for value in session.scalars(select(ProviderQuotaPeriod.reserved)))
     # League switches share the same cooldown.
     blocked = asyncio.run(service(setup, lambda r: pytest.fail("cooldown HTTP")).run())
     assert blocked.http_status == 429 and blocked.body["reason"] == "cooldown"
@@ -75,7 +83,7 @@ def test_cross_league_concurrency_and_interruption(setup, monkeypatch, interrupt
         else:
             result = await task
             assert result.body["reason"] == "provider_failure"
-            assert set(result.body["stage_outcomes"]) == {"events", "scores", "odds"}
+            assert set(result.body["stage_outcomes"]) == {"schedule_results", "odds"}
         with Session(engine) as session:
             call = session.scalar(select(ProviderCallReservation))
             assert call.estimated_cost == 0 and call.status == "unknown"
@@ -96,7 +104,7 @@ def test_zero_cost_actual_usage_blocks_paid_stages(setup):
     result = asyncio.run(service(setup, handler).run(league="ncaab"))
     assert len(requests) == 1
     assert result.body["reason"] == "partial_failure"
-    assert result.body["stage_outcomes"]["scores"]["reason"] == "provider_budget"
+    assert result.body["stage_outcomes"]["odds"]["feeds"]["scores"]["reason"] == "provider_budget"
     with Session(engine) as session:
         assert session.scalar(select(ProviderQuotaPeriod.used)) == 450
 

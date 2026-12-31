@@ -5,12 +5,13 @@ from datetime import date, datetime
 from hashlib import sha256
 import json
 
-from sqlalchemy import Date, and_, func, or_, select
+from sqlalchemy import Date, and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.ingress import PACIFIC
 from app.models import (
     Game, GameResultChange, HistoricalConflict, HistoricalSyncRun, ProviderGameLink, ProviderTeamLink,
+    QuoteObservation,
 )
 
 
@@ -27,6 +28,11 @@ class BasketballIdentity:
     start_time: datetime | None = None
     venue: str | None = None
     neutral_site: bool | None = None
+
+
+def basketball_day():
+    return case((Game.date_precision == "day", Game.game_date),
+                else_=func.timezone(str(PACIFIC), Game.start_time).cast(Date))
 
 
 def lock_basketball_identity(session):
@@ -98,9 +104,7 @@ def resolve_basketball_game(session, identity, *, fetched_at, verified_game_id=N
                 or (away_id is not None and away_id == game.home_team_id)):
             return reject("game_crosswalk_conflict", [verified_game_id] if verified_game_id else [])
     else:
-        # Explicit dates have priority. Legacy exact tips derive the same
-        # Pacific calendar day without changing any existing game values.
-        day = func.coalesce(Game.game_date, func.timezone(str(PACIFIC), Game.start_time).cast(Date))
+        day = basketball_day()
         home_match = or_(Game.home_team_id == home_id, Game.home_team_id.is_(None)) if home_id else True
         away_match = or_(Game.away_team_id == away_id, Game.away_team_id.is_(None)) if away_id else True
         candidates = list(session.scalars(select(Game).where(
@@ -172,22 +176,58 @@ def record_historical_final(session, game, link, *, scores, sync_run_id, fetched
     sync = session.get(HistoricalSyncRun, sync_run_id)
     if sync is None or sync.league != game.league or link.game_id != game.id:
         raise ValueError("invalid_historical_result_provenance")
-    old = (game.status, game.home_score, game.away_score)
-    new = ("completed", *scores)
+    return apply_basketball_result(
+        session, game, link, new=("completed", *scores), source_state="completed",
+        sync_run_id=sync_run_id, fetched_at=fetched_at, source_timestamp=source_timestamp,
+    ) == "changed"
+
+
+def withdraw_basketball_quotes(session, game):
+    """Withdraw mutable availability and keep immutable execution evidence."""
+    changed = False
+    for market in game.markets:
+        if market.status == "active":
+            market.status = "closed"
+            changed = True
+        for selection in market.selections:
+            if selection.is_active:
+                selection.is_active = False
+                changed = True
+    for quote in session.scalars(select(QuoteObservation).where(
+            QuoteObservation.game_id == game.id, QuoteObservation.is_current)):
+        quote.is_current = False
+        changed = True
+    return changed
+
+
+def apply_basketball_result(session, game, link, *, new, source_state, fetched_at,
+                            source_timestamp=None, sync_run_id=None, refresh_run_id=None):
+    """Record source-provenanced changes and quarantine contradictory results."""
+    old = game.status, game.home_score, game.away_score
     if new == old:
-        return False
-    if (game.status == "canceled" or (game.status == "completed" and any(
-            saved is not None and saved != reported for saved, reported in zip(old[1:], scores, strict=True)))):
+        return "unchanged"
+    history = list(session.scalars(select(GameResultChange).where(GameResultChange.game_id == game.id)))
+    if any(change.fetched_at > fetched_at or
+           (change.provider_game_link_id == link.id and change.source_timestamp is not None
+            and source_timestamp is not None and change.source_timestamp > source_timestamp)
+           for change in history):
+        return "stale"
+    if old[0] in {"completed", "canceled"} and new[0] not in {"completed", "canceled"}:
+        return "stale"
+    if (old[0] in {"canceled", "completed"} and (old[0] != new[0] or any(
+            saved is not None and saved != reported for saved, reported in zip(old[1:], new[1:], strict=True)))):
         record_conflict(session, provider=link.provider, external_id=link.external_id,
                         reason="contradictory_result", evidence={"saved": list(old), "reported": list(new)},
-                        game_id=game.id, sync_run_id=sync_run_id)
-        return False
+                        game_id=game.id, sync_run_id=sync_run_id, refresh_run_id=refresh_run_id)
+        return "conflict"
     session.flush()
     session.add(GameResultChange(
-        game_id=game.id, historical_sync_run_id=sync_run_id, provider_game_link_id=link.id,
+        game_id=game.id, run_id=refresh_run_id, historical_sync_run_id=sync_run_id, provider_game_link_id=link.id,
         old_status=old[0], new_status=new[0],
         old_home_score=old[1], old_away_score=old[2], new_home_score=new[1], new_away_score=new[2],
-        source_state="completed", source_timestamp=source_timestamp, fetched_at=fetched_at,
+        source_state=source_state, source_timestamp=source_timestamp, fetched_at=fetched_at,
     ))
     game.status, game.home_score, game.away_score = new
-    return True
+    if new[0] in {"completed", "canceled", "in_progress"} or source_state == "postponed":
+        withdraw_basketball_quotes(session, game)
+    return "changed"

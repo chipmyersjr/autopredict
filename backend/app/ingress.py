@@ -8,7 +8,7 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from email.utils import format_datetime, parsedate_to_datetime
 from time import monotonic
@@ -54,10 +54,19 @@ class WeekWindow:
 def current_week(now: datetime) -> WeekWindow:
     local = aware(now).astimezone(PACIFIC)
     monday = local.date() - timedelta(days=local.weekday())
+    return pacific_days(monday, monday + timedelta(days=7))
+
+
+def pacific_days(first: date, end: date) -> WeekWindow:
     return WeekWindow(
-        datetime.combine(monday, time.min, PACIFIC).astimezone(UTC),
-        datetime.combine(monday + timedelta(days=7), time.min, PACIFIC).astimezone(UTC),
+        datetime.combine(first, time.min, PACIFIC).astimezone(UTC),
+        datetime.combine(end, time.min, PACIFIC).astimezone(UTC),
     )
+
+
+def next_seven_days(now: datetime) -> WeekWindow:
+    today = aware(now).astimezone(PACIFIC).date()
+    return pacific_days(today, today + timedelta(days=7))
 
 
 @dataclass(frozen=True)
