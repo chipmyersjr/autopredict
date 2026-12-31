@@ -16,13 +16,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
   - Validation: Upgrade empty and populated databases. Exercise same-name teams, duplicate provider events, uncertain tips, nullable prices/times, and settled bets in migration and persistence fixtures.
   - Completion notes: The canonical historical schema and basketball identity resolution are ready for independent verification. Fixed demo seeding to use the database default for date precision and added regression coverage for retained score-conflict evidence. Local checks passed: 335 tests, offline Alembic upgrade and downgrade SQL generation, demo INSERT verification, and git diff --check. Docker socket access was denied, leaving the 334 PostgreSQL tests, deployment migration, worker restart, and readiness check unverified. Free-provider smoke checks remain outstanding. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/basketball_import.py, backend/app/historical_identity.py, backend/app/models.py, backend/app/routes.py, backend/app/schemas.py, backend/app/seed.py, backend/tests/test_agent_persistence.py, backend/tests/test_basketball_import.py, backend/tests/test_basketball_initialization.py, backend/tests/test_games_api.py, backend/tests/test_historical_identity.py, backend/tests/test_ingress_persistence.py, backend/tests/test_migrations.py, migrations/versions/0019_historical_data_foundation.py, progress/13_1_historical_data_foundation_elo/backend/plan.md, ralph/historical-elo-backend.progress.json. Logs: .git/ralph/9465febffa03e98f/BE-01-005.*.
 
-- [ ] BE-02 — Bulk discovery and import
-  - Status: not_started
+- [x] BE-02 — Bulk discovery and import
+  - Status: complete
   - Scope (phase 1): Discover available hoopR season assets by dataset, prefer Parquet, stream bounded batches, use conditional downloads and validate hashes. Import identities and games before dependents. Route optional datasets through source-keyed payload records and preserve raw statistics and known availability times.
   - Dependencies: BE-01.
   - Acceptance criteria: Repeat imports preserve counts and IDs. Changed assets update only affected partitions. Earliest available seasons vary by dataset and use ending-year labels. Incomplete source data retains gaps.
   - Validation: Replay manifest and asset fixtures covering unchanged, changed, corrupt, sparse and interrupted imports. Compare stored rows, provenance and checkpoint before and after retry.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/hoopr_assets.py, backend/app/hoopr_import.py, backend/app/hoopr_records.py, backend/pyproject.toml, backend/tests/test_hoopr_import.py, backend/uv.lock, progress/13_1_historical_data_foundation_elo/backend/plan.md, ralph/historical-elo-backend.progress.json. Logs: .git/ralph/9465febffa03e98f/BE-02-006.*.
 
 - [ ] BE-03 — CBBD adapter and shared admission
   - Status: not_started
@@ -89,4 +89,11 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 - Completed tasks: BE-01.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
 - Completion notes: The canonical historical schema and basketball identity resolution are ready for independent verification. Fixed demo seeding to use the database default for date precision and added regression coverage for retained score-conflict evidence. Local checks passed: 335 tests, offline Alembic upgrade and downgrade SQL generation, demo INSERT verification, and git diff --check. Docker socket access was denied, leaving the 334 PostgreSQL tests, deployment migration, worker restart, and readiness check unverified. Free-provider smoke checks remain outstanding.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-30 23:38 PST — BE-02 Ralph execution
+
+- Completed tasks: BE-02.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

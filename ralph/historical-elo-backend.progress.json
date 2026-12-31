@@ -34,7 +34,24 @@
     },
     "BE-02": {
       "title": "Bulk discovery and import",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/hoopr_assets.py",
+        "backend/app/hoopr_import.py",
+        "backend/app/hoopr_records.py",
+        "backend/pyproject.toml",
+        "backend/tests/test_hoopr_import.py",
+        "backend/uv.lock",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-03": {
       "title": "CBBD adapter and shared admission",
