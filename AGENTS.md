@@ -126,6 +126,12 @@ panels:
 6. During an authorized planning phase, mark a task complete only when its implementation and required validation are complete, recording affected files and validation evidence.
 7. At the end of each loop, summarize completed work, validation, next steps, and unresolved blockers in chat. Update task statuses and loop logs only during an authorized planning phase. An epic is complete only when all applicable tasks and acceptance criteria are satisfied; recorded statuses may await the next authorized planning update.
 
+## Ralph command handoff
+
+- When setting up or handing off a Ralph loop, include three copy-paste-ready commands in the final response. Label them **Preview**, **Run**, and **Resume** and put each in its own fenced shell block. Use the requested sequence or area configuration consistently and preserve any selected task range and execution options in the corresponding commands. The resume command must include `RALPH_ARGS="--resume"` or add `--resume` to the existing arguments.
+- Check that the Codex CLI is available in the terminal where CHIP will run Ralph. If `codex` is absent from that terminal's PATH and a verified executable is available, pass its absolute path with `--codex` in the run and resume commands. A successful preview verifies the task queue and configuration; check the executable separately.
+- Use Resume for an interrupted run after inspecting its logs and working tree. Ralph validates the recorded Git HEAD and protected files on resume, so account for any maintenance commit made while a run is paused before handing back the resume command.
+
 ## Plan format and progress tracking
 
 Each `plan.md` must include:
