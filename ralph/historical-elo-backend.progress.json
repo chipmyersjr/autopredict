@@ -55,7 +55,27 @@
     },
     "BE-03": {
       "title": "CBBD adapter and shared admission",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented paginated CBBD schedule reads, capped date-range reads for results and enrichment, and a shared 900-call monthly CFBD/CBBD budget with 150 calls protected for recurring refresh by default. Odds admission remains independent. Focused validation passed 69 tests, whitespace checks, and offline migration SQL generation. The full local suite passed 357 tests, with one existing Parquet test failing because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL checks, deployment migration, worker restart, and readiness verification pending. Free-provider checks remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/cbbd.py",
+        "backend/app/cfbd_import.py",
+        "backend/app/ingress.py",
+        "backend/app/models.py",
+        "backend/app/refresh_admission.py",
+        "backend/app/settings.py",
+        "backend/tests/test_cbbd.py",
+        "backend/tests/test_college_admission.py",
+        "migrations/versions/0020_shared_college_admission.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-04": {
       "title": "Weekly discovery, settlement and Games reads",

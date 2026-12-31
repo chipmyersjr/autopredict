@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
-from app.ingress import CalendarWeek, ProviderError, aware, overlapping_weeks
+from app.ingress import CalendarWeek, ProviderError, aware, college_quota_metadata, overlapping_weeks
 from app.models import Game, GameResultChange, ProviderCalendar, ProviderGameLink, QuoteObservation, TeamAlias
 from app.refresh_admission import AdmissionRejected
 
@@ -98,24 +98,14 @@ class CFBDImporter:
         try:
             payload, headers = await method(*args)
         except ProviderError as error:
-            metadata = {}
-            retry = error.quota.get("retry-after")
-            if retry and retry.isdigit():
-                metadata["retry_at"] = self.owner.clock() + timedelta(seconds=int(retry))
+            metadata = (college_quota_metadata(error.quota, self.owner.clock())
+                        if error.reason != "configuration_error" else {})
             self.owner.finish_call(call, succeeded=False, http_status=error.status, **metadata)
             raise
-        metadata = {}
-        if endpoint == "info" and isinstance(payload, dict):
-            # Account responses expose these fields; absent metadata stays unknown.
-            for source, target in (("remainingCalls", "remaining"), ("monthlyAllowance", "allowance")):
-                value = payload.get(source)
-                if type(value) is int and value >= (1 if target == "allowance" else 0):
-                    metadata[target] = value
-            if payload.get("resetDate"):
-                try:
-                    metadata["resets_at"] = timestamp(payload["resetDate"])
-                except (ValueError, TypeError):
-                    pass
+        if endpoint == "info" and payload is None:
+            self.owner.finish_call(call, succeeded=False, http_status=200)
+            raise ProviderError("configuration_error", 200)
+        metadata = college_quota_metadata(headers, self.owner.clock(), payload if endpoint == "info" else None)
         self.owner.finish_call(call, succeeded=True, **metadata)
         return payload
 

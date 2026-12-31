@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 
     cfbd_api_key: SecretStr = SecretStr("")
+    cbbd_api_key: SecretStr = SecretStr("")
+    college_refresh_reserve_calls: int = Field(default=150, ge=0, le=900)
     odds_api_key: SecretStr = SecretStr("")
     brave_search_api_key: SecretStr = SecretStr("")
     ollama_host: str = "http://host.docker.internal:11434"

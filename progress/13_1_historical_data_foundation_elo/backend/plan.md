@@ -24,13 +24,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
   - Validation: Replay manifest and asset fixtures covering unchanged, changed, corrupt, sparse and interrupted imports. Compare stored rows, provenance and checkpoint before and after retry.
   - Completion notes: Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/hoopr_assets.py, backend/app/hoopr_import.py, backend/app/hoopr_records.py, backend/pyproject.toml, backend/tests/test_hoopr_import.py, backend/uv.lock, progress/13_1_historical_data_foundation_elo/backend/plan.md, ralph/historical-elo-backend.progress.json. Logs: .git/ralph/9465febffa03e98f/BE-02-006.*.
 
-- [ ] BE-03 — CBBD adapter and shared admission
-  - Status: not_started
+- [x] BE-03 — CBBD adapter and shared admission
+  - Status: complete
   - Scope (phase 2): Add optional CBBD_API_KEY and bounded, paginated schedule/results and enrichment reads. Split capped slices. Use one atomic monthly account budget across CFBD and CBBD callers, initially 900 calls with 150 protected for recurring refresh. Keep Odds admission independent.
   - Dependencies: BE-01.
   - Acceptance criteria: Concurrent backfills preserve the refresh reserve. Missing or blank keys skip dispatch and quota reservation. Rejection stops that provider. Temporary rate limits, exhaustion and transport failures have distinct safe reasons.
   - Validation: Mock HTTP and run admission tests at reserve and reset boundaries, including concurrent football/basketball requests, pagination, repeated auth errors and secret redaction.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Implemented paginated CBBD schedule reads, capped date-range reads for results and enrichment, and a shared 900-call monthly CFBD/CBBD budget with 150 calls protected for recurring refresh by default. Odds admission remains independent. Focused validation passed 69 tests, whitespace checks, and offline migration SQL generation. The full local suite passed 357 tests, with one existing Parquet test failing because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL checks, deployment migration, worker restart, and readiness verification pending. Free-provider checks remain outstanding. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/cbbd.py, backend/app/cfbd_import.py, backend/app/ingress.py, backend/app/models.py, backend/app/refresh_admission.py, backend/app/settings.py, backend/tests/test_cbbd.py, backend/tests/test_college_admission.py, migrations/versions/0020_shared_college_admission.py, progress/13_1_historical_data_foundation_elo/backend/plan.md, ralph/historical-elo-backend.progress.json. Logs: .git/ralph/9465febffa03e98f/BE-03-007.*.
 
 - [ ] BE-04 — Weekly discovery, settlement and Games reads
   - Status: not_started
@@ -96,4 +96,11 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 - Completed tasks: BE-02.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
 - Completion notes: Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-30 23:50 PST — BE-03 Ralph execution
+
+- Completed tasks: BE-03.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: Implemented paginated CBBD schedule reads, capped date-range reads for results and enrichment, and a shared 900-call monthly CFBD/CBBD budget with 150 calls protected for recurring refresh by default. Odds admission remains independent. Focused validation passed 69 tests, whitespace checks, and offline migration SQL generation. The full local suite passed 357 tests, with one existing Parquet test failing because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL checks, deployment migration, worker restart, and readiness verification pending. Free-provider checks remain outstanding.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

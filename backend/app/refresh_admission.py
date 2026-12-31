@@ -23,7 +23,9 @@ from app.models import (
 
 # Deployment-wide, session-scoped lock. Never use a pooled session for ownership.
 LOCK_KEY = 71832071
+COLLEGE_QUOTA_LOCK_KEY = 71832072
 FREE_ALLOWANCES = {"cfbd": CFBD_FREE_CALLS, "odds": ODDS_FREE_CREDITS}
+COLLEGE_PROVIDERS = {"cfbd", "cbbd"}
 
 
 class AdmissionRejected(Exception):
@@ -38,6 +40,139 @@ class OwnershipLost(Exception):
 
 def utcnow():
     return datetime.now(UTC)
+
+
+def _next_month(now):
+    first = now.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return (first + timedelta(days=32)).replace(day=1)
+
+
+def _quota_period(session, provider, clock):
+    # Keep existing CFBD history as the ledger for the shared college account.
+    account = "cfbd" if provider in COLLEGE_PROVIDERS else provider
+    if account == "cfbd":
+        # A row lock alone cannot serialize creation of the first current row
+        # or guarantee a waiter sees the new row after another caller rotates.
+        session.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": COLLEGE_QUOTA_LOCK_KEY})
+    period = session.scalar(select(ProviderQuotaPeriod).where(
+        ProviderQuotaPeriod.provider == account, ProviderQuotaPeriod.is_current).with_for_update())
+    now = clock()
+    reset = _next_month(now) if account == "cfbd" else None
+    if period is None or (period.resets_at is not None and now >= period.resets_at):
+        start = period.resets_at if period is not None else None
+        if period is not None:
+            period.is_current = False
+            session.flush()
+        period = ProviderQuotaPeriod(provider=account, period_key=str(uuid4()), starts_at=start,
+                                     resets_at=reset, allowance=FREE_ALLOWANCES[account], used=0, reserved=0)
+        session.add(period)
+    elif period.resets_at is None and reset is not None:
+        # Preserve existing usage when a legacy row has no known reset.
+        period.resets_at = reset
+    session.flush()
+    return period, now
+
+
+def _check_budget(period, now, cost=0, protected=0):
+    allowance = min(period.allowance, FREE_ALLOWANCES[period.provider])
+    reserve = max(period.reserve_fraction, Decimal("0.1"))
+    ceiling = max(0, int(Decimal(allowance) * (1 - reserve)) - protected)
+    if period.retry_at is not None and now < period.retry_at and (
+            period.provider == "odds" or period.reported_remaining != 0):
+        raise AdmissionRejected("provider_rate_limit", period.retry_at)
+    if (period.used + period.reserved + cost > ceiling or
+            (period.reported_remaining is not None and
+             period.reported_remaining - period.reserved - cost < allowance - ceiling)):
+        raise AdmissionRejected("provider_budget", period.resets_at)
+
+
+def _endpoint_label(provider, endpoint):
+    if not endpoint or len(endpoint) > 64 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_/-" for c in endpoint):
+        raise ValueError("Endpoint must be a safe label")
+    label = f"cbbd/{endpoint}" if provider == "cbbd" else endpoint
+    if len(label) > 64:
+        raise ValueError("Endpoint must be a safe label")
+    return label
+
+
+def _charge(period, cost):
+    period.used += cost
+    if period.reported_remaining is not None:
+        period.reported_remaining = max(0, period.reported_remaining - cost)
+
+
+def _finish_call(session, call, now, *, succeeded, actual_cost=None, used=None,
+                 remaining=None, allowance=None, resets_at=None, retry_at=None,
+                 http_status=None):
+    """Reconcile normalized metadata without refunding uncertain dispatches."""
+    for value in (actual_cost, used, remaining, allowance):
+        if value is not None and (type(value) is not int or value < 0):
+            raise ValueError("Invalid quota count")
+    if allowance == 0:
+        raise ValueError("Invalid allowance")
+    for value in (resets_at, retry_at):
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("Aware quota timestamp required")
+    period = session.get(ProviderQuotaPeriod, call.quota_period_id, with_for_update=True)
+    if actual_cost is not None:
+        period.used += max(0, actual_cost - call.estimated_cost)
+    if allowance is not None:
+        period.allowance = min(allowance, FREE_ALLOWANCES[period.provider])
+    if used is not None:
+        period.used = max(period.used, used)
+    if remaining is not None:
+        period.reported_remaining = min(remaining, period.reported_remaining) if period.reported_remaining is not None else remaining
+        period.used = max(period.used, period.allowance - remaining)
+    if resets_at is not None and resets_at > now:
+        period.resets_at = resets_at
+    if retry_at is not None:
+        if period.provider == "cfbd" and period.retry_at is not None:
+            retry_at = max(period.retry_at, retry_at)
+        period.retry_at = retry_at
+    period.checked_at = now
+    call.actual_cost, call.http_status = actual_cost, http_status
+    call.status = "succeeded" if succeeded else ("failed" if http_status else "unknown")
+    call.finished_at = now
+    return period.resets_at
+
+
+class CollegeBackfillAdmission:
+    """Atomically charge a historical dispatch, independently of weekly attempts.
+
+    The caller owns the job lease. A process loss after the charge leaves a
+    dispatched call with unknown outcome, so retries cannot reclaim its cost.
+    """
+
+    def __init__(self, engine, historical_run_id, *, refresh_reserve=150, clock=utcnow):
+        if type(refresh_reserve) is not int or not 0 <= refresh_reserve <= 900:
+            raise ValueError("Invalid college refresh reserve")
+        self.engine = engine
+        self.historical_run_id = historical_run_id
+        self.refresh_reserve = refresh_reserve
+        self.clock = clock
+
+    def start_call(self, provider, endpoint, *, configured=True):
+        if not configured:
+            raise AdmissionRejected("configuration_error")
+        if provider not in COLLEGE_PROVIDERS:
+            raise ValueError("Invalid college provider")
+        endpoint = _endpoint_label(provider, endpoint)
+        with Session(self.engine) as session, session.begin():
+            period, now = _quota_period(session, provider, self.clock)
+            _check_budget(period, now, cost=1, protected=self.refresh_reserve)
+            _charge(period, 1)
+            call = ProviderCallReservation(historical_run_id=self.historical_run_id, quota_period_id=period.id,
+                                           endpoint=endpoint, estimated_cost=1, status="dispatched", dispatched_at=now)
+            session.add(call)
+            session.flush()
+            return call.id
+
+    def finish_call(self, call_id, **outcome):
+        with Session(self.engine) as session, session.begin():
+            call = session.get(ProviderCallReservation, call_id, with_for_update=True)
+            if call is None or call.historical_run_id != self.historical_run_id or call.status != "dispatched":
+                raise ValueError("Invalid call transition")
+            return _finish_call(session, call, self.clock(), **outcome)
 
 
 class RefreshAdmission:
@@ -152,44 +287,16 @@ class RefreshOwner:
         if last is not None and now < last + timedelta(seconds=COOLDOWN_SECONDS):
             raise AdmissionRejected("cooldown", last + timedelta(seconds=COOLDOWN_SECONDS), remaining)
 
-    def _period(self, session, provider, now):
-        allowance = FREE_ALLOWANCES[provider]
-        period = session.scalar(select(ProviderQuotaPeriod).where(
-            ProviderQuotaPeriod.provider == provider, ProviderQuotaPeriod.is_current).with_for_update())
-        if period is not None and period.resets_at is not None and now >= period.resets_at:
-            start = period.resets_at
-            period.is_current = False
-            session.flush()
-            period = ProviderQuotaPeriod(provider=provider, period_key=str(uuid4()),
-                                         starts_at=start, allowance=allowance, used=0, reserved=0)
-            session.add(period)
-        elif period is None:
-            period = ProviderQuotaPeriod(provider=provider, period_key=str(uuid4()),
-                                         allowance=allowance, used=0, reserved=0)
-            session.add(period)
-        session.flush()
-        return period
-
     def reserve_call(self, provider, endpoint, *, cost=1, configured=True):
         """Reserve each metadata/data call separately; no attempt charged yet."""
         if not configured:
             raise AdmissionRejected("configuration_error")
-        if provider not in FREE_ALLOWANCES or type(cost) is not int or cost < 0:
+        if (provider not in FREE_ALLOWANCES and provider not in COLLEGE_PROVIDERS) or type(cost) is not int or cost < 0:
             raise ValueError("Invalid provider/cost")
-        if not endpoint or len(endpoint) > 64 or any(c not in "abcdefghijklmnopqrstuvwxyz0123456789_/-" for c in endpoint):
-            raise ValueError("Endpoint must be a safe label")
-        now = self.clock()
+        endpoint = _endpoint_label(provider, endpoint)
         with self.transaction() as (session, run):
-            period = self._period(session, provider, now)
-            if period.retry_at is not None and now < period.retry_at:
-                raise AdmissionRejected("provider_rate_limit", period.retry_at)
-            allowance = min(period.allowance, FREE_ALLOWANCES[provider])
-            reserve = max(period.reserve_fraction, Decimal("0.1"))
-            ceiling = int(Decimal(allowance) * (1 - reserve))
-            if (period.used + period.reserved + cost > ceiling or
-                    (period.reported_remaining is not None and
-                     period.reported_remaining - period.reserved - cost < allowance - ceiling)):
-                raise AdmissionRejected("provider_budget", period.resets_at)
+            period, now = _quota_period(session, provider, self.clock)
+            _check_budget(period, now, cost=cost)
             period.reserved += cost
             call = ProviderCallReservation(run_id=run.id, quota_period_id=period.id,
                                            endpoint=endpoint, estimated_cost=cost, status="reserved")
@@ -197,24 +304,22 @@ class RefreshOwner:
             session.flush()
             return call.id
 
+    def start_call(self, provider, endpoint, *, configured=True):
+        call = self.reserve_call(provider, endpoint, configured=configured)
+        self.dispatch(call)
+        return call
+
     def dispatch(self, call_id):
         """Commit before sending HTTP: a crash immediately afterwards is charged."""
-        now = self.clock()
         with self.transaction() as (session, run):
             call = self._call(session, call_id, {"reserved"})
             period = session.get(ProviderQuotaPeriod, call.quota_period_id, with_for_update=True)
+            now = self.clock()
             # Reservations belong to a particular provider period. Never send a
             # call charged to an expired ledger; reserve again in the new period.
             if not period.is_current or (period.resets_at is not None and now >= period.resets_at):
                 raise AdmissionRejected("provider_budget", now)
-            allowance = min(period.allowance, FREE_ALLOWANCES[period.provider])
-            ceiling = int(Decimal(allowance) * (1 - max(period.reserve_fraction, Decimal("0.1"))))
-            if period.retry_at is not None and now < period.retry_at:
-                raise AdmissionRejected("provider_rate_limit", period.retry_at)
-            if (period.used + period.reserved > ceiling or
-                    (period.reported_remaining is not None and
-                     period.reported_remaining - period.reserved < allowance - ceiling)):
-                raise AdmissionRejected("provider_budget", period.resets_at)
+            _check_budget(period, now)
             if run.provider_started_at is None:
                 bucket = session.get(WeeklyRefreshBucket, run.bucket_id, with_for_update=True)
                 # The refresh window was established at admission. A request
@@ -226,9 +331,7 @@ class RefreshOwner:
                 bucket.accepted_attempts += 1
                 bucket.last_attempt_at = run.provider_started_at = now
             period.reserved -= call.estimated_cost
-            period.used += call.estimated_cost
-            if period.reported_remaining is not None:
-                period.reported_remaining = max(0, period.reported_remaining - call.estimated_cost)
+            _charge(period, call.estimated_cost)
             call.status, call.dispatched_at = "dispatched", now
 
     def _call(self, session, call_id, statuses):
@@ -237,42 +340,10 @@ class RefreshOwner:
             raise ValueError("Invalid call transition")
         return call
 
-    def finish_call(self, call_id, *, succeeded, actual_cost=None, used=None,
-                    remaining=None, allowance=None, resets_at=None, retry_at=None,
-                    http_status=None):
-        """Apply normalized authoritative metadata; never infer a reset from Monday
-        or falling counters. Unknown/error outcomes retain the full estimate.
-        """
-        for value in (actual_cost, used, remaining, allowance):
-            if value is not None and (type(value) is not int or value < 0):
-                raise ValueError("Invalid quota count")
-        if allowance == 0:
-            raise ValueError("Invalid allowance")
-        now = self.clock()
-        for value in (resets_at, retry_at):
-            if value is not None and (value.tzinfo is None or value.utcoffset() is None):
-                raise ValueError("Aware quota timestamp required")
+    def finish_call(self, call_id, **outcome):
         with self.transaction() as (session, _):
             call = self._call(session, call_id, {"dispatched"})
-            period = session.get(ProviderQuotaPeriod, call.quota_period_id, with_for_update=True)
-            if actual_cost is not None:
-                # Never refund an uncertain estimate from an untrusted low cost.
-                period.used += max(0, actual_cost - call.estimated_cost)
-            if allowance is not None:
-                period.allowance = min(allowance, FREE_ALLOWANCES[period.provider])
-            if used is not None:
-                period.used = max(period.used, used)
-            if remaining is not None:
-                period.reported_remaining = min(remaining, period.reported_remaining) if period.reported_remaining is not None else remaining
-                period.used = max(period.used, period.allowance - remaining)
-            if resets_at is not None and resets_at > now:
-                period.resets_at = resets_at
-            if retry_at is not None:
-                period.retry_at = retry_at
-            period.checked_at = now
-            call.actual_cost, call.http_status = actual_cost, http_status
-            call.status = "succeeded" if succeeded else ("failed" if http_status else "unknown")
-            call.finished_at = now
+            return _finish_call(session, call, self.clock(), **outcome)
 
     @staticmethod
     def _release_calls(session, run_id, now):

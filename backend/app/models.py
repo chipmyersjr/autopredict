@@ -500,9 +500,12 @@ class ProviderCallReservation(Timestamps, Base):
         CheckConstraint("estimated_cost >= 0 AND (actual_cost IS NULL OR actual_cost >= 0)", name="ck_provider_call_cost"),
         CheckConstraint("status IN ('reserved', 'dispatched', 'succeeded', 'failed', 'unknown', 'released')", name="ck_provider_call_status"),
         CheckConstraint("http_status IS NULL OR http_status BETWEEN 100 AND 599", name="ck_provider_call_http"),
+        CheckConstraint("num_nonnulls(run_id, historical_run_id) = 1", name="ck_provider_call_owner"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    historical_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("historical_sync_runs.id", name="fk_provider_call_historical_run", ondelete="RESTRICT"), index=True)
     quota_period_id: Mapped[UUID] = mapped_column(ForeignKey("provider_quota_periods.id", ondelete="RESTRICT"), index=True)
     # Endpoint label only, never a URL containing an API key.
     endpoint: Mapped[str] = mapped_column(String(64))
