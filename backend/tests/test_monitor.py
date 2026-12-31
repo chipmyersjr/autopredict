@@ -1,5 +1,5 @@
 import asyncio
-from datetime import datetime
+from datetime import date, datetime
 import io
 import json
 import logging
@@ -9,7 +9,8 @@ import pytest
 from pydantic import SecretStr
 
 from app import monitor
-from app.agent_services import BraveSearch, ResearchFailure, local_model_client
+from app.agent_services import BraveSearch, ResearchFailure, StopRunResearch, local_model_client
+from app.run_worker import reserve_monthly_search
 from app.settings import Settings
 
 
@@ -110,9 +111,9 @@ def test_search_dispatch_and_blocking(output, status, body, outcome):
     async def run():
         async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(status, json=body))) as client:
             def blocked():
-                raise ResearchFailure('blocked')
+                reserve_monthly_search({'2026-12-30': 967}, date(2026, 12, 30))
             search = BraveSearch(client, SecretStr('private credential'), blocked)
-            with pytest.raises(ResearchFailure):
+            with pytest.raises(StopRunResearch, match='allowance is 967'):
                 await search.web_search('query')
             assert not output.getvalue()
             with pytest.raises(ResearchFailure):

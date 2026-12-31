@@ -1,7 +1,8 @@
 """Durable prediction boundaries on generated PostgreSQL databases; no services."""
 import asyncio
 from concurrent.futures import ProcessPoolExecutor
-from datetime import timedelta
+from calendar import monthrange
+from datetime import UTC, date, timedelta
 from multiprocessing import get_context
 from uuid import uuid4
 
@@ -231,6 +232,40 @@ def test_heartbeat_loss_cancels_prediction_without_late_result(queued, monkeypat
     assert progress["predicted_games"] == 0
     assert progress["games"][0]["attempts"] == 1
 
+def test_monthly_search_allowance_rollout_and_year_rollover():
+    from app.agent_services import StopRunResearch
+    from app.run_worker import reserve_monthly_search
+
+    counts = {"2026-11-30": 50, "2026-12-01": 900}
+    for _ in range(67):
+        counts = reserve_monthly_search(counts, date(2026, 12, 30))
+    assert counts == {"2026-12-01": 900, "2026-12-30": 67}
+    with pytest.raises(StopRunResearch, match="usage is 967.*allowance is 967.*December 31 at 00:00 UTC"):
+        reserve_monthly_search(counts, date(2026, 12, 30))
+    for _ in range(33):
+        counts = reserve_monthly_search(counts, date(2026, 12, 31))
+    with pytest.raises(StopRunResearch, match="allowance is 1000.*January 1 at 00:00 UTC"):
+        reserve_monthly_search(counts, date(2026, 12, 31))
+    assert reserve_monthly_search(counts, date(2027, 1, 1)) == {"2027-01-01": 1}
+
+
+@pytest.mark.parametrize("today,used,ceiling,next_date", [
+    (date(2026, 2, 1), 35, 35, "February 2"),
+    (date(2028, 2, 1), 34, 34, "February 2"),
+    (date(2026, 2, 28), 1000, 1000, "March 1"),
+    (date(2028, 2, 29), 1000, 1000, "March 1"),
+    (date(2026, 12, 2), 900, 64, "December 28"),
+])
+def test_first_day_with_monthly_capacity(today, used, ceiling, next_date):
+    from app.agent_services import StopRunResearch
+    from app.run_worker import reserve_monthly_search
+
+    counts = {today.isoformat(): used}
+    with pytest.raises(StopRunResearch, match=f"usage is {used}.*allowance is {ceiling}.*{next_date} at 00:00 UTC"):
+        reserve_monthly_search(counts, today)
+    assert counts == {today.isoformat(): used}
+
+
 def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
     from app.agent_services import GameSearchLimit, StopRunResearch
     from app.run_worker import reserve_search, stop_research
@@ -240,8 +275,9 @@ def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
     seed_agent_strategy(engine)
     claim = claim_next(engine)
     with Session(engine) as session, session.begin():
-        today = session.scalar(text("SELECT CURRENT_DATE")).isoformat()
-        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today: 899}
+        today = session.scalar(text("SELECT clock_timestamp()")).astimezone(UTC).date()
+        ceiling = 1000 * today.day // monthrange(today.year, today.month)[1]
+        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today.isoformat(): ceiling - 1}
         session.get(Run, run_id).search_calls = 5
     begin_attempt(engine, claim)
     reserve_search(engine, claim)
@@ -251,13 +287,13 @@ def test_search_budget_survives_reclaim_and_blocks_other_runs(queued):
         reserve_search(engine, claim)
     with Session(engine) as session, session.begin():
         session.get(Run, run_id).search_calls = 0
-    with pytest.raises(StopRunResearch, match="free Brave"):
+    with pytest.raises(StopRunResearch, match=f"allowance is {ceiling}") as blocked:
         reserve_search(engine, claim)
-    stop_research(engine, claim, "Brave Search rejected the API key or plan.")
+    stop_research(engine, claim, str(blocked.value))
     assert begin_attempt(engine, claim) is None
     result = snapshot(engine, run_id)
     assert result["skipped_games"] == 2
-    assert result["message"] == "Brave Search rejected the API key or plan."
+    assert result["message"] == str(blocked.value)
 
 
 def test_game_search_budget_survives_retry_and_worker_restart(queued):

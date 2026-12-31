@@ -90,7 +90,8 @@ def test_shared_cap_serializes_football_and_basketball_reservations(api):
         begin_attempt(engine, claim)
     today = NOW.date().isoformat()
     with Session(engine) as session, session.begin():
-        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today: 899}
+        # The fixture clock is October 1: both profiles share 32 slots.
+        session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage = {today: 31}
     barrier = Barrier(2)
 
     def reserve(claim):
@@ -98,7 +99,7 @@ def test_shared_cap_serializes_football_and_basketball_reservations(api):
         try:
             return reserve_search(engine, claim, 'Pregame availability', 'Availability')
         except StopRunResearch as error:
-            assert 'free Brave' in str(error)
+            assert 'allowance is 32' in str(error)
             return None
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -108,10 +109,10 @@ def test_shared_cap_serializes_football_and_basketball_reservations(api):
     # The losing transaction rolls back every local charge and trace. Neither
     # profile gains another allowance, even before any HTTP dispatch occurs.
     for claim in claims:
-        with pytest.raises(StopRunResearch, match='free Brave'):
+        with pytest.raises(StopRunResearch, match='allowance is 32'):
             reserve_search(engine, claim)
     with Session(engine) as session:
-        assert session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage == {today: 900}
+        assert session.get(Strategy, AGENT_STRATEGY_ID).brave_daily_usage == {today: 32}
         assert session.get(Strategy, BASKETBALL_STRATEGY_ID).brave_daily_usage == {}
         assert sorted(session.get(Run, UUID(run['id'])).search_calls for run in runs) == [0, 1]
         assert sorted(session.scalars(select(RunGame.search_calls))) == [0, 1]
