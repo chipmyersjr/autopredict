@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "plan": "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+  "progress_file": "ralph/historical-elo-backend.progress.json",
+  "context": [
+    "design/13_historical_data_foundation_elo.html",
+    "progress/13_1_historical_data_foundation_elo/front_end/plan.md"
+  ],
+  "allowed_paths": [
+    "backend/app/*",
+    "backend/tests/*",
+    "backend/pyproject.toml",
+    "backend/uv.lock",
+    "migrations/versions/*",
+    "frontend/tests/support/*",
+    "README.md",
+    ".env.example"
+  ],
+  "protected_paths": [
+    "migrations/versions/0001_create_games_markets_and_selections.py",
+    "migrations/versions/0002_create_strategies.py",
+    "migrations/versions/0003_create_runs_bets.py",
+    "migrations/versions/0004_add_ingress_persistence.py",
+    "migrations/versions/0005_add_settlement_evidence.py",
+    "migrations/versions/0006_agent_execution.py",
+    "migrations/versions/0007_run_research_budget.py",
+    "migrations/versions/0008_game_search_budget.py",
+    "migrations/versions/0009_bet_confidence.py",
+    "migrations/versions/0010_strategy_versions.py",
+    "migrations/versions/0011_prediction_searches.py",
+    "migrations/versions/0012_predictions.py",
+    "migrations/versions/0013_prediction_outcomes.py",
+    "migrations/versions/0014_reflections.py",
+    "migrations/versions/0015_reflection_reviews.py",
+    "migrations/versions/0016_ncaa_basketball_ingress.py",
+    "migrations/versions/0017_basketball_expert.py",
+    "migrations/versions/0018_pacific_search_allowance.py"
+  ],
+  "environment": {
+    "ENV_FILE": ".env.example",
+    "CBBD_API_KEY": "",
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "BRAVE_SEARCH_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model"
+  },
+  "max_attempts": 3,
+  "task_timeout": 5400,
+  "instructions": "Follow the selected plan entry and design 13. Use controlled provider fixtures and disposable databases. For FE-05 exercise local training and a pinned simulation through the real API and worker in the live browser suite. Record actual validation and outstanding free-provider and deployment checks explicitly.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 20
+    },
+    {
+      "name": "Prepare sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 150
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "build",
+        "backend"
+      ],
+      "timeout": 900
+    },
+    {
+      "name": "Backend regression suite with disposable PostgreSQL",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "run",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "CBBD_API_KEY=",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "--env",
+        "RUN_POSTGRES_TESTS=1",
+        "--env",
+        "PYTHONDONTWRITEBYTECODE=1",
+        "--volume",
+        "{repo}/backend/tests:/app/backend/tests:ro",
+        "--volume",
+        "{repo}/frontend/tests/support:/app/frontend/tests/support:ro",
+        "backend",
+        "python",
+        "-m",
+        "pytest",
+        "-p",
+        "no:cacheprovider",
+        "-q"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "tasks": [
+    {
+      "id": "BE-09",
+      "dependencies": [
+        "BE-05",
+        "BE-08"
+      ]
+    }
+  ]
+}

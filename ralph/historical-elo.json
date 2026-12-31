@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "configs": [
+    "ralph/historical-elo-backend.json",
+    "ralph/historical-elo-frontend.json",
+    "ralph/historical-elo-release.json"
+  ]
+}

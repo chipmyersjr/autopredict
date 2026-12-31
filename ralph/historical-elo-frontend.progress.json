@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "plan": "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "FE-01": {
+      "title": "Full-week Games list and run game selection",
+      "status": "not_started"
+    },
+    "FE-02": {
+      "title": "Independent refresh feedback",
+      "status": "not_started"
+    },
+    "FE-03": {
+      "title": "Historical coverage and manual sync",
+      "status": "not_started"
+    },
+    "FE-04": {
+      "title": "Elo training and version history in Strategy Manager",
+      "status": "not_started"
+    },
+    "FE-05": {
+      "title": "Pinned Elo in both wizard entry points and saved Run details",
+      "status": "not_started"
+    }
+  }
+}

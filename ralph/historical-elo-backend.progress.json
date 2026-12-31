@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "plan": "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "BE-01": {
+      "title": "Canonical schema and identity",
+      "status": "not_started"
+    },
+    "BE-02": {
+      "title": "Bulk discovery and import",
+      "status": "not_started"
+    },
+    "BE-03": {
+      "title": "CBBD adapter and shared admission",
+      "status": "not_started"
+    },
+    "BE-04": {
+      "title": "Weekly discovery, settlement and Games reads",
+      "status": "not_started"
+    },
+    "BE-05": {
+      "title": "Durable historical sync and coverage API",
+      "status": "not_started"
+    },
+    "BE-06": {
+      "title": "Deterministic Elo replay and evaluation",
+      "status": "not_started"
+    },
+    "BE-07": {
+      "title": "Manual training and immutable versions",
+      "status": "not_started"
+    },
+    "BE-08": {
+      "title": "Pinned execution through the existing worker",
+      "status": "not_started"
+    },
+    "BE-09": {
+      "title": "Operational evidence and release verification",
+      "status": "not_started"
+    }
+  }
+}

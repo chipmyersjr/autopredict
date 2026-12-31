@@ -1,0 +1,169 @@
+{
+  "version": 1,
+  "plan": "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+  "progress_file": "ralph/historical-elo-frontend.progress.json",
+  "context": [
+    "design/13_historical_data_foundation_elo.html",
+    "progress/13_1_historical_data_foundation_elo/backend/plan.md"
+  ],
+  "allowed_paths": [
+    "frontend/src/*",
+    "frontend/tests/*"
+  ],
+  "protected_paths": [],
+  "environment": {
+    "ENV_FILE": ".env.example",
+    "CBBD_API_KEY": "",
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "BRAVE_SEARCH_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model"
+  },
+  "max_attempts": 3,
+  "task_timeout": 5400,
+  "instructions": "Follow the selected plan entry and design 13. Use controlled provider fixtures and disposable databases. For FE-05 exercise local training and a pinned simulation through the real API and worker in the live browser suite. Record actual validation and outstanding free-provider and deployment checks explicitly.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 20
+    },
+    {
+      "name": "Prepare sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 150
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "build",
+        "backend"
+      ],
+      "timeout": 900
+    },
+    {
+      "name": "Build browser image",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "build",
+        "ralph-browser"
+      ],
+      "timeout": 1200
+    },
+    {
+      "name": "Frontend build and controlled Playwright suite",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "run",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "CBBD_API_KEY=",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "ralph-browser"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "tasks": [
+    {
+      "id": "FE-01",
+      "dependencies": []
+    },
+    {
+      "id": "FE-02",
+      "dependencies": []
+    },
+    {
+      "id": "FE-03",
+      "dependencies": []
+    },
+    {
+      "id": "FE-04",
+      "dependencies": []
+    },
+    {
+      "id": "FE-05",
+      "dependencies": [
+        "FE-01",
+        "FE-04"
+      ],
+      "checks": [
+        {
+          "name": "Browser acceptance with real API and worker",
+          "argv": [
+            "docker",
+            "compose",
+            "--env-file",
+            ".env.example",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "ralph/slice4-checks.compose.yml",
+            "run",
+            "--rm",
+            "--no-deps",
+            "--env",
+            "CBBD_API_KEY=",
+            "--env",
+            "CFBD_API_KEY=",
+            "--env",
+            "ODDS_API_KEY=",
+            "--env",
+            "BRAVE_SEARCH_API_KEY=",
+            "--env",
+            "OLLAMA_API_KEY=",
+            "--env",
+            "OLLAMA_HOST=http://127.0.0.1:9",
+            "--env",
+            "OLLAMA_MODEL=ralph-test-model",
+            "ralph-browser",
+            "python",
+            "/checks/browser_check.py",
+            "--live",
+            "--backend-arg=--agent-worker"
+          ],
+          "timeout": 1200
+        }
+      ]
+    }
+  ]
+}
