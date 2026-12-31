@@ -143,6 +143,11 @@ class CBBDAdapter:
 
     async def dated_batches(self, dataset: str, start: datetime, end: datetime, *, season: int | None = None):
         """Yield results/enrichment from half-open, millisecond-aligned UTC slices."""
+        async for _, rows in self.dated_slices(dataset, start, end, season=season):
+            yield rows
+
+    async def dated_slices(self, dataset: str, start: datetime, end: datetime, *, season: int | None = None):
+        """Yield each completed slice's exclusive end together with its rows."""
         path, cap = DATED_FEEDS[dataset]
         start, end = aware(start).astimezone(UTC), aware(end).astimezone(UTC)
         if start >= end or start.microsecond % 1000 or end.microsecond % 1000:
@@ -166,7 +171,7 @@ class CBBDAdapter:
         if not isinstance(rows, list):
             raise CBBDError("invalid_response")
         if len(rows) < cap:
-            yield rows
+            yield end, rows
             return
         half = (end - start) // TIME_STEP // 2
         if not half:

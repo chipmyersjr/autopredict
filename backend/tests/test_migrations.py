@@ -22,6 +22,7 @@ HISTORICAL_TABLES = {
     "teams", "players", "conferences", "team_seasons", "provider_team_links", "provider_player_links",
     "team_game_stats", "player_game_stats", "team_snapshots", "historical_records", "historical_lines",
     "historical_conflicts", "historical_sync_runs", "historical_sync_partitions",
+    "historical_sync_requests", "historical_sync_work",
 }
 
 pytestmark = pytest.mark.skipif(

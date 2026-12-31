@@ -487,9 +487,11 @@ async def process_claim(engine, claim, predictor_factory):
             pass
 
 
-async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None):
+async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None,
+                historical_settings=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
+    historical_job = None
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     try:
@@ -499,6 +501,17 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
             if claim is None and reflection_client is not None:
                 from app import reflections
                 reflection_claim = reflections.claim_next(engine)
+            if historical_settings is not None and (historical_job is None or historical_job.done()):
+                from app import historical_jobs, historical_sync
+
+                if historical_job is not None:
+                    await historical_job
+                    historical_job = None
+                if not once or (claim is None and reflection_claim is None):
+                    historical_claim = historical_jobs.claim_next(engine)
+                    if historical_claim is not None:
+                        historical_job = asyncio.create_task(
+                            historical_sync.process_claim(engine, historical_claim, historical_settings))
             if reflection_claim:
                 job = asyncio.create_task(reflections.process_claim(
                     engine, reflection_claim, reflection_client, reflection_model))
@@ -527,12 +540,22 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
                     stopping.cancel()
                     await asyncio.gather(stopping, return_exceptions=True)
             if once:
+                if historical_job is not None:
+                    stopping = asyncio.create_task(stop.wait())
+                    try:
+                        await asyncio.wait({historical_job, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                    finally:
+                        stopping.cancel()
+                        await asyncio.gather(stopping, return_exceptions=True)
                 return
             try:
                 await asyncio.wait_for(stop.wait(), timeout=1)
             except TimeoutError:
                 pass
     finally:
+        if historical_job is not None:
+            historical_job.cancel()
+            await asyncio.gather(historical_job, return_exceptions=True)
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.remove_signal_handler(sig)
 
@@ -555,7 +578,8 @@ def main():
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 
             await serve(engine, predictor, once=args.once,
-                        reflection_client=client, reflection_model=settings.ollama_model)
+                        reflection_client=client, reflection_model=settings.ollama_model,
+                        historical_settings=settings)
     try:
         try:
             check_database(engine)

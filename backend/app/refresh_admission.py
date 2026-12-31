@@ -143,13 +143,19 @@ class CollegeBackfillAdmission:
     dispatched call with unknown outcome, so retries cannot reclaim its cost.
     """
 
-    def __init__(self, engine, historical_run_id, *, refresh_reserve=150, clock=utcnow):
+    def __init__(self, engine, historical_run_id, *, refresh_reserve=150, clock=utcnow, transaction=None):
         if type(refresh_reserve) is not int or not 0 <= refresh_reserve <= 900:
             raise ValueError("Invalid college refresh reserve")
         self.engine = engine
         self.historical_run_id = historical_run_id
         self.refresh_reserve = refresh_reserve
         self.clock = clock
+        self.transaction = transaction or self._transaction
+
+    @contextmanager
+    def _transaction(self):
+        with Session(self.engine) as session, session.begin():
+            yield session
 
     def start_call(self, provider, endpoint, *, configured=True):
         if not configured:
@@ -157,7 +163,7 @@ class CollegeBackfillAdmission:
         if provider not in COLLEGE_PROVIDERS:
             raise ValueError("Invalid college provider")
         endpoint = _endpoint_label(provider, endpoint)
-        with Session(self.engine) as session, session.begin():
+        with self.transaction() as session:
             period, now = _quota_period(session, provider, self.clock)
             _check_budget(period, now, cost=1, protected=self.refresh_reserve)
             _charge(period, 1)
@@ -168,7 +174,7 @@ class CollegeBackfillAdmission:
             return call.id
 
     def finish_call(self, call_id, **outcome):
-        with Session(self.engine) as session, session.begin():
+        with self.transaction() as session:
             call = session.get(ProviderCallReservation, call_id, with_for_update=True)
             if call is None or call.historical_run_id != self.historical_run_id or call.status != "dispatched":
                 raise ValueError("Invalid call transition")

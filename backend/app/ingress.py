@@ -164,10 +164,10 @@ class ProviderClients:
     is owned by the later persistence/service layer, never by startup/read code.
     """
 
-    def __init__(self, settings: Settings, *, transport=None, clock=monotonic):
+    def __init__(self, settings: Settings, *, transport=None, clock=monotonic, deadline=REFRESH_SECONDS):
         self._settings = settings
         self._clock = clock
-        self._expires = clock() + REFRESH_SECONDS
+        self._expires = clock() + deadline if deadline is not None else None
         self._client = httpx.AsyncClient(
             transport=transport or httpx.AsyncHTTPTransport(retries=0),
             follow_redirects=False, trust_env=False, timeout=10,
@@ -204,7 +204,7 @@ class ProviderClients:
         key = secret.get_secret_value().strip()
         if not key:
             raise ProviderError("configuration_error")
-        remaining = self._expires - self._clock()
+        remaining = self._expires - self._clock() if self._expires is not None else 10
         if remaining <= 0:
             raise ProviderError("deadline_exceeded")
         headers = {}

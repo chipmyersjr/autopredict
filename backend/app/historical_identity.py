@@ -107,8 +107,9 @@ def resolve_basketball_game(session, identity, *, fetched_at, verified_game_id=N
         day = basketball_day()
         home_match = or_(Game.home_team_id == home_id, Game.home_team_id.is_(None)) if home_id else True
         away_match = or_(Game.away_team_id == away_id, Game.away_team_id.is_(None)) if away_id else True
-        candidates = list(session.scalars(select(Game).where(
-            Game.league == "ncaab", Game.season == identity.season, day == identity.game_date,
+        on_date = select(Game).where(
+            Game.league == "ncaab", Game.season == identity.season, day == identity.game_date)
+        candidates = list(session.scalars(on_date.where(
             or_(
                 ((Game.home_team_id == home_id) & (Game.away_team_id == away_id))
                 if home_id and away_id else False,
@@ -126,6 +127,20 @@ def resolve_basketball_game(session, identity, *, fetched_at, verified_game_id=N
             # while withholding a possible duplicate of a linked canonical game.
             plausible = [candidate for candidate in plausible
                          if candidate.home_team_id is not None or candidate.away_team_id is not None]
+        if not plausible and sync_run_id is not None:
+            # IDs assigned by independent feeds can point to separate team
+            # rows. Flag a cross-provider collision for review without using
+            # display names as a crosswalk or overriding a verified match.
+            other_source = select(ProviderGameLink.id).where(
+                ProviderGameLink.game_id == Game.id, ProviderGameLink.provider != identity.provider).exists()
+            namesakes = session.scalars(on_date.where(
+                Game.home_team == identity.home_name, Game.away_team == identity.away_name,
+                other_source,
+            ).with_for_update())
+            collisions = [candidate.id for candidate in namesakes if
+                          not candidate.venue or not venue or candidate.venue.casefold().strip() == venue]
+            if collisions:
+                return reject("unmapped_cross_provider_teams", collisions)
         if plausible:
             if (len(plausible) != 1 or not home_id or not away_id or not venue
                     or not plausible[0].venue

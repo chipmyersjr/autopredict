@@ -34,8 +34,10 @@ from app.evaluation import evaluate, run_filters, searches, observations, summar
 from app.reflections import (ReflectionCreate, create_reflection, view as reflection_view,
     ReflectionApprove, ReflectionReject, review)
 from app.models import Reflection
+from app.historical_api import router as historical_router
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
+router.include_router(historical_router)
 DatabaseSession = Annotated[Session, Depends(get_session)]
 GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections), joinedload(Market.current_quote))
 

@@ -196,6 +196,14 @@ class BasketballScheduleImporter:
                 outcome["quarantined"] += len(problems)
 
     def apply_record(self, session, run, record, fetched, *, schedule):
+        reason, changed = self.apply_source_record(
+            session, record, fetched, schedule=schedule, refresh_run_id=run.id)
+        run.data_changed = run.data_changed or changed
+        return reason
+
+    @staticmethod
+    def apply_source_record(session, record, fetched, *, schedule=False,
+                            refresh_run_id=None, sync_run_id=None):
         data = record.identity
         previous = session.scalar(select(ProviderGameLink).where(
             ProviderGameLink.league == "ncaab", ProviderGameLink.provider == "cbbd",
@@ -204,12 +212,12 @@ class BasketballScheduleImporter:
         if previous is not None:
             if previous.fetched_at > fetched or (
                     record.source_time and previous.source_timestamp and record.source_time < previous.source_timestamp):
-                return None
+                return None, False
             if previous.season != data.season:
                 record_conflict(session, provider="cbbd", external_id=data.external_id, reason="season_mismatch",
                                 evidence={"stored_season": previous.season, "reported_season": data.season},
-                                game_id=previous.game_id, refresh_run_id=run.id)
-                return "season_mismatch"
+                                game_id=previous.game_id, refresh_run_id=refresh_run_id, sync_run_id=sync_run_id)
+                return "season_mismatch", False
             if (previous.home_identity, previous.away_identity) == (data.home_identity, data.away_identity):
                 canonical = session.get(Game, previous.game_id, with_for_update=True)
         for side, external, label in (
@@ -225,9 +233,10 @@ class BasketballScheduleImporter:
                     session.flush()
                     team_id = team.id
                 session.add(ProviderTeamLink(league="ncaab", provider="cbbd", external_id=external, team_id=team_id))
-        resolved = resolve_basketball_game(session, data, fetched_at=fetched, refresh_run_id=run.id)
+        resolved = resolve_basketball_game(session, data, fetched_at=fetched,
+                                           refresh_run_id=refresh_run_id, sync_run_id=sync_run_id)
         if resolved is None:
-            return "unresolved_canonical_identity"
+            return "unresolved_canonical_identity", False
         game, link, created = resolved
         # The schedule owns rescheduling. A dated record can fill a gap, but
         # cannot undo a schedule observation or reopen a terminal result.
@@ -255,7 +264,8 @@ class BasketballScheduleImporter:
         elif schedule or status in {"completed", "canceled"} or previous is None:
             result = apply_basketball_result(
                 session, game, link, new=(status, *record.scores), source_state=record.source_state,
-                fetched_at=fetched, source_timestamp=record.source_time, refresh_run_id=run.id,
+                fetched_at=fetched, source_timestamp=record.source_time,
+                refresh_run_id=refresh_run_id, sync_run_id=sync_run_id,
             )
             changed |= result == "changed"
             if result == "conflict":
@@ -265,5 +275,4 @@ class BasketballScheduleImporter:
         link.fetched_at = fetched
         if record.source_time is not None:
             link.source_timestamp = record.source_time
-        run.data_changed = run.data_changed or changed
-        return reason
+        return reason, changed

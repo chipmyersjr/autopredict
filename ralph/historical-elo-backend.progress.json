@@ -102,7 +102,35 @@
     },
     "BE-05": {
       "title": "Durable historical sync and coverage API",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Durable NCAA basketball historical sync and coverage are ready for independent verification. The API supports idempotent starts, status, paginated errors, cancellation, and per-season coverage. The worker uses generation-fenced leases and atomic checkpoints, continues public imports when CBBD is blocked, and preserves the Odds weekly attempt budget. Recent seasons are rechecked, and pending partitions remain visible after a pause. Whitespace checks and offline migration 0021 upgrade and downgrade SQL generation passed. The focused suite passed 24 tests and skipped 33 PostgreSQL cases. The broader local suite passed 361 tests and had one failure because PyArrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. Free-provider smoke testing, deployment migration, worker restart, and readiness verification remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/basketball_schedule.py",
+        "backend/app/cbbd.py",
+        "backend/app/cbbd_history.py",
+        "backend/app/historical_api.py",
+        "backend/app/historical_identity.py",
+        "backend/app/historical_jobs.py",
+        "backend/app/historical_sync.py",
+        "backend/app/hoopr_assets.py",
+        "backend/app/hoopr_import.py",
+        "backend/app/ingress.py",
+        "backend/app/models.py",
+        "backend/app/refresh_admission.py",
+        "backend/app/routes.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_historical_sync.py",
+        "backend/tests/test_migrations.py",
+        "migrations/versions/0021_historical_sync_work.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-06": {
       "title": "Deterministic Elo replay and evaluation",

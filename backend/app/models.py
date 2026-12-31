@@ -845,6 +845,28 @@ class HistoricalSyncPartition(Timestamps, Base):
         ForeignKey("historical_sync_runs.id", ondelete="RESTRICT"), index=True)
 
 
+class HistoricalSyncRequest(Base):
+    __tablename__ = "historical_sync_requests"
+    league: Mapped[str] = mapped_column(String(16), primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("historical_sync_runs.id", ondelete="CASCADE"))
+
+
+class HistoricalSyncWork(Timestamps, Base):
+    __tablename__ = "historical_sync_work"
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("historical_sync_runs.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    dataset: Mapped[str] = mapped_column(String(64))
+    season: Mapped[int | None] = mapped_column(Integer)
+    slice_key: Mapped[str] = mapped_column(String(255))
+    spec: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    counts: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    error: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
 class HistoricalConflict(Timestamps, Base):
     __tablename__ = "historical_conflicts"
     __table_args__ = (

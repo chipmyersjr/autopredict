@@ -42,10 +42,12 @@ class HoopRImporter:
     row offset and the corresponding canonical writes.
     """
 
-    def __init__(self, transaction, client, *, batch_size=500, clock=lambda: datetime.now(UTC)):
+    def __init__(self, transaction, client, *, batch_size=500, clock=lambda: datetime.now(UTC),
+                 check_progress=None):
         if not 1 <= batch_size <= 1000:
             raise ValueError("invalid_batch_size")
         self.transaction, self.client, self.batch_size, self.clock = transaction, client, batch_size, clock
+        self.check_progress = check_progress
 
     def discover(self):
         return discover_hoopr_assets(self.client)
@@ -67,7 +69,7 @@ class HoopRImporter:
             session.flush()
         return partition
 
-    def import_asset(self, asset, run_id):
+    def import_asset(self, asset, run_id, *, mutable=True, on_outcome=None, on_batch=None):
         """Import an asset selected by discover(). Missing source rows are retained as gaps."""
         with self.transaction() as session:
             partition = self._partition(session, asset, run_id)
@@ -80,6 +82,9 @@ class HoopRImporter:
                 gap_counts.get("unresolved_dependency") or gap_counts.get("unresolved_game")
             )
             same_asset = checkpoint.get("asset") == asset.name and checkpoint.get("size") == asset.size
+            if (not mutable and reusable and same_asset and asset.digest and asset.digest == published_hash
+                    and partition.status in {"complete", "partial"}):
+                return self._report(session, partition, on_outcome, unchanged=True)
             validators = {}
             if reusable and same_asset and published_hash and asset.digest in (None, published_hash):
                 if partition.etag:
@@ -91,22 +96,26 @@ class HoopRImporter:
         fetched_at = self.clock()
         attempt = uuid4().hex
         try:
-            with download_hoopr_asset(self.client, asset, validators=validators) as download:
+            with download_hoopr_asset(self.client, asset, validators=validators,
+                                      check_progress=self.check_progress) as download:
                 if download is None:
-                    return self._reuse(asset, run_id, expected, fetched_at)
+                    return self._reuse(asset, run_id, expected, fetched_at, on_outcome=on_outcome)
                 file, digest, etag, modified = download
                 if reusable and same_asset and digest == published_hash:
-                    return self._reuse(asset, run_id, expected, fetched_at, headers=(etag, modified))
+                    return self._reuse(asset, run_id, expected, fetched_at, headers=(etag, modified),
+                                       on_outcome=on_outcome)
                 # Validate structure through EOF before changing a partition.
                 # Then decode again, one bounded batch at a time, for persistence.
                 identity_columns = IDENTITY_COLUMNS.get(asset.dataset, ("game_id",))
-                total_rows = sum(len(batch) for batch in asset_batches(
-                    file, asset.format, self.batch_size, identity_columns=identity_columns,
-                ))
+                total_rows = 0
+                for batch in asset_batches(file, asset.format, self.batch_size, identity_columns=identity_columns):
+                    if self.check_progress is not None:
+                        self.check_progress()
+                    total_rows += len(batch)
                 resume = same_asset and digest == published_hash and not checkpoint.get("finished")
                 offset = checkpoint.get("row", 0) if resume else 0
-                self._begin(asset, run_id, expected, fetched_at, attempt, digest, etag, modified, offset)
-                return self._apply(file, asset, run_id, fetched_at, attempt, offset, total_rows)
+                self._begin(asset, run_id, expected, fetched_at, attempt, digest, etag, modified, offset, on_batch)
+                return self._apply(file, asset, run_id, fetched_at, attempt, offset, total_rows, on_outcome, on_batch)
         except HoopRAssetError as error:
             with self.transaction() as session:
                 partition = self._partition(session, asset, run_id)
@@ -115,7 +124,7 @@ class HoopRImporter:
                 partition.status = "failed"
                 partition.error = {"reason": error.reason}
                 partition.last_attempt_at, partition.last_run_id = fetched_at, run_id
-                return self._outcome(partition, reason=error.reason)
+                return self._report(session, partition, on_outcome, reason=error.reason)
 
     @staticmethod
     def _check_snapshot(partition, expected):
@@ -128,7 +137,13 @@ class HoopRImporter:
         return ImportOutcome(partition.id, partition.status, partition.counts, partition.gaps or {},
                              unchanged=unchanged, reason=reason)
 
-    def _reuse(self, asset, run_id, expected, fetched_at, *, headers=None):
+    def _report(self, session, partition, on_outcome, **options):
+        outcome = self._outcome(partition, **options)
+        if on_outcome is not None:
+            on_outcome(session, outcome, partition.checkpoint)
+        return outcome
+
+    def _reuse(self, asset, run_id, expected, fetched_at, *, headers=None, on_outcome=None):
         with self.transaction() as session:
             partition = self._partition(session, asset, run_id)
             self._check_snapshot(partition, expected)
@@ -138,9 +153,9 @@ class HoopRImporter:
                 partition.last_attempt_at, partition.last_run_id = fetched_at, run_id
             if headers is not None:
                 partition.etag, partition.last_modified = headers
-            return self._outcome(partition, unchanged=True)
+            return self._report(session, partition, on_outcome, unchanged=True)
 
-    def _begin(self, asset, run_id, expected, fetched_at, attempt, digest, etag, modified, offset):
+    def _begin(self, asset, run_id, expected, fetched_at, attempt, digest, etag, modified, offset, on_batch):
         with self.transaction() as session:
             partition = self._partition(session, asset, run_id)
             self._check_snapshot(partition, expected)
@@ -150,8 +165,10 @@ class HoopRImporter:
             partition.checkpoint = {"asset": asset.name, "size": asset.size, "row": offset, "attempt": attempt}
             if offset == 0:
                 partition.counts, partition.gaps = {"rows": 0, "applied": 0}, None
+            if on_batch is not None:
+                on_batch(session, partition)
 
-    def _apply(self, file, asset, run_id, fetched_at, attempt, offset, total_rows):
+    def _apply(self, file, asset, run_id, fetched_at, attempt, offset, total_rows, on_outcome, on_batch):
         row = 0
         for batch in asset_batches(file, asset.format, self.batch_size):
             end = row + len(batch)
@@ -170,6 +187,8 @@ class HoopRImporter:
                             counts["applied"] += 1
                     partition.counts, partition.gaps = dict(counts), dict(gaps) or None
                     partition.checkpoint = {**partition.checkpoint, "row": end}
+                    if on_batch is not None:
+                        on_batch(session, partition)
             row = end
         with self.transaction() as session:
             partition = self._partition(session, asset, run_id)
@@ -180,7 +199,7 @@ class HoopRImporter:
             partition.checkpoint = {key: value for key, value in partition.checkpoint.items() if key != "attempt"}
             partition.checkpoint = {**partition.checkpoint, "finished": True}
             partition.status = "partial" if partition.gaps else "complete"
-            return self._outcome(partition)
+            return self._report(session, partition, on_outcome)
 
     @staticmethod
     def _check_attempt(partition, attempt, offset):

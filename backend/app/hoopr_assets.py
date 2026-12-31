@@ -61,13 +61,19 @@ class HoopRAsset:
         return f"{DOWNLOADS}/{tag}/{self.name}"
 
 
-def discover_hoopr_assets(client: httpx.Client) -> list[HoopRAsset]:
+def discover_hoopr_assets(client: httpx.Client, *, on_error=None) -> list[HoopRAsset]:
     """Read release asset inventories, including releases spanning multiple pages."""
     inventories = {}
     selected = []
     for dataset, (tag, stem) in DATASETS.items():
         if tag not in inventories:
-            inventories[tag] = _release_assets(client, tag)
+            try:
+                inventories[tag] = _release_assets(client, tag)
+            except HoopRAssetError as error:
+                if on_error is None:
+                    raise
+                on_error(error)
+                inventories[tag] = []
         by_season = {}
         pattern = re.compile(rf"{stem}_([1-9][0-9]{{3}})\.(parquet|csv\.gz|csv|rds)")
         for item in inventories[tag]:
@@ -119,7 +125,7 @@ def _release_assets(client, tag):
 
 
 @contextmanager
-def download_hoopr_asset(client, asset, *, validators=None):
+def download_hoopr_asset(client, asset, *, validators=None, check_progress=None):
     """Spool one bounded asset and verify bytes before exposing it to the importer."""
     if asset.format not in {"parquet", "csv", "csv.gz"}:
         raise HoopRAssetError("unsupported_asset_format")
@@ -138,6 +144,8 @@ def download_hoopr_asset(client, asset, *, validators=None):
                         raise HoopRAssetError("invalid_asset_response")
                     size, digest = 0, sha256()
                     for chunk in response.iter_bytes(CHUNK_BYTES):
+                        if check_progress is not None:
+                            check_progress()
                         size += len(chunk)
                         if size > MAX_ASSET_BYTES or size > asset.size:
                             raise HoopRAssetError("asset_size_mismatch")
