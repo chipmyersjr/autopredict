@@ -49,7 +49,8 @@ export default function App() {
   useEffect(() => {
     if (!mobile) setDrawerOpen(false)
   }, [mobile])
-  const isGames = route === '#/games' || route === '#/' || route === '#'
+  const startCreating = route === '#/games/new'
+  const isGames = startCreating || route === '#/games' || route === '#/' || route === '#'
   const activeRoute = isGames ? '#/games' : route.startsWith('#/runs/') ? '#/runs' : route
   const leagueSelector = <label className="league-control"><span className="league-label">League</span><select aria-label="League" value={league} onChange={event => {
     const next = event.target.value as League
@@ -94,7 +95,7 @@ export default function App() {
       </div>
     </aside>}
     <div className="app-workspace">
-    {route === '#/strategies' ? <StrategiesPage league={league} /> : route === '#/data-management' ? <DataManagementPage key={league} league={league} /> : isGames ? <GamesPage key={league} league={league} autoSelect={!leagueChanged} /> : route === '#/dashboard' ? <DashboardPage key={league} league={league} /> : route === '#/runs' ? <RunsPage key={league} league={league} /> : route.startsWith('#/runs/') ? <RunDetail key={`${league}:${route}`} id={route.slice(7)} /> : <main><h1>Page not found</h1><a href="#/games">Choose games</a></main>}
+    {route === '#/strategies' ? <StrategiesPage league={league} /> : route === '#/data-management' ? <DataManagementPage key={league} league={league} /> : isGames ? <GamesPage key={`${league}:${startCreating}`} league={league} autoSelect={!leagueChanged} startCreating={startCreating} /> : route === '#/dashboard' ? <DashboardPage key={league} league={league} /> : route === '#/runs' ? <RunsPage key={league} league={league} /> : route.startsWith('#/runs/') ? <RunDetail key={`${league}:${route}`} id={route.slice(7)} /> : <main><h1>Page not found</h1><a href="#/games">Choose games</a></main>}
     </div>
   </div>
 }

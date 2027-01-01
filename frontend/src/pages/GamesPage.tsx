@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { loadPending } from '../api/runs'
 import { getGames, refreshGames } from '../api/games'
 import type { League } from '../api/league'
-import { getStrategies, getConfigurations } from '../api/strategies'
+import { getStrategies, getConfigurations, isTrainedElo } from '../api/strategies'
 import type { Strategy, StrategyVersion } from '../api/strategies'
 import type { Game, GamesWindow, Market, RefreshResult, RefreshStage } from '../api/games'
 import DryRunForm from '../components/DryRunForm'
@@ -151,8 +151,14 @@ function RefreshStageFeedback({ label, stage }: { label: string; stage: RefreshS
 
 type RefreshFeedback = Pick<RefreshResult, 'message' | 'stage_outcomes'>
 
-export default function GamesPage({ league, autoSelect }: { league: League; autoSelect: boolean }) {
-  const [creating, setCreating] = useState(() => loadPending() !== null)
+const strategyTypes = {
+  random: { label: 'Random baseline', icon: '⚄' },
+  agent: { label: 'Research agent', icon: '✦' },
+  elo: { label: 'Statistical model', icon: '↗' },
+}
+
+export default function GamesPage({ league, autoSelect, startCreating }: { league: League; autoSelect: boolean; startCreating: boolean }) {
+  const [creating, setCreating] = useState(() => startCreating || loadPending() !== null)
   const [history, setHistory] = useState(false)
   const [window, setWindow] = useState<GamesWindow>('current')
   const [remainingRefreshes, setRemainingRefreshes] = useState<number | null>(null)
@@ -179,17 +185,21 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
   const [versionId, setVersionId] = useState<string>()
   const [versionError, setVersionError] = useState(false)
   const [versionAttempt, setVersionAttempt] = useState(0)
+  const strategy = strategies?.find(item => item.id === strategyId && item.is_active)
+  const isElo = strategy?.type === 'elo'
+  const unsupported = isElo && league !== 'ncaab'
   const version = versions?.find(item => item.id === versionId && item.strategy_id === strategyId)
   useEffect(() => {
     const controller = new AbortController()
     setVersions(null); setVersionId(undefined); setVersionError(false)
-    if (strategyId) getConfigurations(strategyId, controller.signal).then(items => {
+    if (strategyId && !unsupported) getConfigurations(strategyId, controller.signal).then(items => {
       if (controller.signal.aborted) return
-      const compatible = items.filter(item => item.strategy_id === strategyId).sort((a, b) => b.version_number - a.version_number)
+      const compatible = items.filter(item => item.strategy_id === strategyId && (!isElo || isTrainedElo(item.config)))
+        .sort((a, b) => b.version_number - a.version_number)
       setVersions(compatible); setVersionId(compatible[0]?.id)
     }).catch(() => { if (!controller.signal.aborted) setVersionError(true) })
     return () => controller.abort()
-  }, [strategyId, versionAttempt])
+  }, [strategyId, isElo, unsupported, versionAttempt])
   const [step, setStep] = useState<'strategy' | 'games' | 'finalize'>('strategy')
   const previousStep = useRef(step)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -250,7 +260,6 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
     getStrategies(controller.signal).then(items => { if (!controller.signal.aborted) setStrategies(items) }).catch(() => { if (!controller.signal.aborted) setStrategyError(true) })
     return () => controller.abort()
   }, [strategyAttempt])
-  const strategy = strategies?.find(s => s.id === strategyId && s.is_active)
   function toggle(id: string) {
     setSelected(ids => ids.includes(id) ? ids.filter(item => item !== id) : [...ids, id])
   }
@@ -338,12 +347,15 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
           <div className="strategy-options" role="radiogroup" aria-label="Strategy">
             {strategies.map(item => <label className="strategy-option" key={item.id}>
               <input type="radio" name="strategy" value={item.id} checked={strategyId === item.id} disabled={!item.is_active} onChange={() => { setVersionId(undefined); setVersions(null); setStrategyId(item.id) }} />
-              <span className="strategy-type"><b aria-hidden="true">{item.type === 'agent' ? '✦' : '⚄'}</b>{item.type === 'agent' ? 'Research agent' : 'Random baseline'}</span>
+              <span className="strategy-type"><b aria-hidden="true">{strategyTypes[item.type].icon}</b>{strategyTypes[item.type].label}</span>
               <strong>{item.name}</strong><span>{item.description}</span>{!item.is_active && <span>Inactive</span>}
             </label>)}
           </div>
         </>}
-        {strategy && (versionError ? <div role="alert"><p>Versions couldn’t be loaded.</p><button onClick={() => setVersionAttempt(n => n + 1)}>Retry versions</button></div> : versions === null ? <p role="status">Loading versions…</p> : !versions.length ? <p>No saved versions available.</p> : <>
+        {strategy && (unsupported ? <p role="status">Elo Rating is only available for NCAA Basketball. Select that league to use a trained model.</p> :
+          versionError ? <div role="alert"><p>Versions couldn’t be loaded.</p><button onClick={() => setVersionAttempt(n => n + 1)}>Retry versions</button></div> :
+          versions === null ? <p role="status">Loading versions…</p> :
+          !versions.length ? (isElo ? <p role="status">Not trained — train a model in <a href="#/strategies">Strategy Manager</a>.</p> : <p>No saved versions available.</p>) : <>
           <label>Strategy version<select value={version?.id ?? ''} onChange={event => setVersionId(event.target.value)}>{versions.map((item, index) => <option key={item.id} value={item.id}>{versionLabel(item)}{index === 0 ? ' · Latest' : ''}</option>)}</select></label>
           {version && <VersionSettings version={version} gameCount={eligibleSelected.length} />}
         </>)}
@@ -373,7 +385,10 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
         visible={step === 'finalize'} onPending={setPending} onBack={() => setStep('games')}
         review={<><p>Strategy: <strong>{strategy?.name ?? 'Unavailable'}</strong></p>{version && <VersionSettings version={version} gameCount={eligibleSelected.length} />}<details className="game-review"><summary>Review {eligibleSelected.length} selected games</summary><ul>{state.status === 'success' && state.games.filter(game => eligibleSelected.includes(game.id)).map(game => <li key={game.id}>{game.away_team} at {game.home_team} · <GameTime game={game} /></li>)}</ul></details></>} />
 
-      <button className="secondary" disabled={pending} onClick={() => setCreating(false)}>Back to stored games</button>
+      <button className="secondary" disabled={pending} onClick={() => {
+        if (startCreating) location.hash = '#/games'
+        else setCreating(false)
+      }}>Back to stored games</button>
       </>}
     </main>
   )

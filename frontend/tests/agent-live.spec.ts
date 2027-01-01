@@ -181,7 +181,8 @@ for (const width of [390, 1440]) test(`guided Agent PostgreSQL lifecycle at ${wi
     await page.reload()
     await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('1.10')
     expect(inspect(id).run.total_profit).toBe('0.10')
-    await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+    if (width === 390) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click({ timeout: 10000 })
     await expect(page.getByRole('region', { name: 'Simulation totals' })).toContainText('0.10')
     await page.screenshot({ path: `test-results/agent-dashboard-${width}.png`, fullPage: true })
 

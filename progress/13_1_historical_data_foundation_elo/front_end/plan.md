@@ -1,6 +1,6 @@
 # Historical data foundation and score-aware Elo — frontend
 
-Area status: `in_progress`
+Area status: `complete`
 
 Expose full-week basketball schedules, historical sync coverage and manual Elo training through the existing dark shell and simulated-run wizard.
 
@@ -40,13 +40,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
   - Validation: Browser-test untrained, running, failed, stale and newly trained states, selecting an old version, unsupported leagues and existing Random/Agent manager views.
   - Completion notes: Implemented Elo training and immutable version history in Strategy Manager. Training reconnects after reload, failed retraining preserves the previous model, and successful publication refreshes the version list. Reports show the selected artifact’s cutoff, staleness, coverage, and test metrics. The training start season defaults to 2014 and is editable. Frontend build and whitespace checks passed. Playwright discovered 228 tests, including three new Elo scenarios. The sandbox blocked the local Playwright server, so browser execution awaits independent verification. Free-provider and deployment checks remain outstanding. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/App.tsx, frontend/src/api/strategies.ts, frontend/src/components/EloManager.tsx, frontend/src/pages/StrategiesPage.tsx, frontend/src/styles.css, frontend/tests/elo-manager.spec.ts, progress/13_1_historical_data_foundation_elo/front_end/plan.md, ralph/historical-elo-frontend.progress.json. Logs: .git/ralph/31f5068326fb76a4/FE-04-007.*.
 
-- [ ] FE-05 — Pinned Elo in both wizard entry points and saved Run details
-  - Status: not_started
+- [x] FE-05 — Pinned Elo in both wizard entry points and saved Run details
+  - Status: complete
   - Scope (phase 4): Extend GamesPage.tsx, VersionSettings.tsx and the saved run view. Use the shared strategy catalog, filter Elo versions by trained basketball compatibility, default to the latest and preserve an explicit older selection through Games and Finalize. Submit strategy_id and strategy_version_id via the existing run API.
   - Dependencies: FE-01, FE-04, BE-08.
   - Acceptance criteria: Games → Create simulated run and Runs → New simulated run show Elo alongside existing strategies. Untrained or unsupported choices explain why Continue is disabled. The summary displays the selected version, cutoff, MOV, K, home advantage and carry. Saved Run details show the same version.
   - Validation: Build the frontend and run Playwright strategy, version-pinning and guided-run regressions for Random and both Agents. Train locally, select a compatible artifact, execute a real local simulation and inspect the saved run. Capture desktop/mobile picker and selected-version summary screenshots and compare with §7 and Design 10.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Both wizard entry points offer compatible trained Elo versions and default to the latest. An older selection stays pinned through game selection and Finalize, and saved Run details show the same version, cutoff, and model settings. Updated the live regressions to open the mobile navigation drawer and verify final bankroll after reopening the saved Run from history. The frontend build and whitespace checks passed, and Playwright discovered 232 tests. The previous disposable PostgreSQL run trained two Elo versions and executed the older pin successfully. The updated browser suite and desktop and mobile screenshot review await the runner because this sandbox blocks localhost and Docker. Free-provider coverage and deployment readiness remain unverified. Review tracked changes with `git diff -- frontend/src frontend/tests`. New specs are `frontend/tests/elo-run.spec.ts` and `frontend/tests/elo-run-live.spec.ts`. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed; Browser acceptance with real API and worker passed. Files: frontend/src/App.tsx, frontend/src/api/runs.ts, frontend/src/api/strategies.ts, frontend/src/components/VersionSettings.tsx, frontend/src/pages/GamesPage.tsx, frontend/src/pages/RunsPage.tsx, frontend/src/styles.css, frontend/tests/agent-clients.spec.ts, frontend/tests/agent-live.spec.ts, frontend/tests/elo-run-live.spec.ts, frontend/tests/elo-run.spec.ts, frontend/tests/settlement-live.spec.ts, frontend/tests/support/live_backend.py, progress/13_1_historical_data_foundation_elo/front_end/plan.md, ralph/historical-elo-frontend.progress.json. Logs: .git/ralph/31f5068326fb76a4/FE-05-010.*.
 
 ## Loop log
 
@@ -78,4 +78,11 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 - Completed tasks: FE-04.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed.
 - Completion notes: Implemented Elo training and immutable version history in Strategy Manager. Training reconnects after reload, failed retraining preserves the previous model, and successful publication refreshes the version list. Reports show the selected artifact’s cutoff, staleness, coverage, and test metrics. The training start season defaults to 2014 and is editable. Frontend build and whitespace checks passed. Playwright discovered 228 tests, including three new Elo scenarios. The sandbox blocked the local Playwright server, so browser execution awaits independent verification. Free-provider and deployment checks remain outstanding.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-31 17:00 PST — FE-05 Ralph execution
+
+- Completed tasks: FE-05.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed; Browser acceptance with real API and worker passed.
+- Completion notes: Both wizard entry points offer compatible trained Elo versions and default to the latest. An older selection stays pinned through game selection and Finalize, and saved Run details show the same version, cutoff, and model settings. Updated the live regressions to open the mobile navigation drawer and verify final bankroll after reopening the saved Run from history. The frontend build and whitespace checks passed, and Playwright discovered 232 tests. The previous disposable PostgreSQL run trained two Elo versions and executed the older pin successfully. The updated browser suite and desktop and mobile screenshot review await the runner because this sandbox blocks localhost and Docker. Free-provider coverage and deployment readiness remain unverified. Review tracked changes with `git diff -- frontend/src frontend/tests`. New specs are `frontend/tests/elo-run.spec.ts` and `frontend/tests/elo-run-live.spec.ts`.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

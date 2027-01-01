@@ -177,7 +177,8 @@ for (const league of ['ncaaf', 'ncaab'] as const) for (const width of [375, 1280
     await expect(saved).not.toContainText('3.1234')
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: `test-results/settlement-live-${league}-${width}.png`, fullPage: true })
-    await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+    if (width === 375) await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard', exact: true }).click({ timeout: 10000 })
     await page.reload()
     const dashboard: Dashboard = await (await request.get(`${base}/api/dashboard?league=${league}`)).json()
     const other: Dashboard = await (await request.get(`${base}/api/dashboard?league=${league === 'ncaab' ? 'ncaaf' : 'ncaab'}`)).json()
@@ -199,8 +200,13 @@ for (const league of ['ncaaf', 'ncaab'] as const) for (const width of [375, 1280
     await page.getByRole('link', { name: /View saved Run/ }).first().click()
     await metric('Final bankroll', '99.50')
     await page.getByRole('link', { name: 'All Runs' }).click()
-    await expect(page.getByRole('main')).toContainText('Final bankroll: 99.50')
-    await expect(page.getByRole('main')).toContainText(league === 'ncaab' ? 'NCAA Basketball' : 'NCAA Football')
+    const historyRow = page.getByRole('table', { name: 'Run history' }).getByRole('row', { name: new RegExp(`Resolution ${width}`) })
+    await expect(historyRow.getByRole('cell')).toHaveText([
+      new RegExp(`Resolution ${width}.*Random Strategy v1`), 'settled', '4', '50.00%', '-$0.50', '-0.5%',
+    ])
+    await historyRow.getByRole('link', { name: `Resolution ${width}` }).click()
+    await metric('Final bankroll', '99.50')
+    await expect(summary).toContainText(league === 'ncaab' ? 'NCAA Basketball' : 'NCAA Football')
   } finally {
     const exited = new Promise<void>((done, reject) => {
       child.once('exit', () => done())

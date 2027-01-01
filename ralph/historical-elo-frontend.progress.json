@@ -1,7 +1,7 @@
 {
   "version": 1,
   "plan": "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
-  "area_status": "in_progress",
+  "area_status": "complete",
   "tasks": {
     "FE-01": {
       "title": "Full-week Games list and run game selection",
@@ -96,7 +96,33 @@
     },
     "FE-05": {
       "title": "Pinned Elo in both wizard entry points and saved Run details",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Both wizard entry points offer compatible trained Elo versions and default to the latest. An older selection stays pinned through game selection and Finalize, and saved Run details show the same version, cutoff, and model settings. Updated the live regressions to open the mobile navigation drawer and verify final bankroll after reopening the saved Run from history. The frontend build and whitespace checks passed, and Playwright discovered 232 tests. The previous disposable PostgreSQL run trained two Elo versions and executed the older pin successfully. The updated browser suite and desktop and mobile screenshot review await the runner because this sandbox blocks localhost and Docker. Free-provider coverage and deployment readiness remain unverified. Review tracked changes with `git diff -- frontend/src frontend/tests`. New specs are `frontend/tests/elo-run.spec.ts` and `frontend/tests/elo-run-live.spec.ts`.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Browser acceptance with real API and worker passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/runs.ts",
+        "frontend/src/api/strategies.ts",
+        "frontend/src/components/VersionSettings.tsx",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/RunsPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/agent-clients.spec.ts",
+        "frontend/tests/agent-live.spec.ts",
+        "frontend/tests/elo-run-live.spec.ts",
+        "frontend/tests/elo-run.spec.ts",
+        "frontend/tests/settlement-live.spec.ts",
+        "frontend/tests/support/live_backend.py",
+        "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+        "ralph/historical-elo-frontend.progress.json"
+      ]
     }
   }
 }

@@ -125,10 +125,32 @@ export interface AgentConfig {
 }
 export interface StrategyVersion {
   id: string; strategy_id: string; version_number: number; description: string
-  config: AgentConfig | Record<string, never>; parent_version_id: string | null
+  config: AgentConfig | EloArtifact | EloRunConfig | Record<string, never>; parent_version_id: string | null
   reflection_id: string | null; created_at: string
   evaluation?: { coverage?: {value: number | null}; all_forecasts: { win_percentage?: {value: number | null}; forecast_count: number; probability_contracts: Record<string, { brier: { numerator: number; denominator: number; value: number | null }; scored_count: number }> } }
 }
+type EloRunConfig = Pick<EloArtifact, 'league' | 'rating_adjustment' | 'cutoff' | 'parameters'> & {
+  code_version: 'elo-v1'
+  calibration: { intercept: number; slope: number; residual_sd: number }
+  ratings: Record<string, number>
+  splits: { test: { end_season: number } }
+}
+
+export function isTrainedElo(config: StrategyVersion['config']): config is EloRunConfig {
+  const artifact = config as Partial<EloRunConfig>
+  const { parameters, calibration, ratings, cutoff } = artifact
+  const season = artifact.splits?.test?.end_season
+  return artifact.league === 'ncaab' && artifact.code_version === 'elo-v1' &&
+    artifact.rating_adjustment === 'margin_of_victory' &&
+    typeof cutoff === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(cutoff) && Number.isFinite(Date.parse(cutoff)) &&
+    !!parameters && [parameters.k, parameters.home_advantage, parameters.carry].every(Number.isFinite) &&
+    parameters.k > 0 && parameters.home_advantage >= 0 && parameters.carry >= 0 && parameters.carry <= 1 &&
+    !!calibration && [calibration.intercept, calibration.slope, calibration.residual_sd].every(Number.isFinite) &&
+    calibration.residual_sd > 0 && typeof season === 'number' && Number.isInteger(season) && season >= 1 && season <= 9999 &&
+    !!ratings && Object.keys(ratings).length >= 2 &&
+    Object.entries(ratings).every(([team, rating]) => /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(team) && Number.isFinite(rating))
+}
+
 export const getConfigurations = (id: string, signal: AbortSignal) => read<StrategyVersion[]>(`/strategies/${encodeURIComponent(id)}/configurations`, signal)
 export const getStrategyVersions = (id: string, signal: AbortSignal) => read<StrategyVersion[]>(`/strategies/${encodeURIComponent(id)}/versions`, signal)
 export class VersionSaveError extends Error {

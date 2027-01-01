@@ -2,13 +2,14 @@ import type { Decision, StrategyVersion } from './strategies'
 import { readResults } from './results'
 import type { League } from './league'
 export type SkipReason = 'game_not_scheduled' | 'kickoff_reached' | 'spread_unavailable' |
-  'agent_unavailable' | 'research_failed' | 'invalid_agent_decision' | 'quote_changed'
+  'agent_unavailable' | 'research_failed' | 'invalid_agent_decision' | 'quote_changed' | 'elo_missing_rating'
 export interface SkippedGame { game_id: string; reason: SkipReason }
 export const skipReasonLabels: Record<SkipReason, string> = {
   game_not_scheduled: 'Game is not scheduled', kickoff_reached: 'Kickoff reached',
   spread_unavailable: 'Spread unavailable', agent_unavailable: 'Agent unavailable after retry',
   research_failed: 'Research failed after retry', invalid_agent_decision: 'Agent decision could not be validated',
   quote_changed: 'Saved quote changed',
+  elo_missing_rating: 'A team has no rating in the saved Elo version',
 }
 export type ExecutionStatus = 'queued' | 'running' | 'completed' | 'failed'
 export type GameExecutionState = 'queued' | 'analysing' | 'retrying' | 'predicted' | 'bet_created' | 'skipped'
@@ -66,6 +67,8 @@ export class RunApiError extends Error {
 const base = (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
 const safeDetails: Record<string, string> = {
   'Strategy inactive': 'This strategy is inactive. Choose an active strategy.',
+  'Elo version is only compatible with NCAA Basketball': 'Elo Rating is only available for NCAA Basketball.',
+  'Version is not a compatible trained Elo model': 'Choose a compatible trained Elo version in the Strategy step.',
   'No eligible games': 'No eligible games. Reload Games and select upcoming games with paired spreads.',
   'Insufficient starting bankroll for eligible games': 'Insufficient starting bankroll for eligible games. Increase the bankroll or reduce the stake.',
   'Idempotency-Key already used with different input': 'This request key was already used with different settings. Review Run history before starting a new request.',

@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { League } from '../api/league'
 import { executionStateLabels, getRun, getRunBets, getRunExecution, getRuns, isUuid, RunApiError, settleRun, skipReasonLabels } from '../api/runs'
 import type { Bet, Run, RunExecution, SkipReason } from '../api/runs'
-import { getStrategies } from '../api/strategies'
+import { getStrategies, isTrainedElo } from '../api/strategies'
 import { formatLine } from './GamesPage'
 import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
-import { versionLabel } from '../components/VersionSettings'
+import VersionSettings, { versionLabel } from '../components/VersionSettings'
 import RunEvaluation from '../components/RunEvaluation'
 
 const runVersionLabel = (run: Run) => !run.strategy_version_id ? 'Legacy / unknown' : run.strategy_version ? versionLabel(run.strategy_version) : `Version ${run.strategy_version_id} · Metadata unavailable`
@@ -43,7 +43,7 @@ export function RunsPage({ league }: { league: League }) {
     getRuns(controller.signal, league).then(items => { if (!controller.signal.aborted) setRuns(items) }).catch(failure => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : 'Runs could not be loaded.') })
     return () => controller.abort()
   }, [attempt, league])
-  return <main><header className="runs-heading"><div><h1>Runs</h1><p className="intro">Saved theoretical simulations and bet snapshots.</p></div><a className="run-create" href="#/games">New simulated run</a></header>
+  return <main><header className="runs-heading"><div><h1>Runs</h1><p className="intro">Saved theoretical simulations and bet snapshots.</p></div><a className="run-create" href="#/games/new">New simulated run</a></header>
     {error ? <ErrorPanel message={error} retry={() => setAttempt(n => n + 1)} /> : runs === null ? <p className="state-panel" role="status">Loading Runs…</p> : !runs.length ? <div className="state-panel"><h2>No Runs yet</h2><p>Select games to create your first simulation.</p><a href="#/games">Choose games</a></div> :
       <section className="run-history" aria-labelledby="history-title">
         <header><h2 id="history-title">Run history</h2><span>{runs.length} saved {runs.length === 1 ? 'run' : 'runs'}</span></header>
@@ -166,7 +166,9 @@ export function RunDetail({ id }: { id: string }) {
       <section className="state-panel" aria-label="Run summary">
         <h2>Run summary <span className="badge" data-status={run.status}>{run.status}</span></h2>
         <p>Run ID: <a href={`#/runs/${run.id}`}>{run.id}</a></p><p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
-        <p>Version: {runVersionLabel(run)}</p>
+        {run.strategy_version && run.strategy_version.id === run.strategy_version_id && isTrainedElo(run.strategy_version.config)
+          ? <VersionSettings version={run.strategy_version} gameCount={0} saved />
+          : <p>Version: {runVersionLabel(run)}</p>}
         <p>{leagueLabel(run)}</p>
         <p>Started <time dateTime={run.start_time}>{date(run.start_time)}</time></p>
         <p>{accountingState(run)}</p>
