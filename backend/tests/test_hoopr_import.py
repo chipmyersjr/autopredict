@@ -160,8 +160,8 @@ def publish(bulk, dataset, data, *, season=2027, etag='"new"', digest=True, fmt=
 
 def test_bulk_replay_changes_only_affected_season_and_preserves_provenance(bulk):
     importer, sessions, run_id, _, received = bulk
-    crosswalk = publish(bulk, "team_crosswalk", b"espn_team_id,espn_display_name,espn_conference,division\n"
-                        b"10,North State,Fixture Conference,D-I\n")
+    crosswalk = publish(bulk, "team_crosswalk", b"espn_team_id,espn_display_name,espn_conference\n"
+                        b"10,North State,Fixture Conference\n")
     schedule = publish(bulk, "schedule", SCHEDULE)
     previous = publish(bulk, "schedule", SCHEDULE.replace(b"2027", b"2026").replace(b"2026-11", b"2025-11")
                        .replace(b"101,", b"91,").replace(b"102,", b"92,"), season=2026)

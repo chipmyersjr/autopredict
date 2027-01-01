@@ -4,13 +4,14 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import sha256
 import json
+import re
 
 from sqlalchemy import Date, and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.ingress import PACIFIC
 from app.models import (
-    Game, GameResultChange, HistoricalConflict, HistoricalSyncRun, ProviderGameLink, ProviderTeamLink,
+    Game, GameResultChange, HistoricalConflict, HistoricalRecord, HistoricalSyncRun, ProviderGameLink, ProviderTeamLink,
     QuoteObservation,
 )
 
@@ -39,6 +40,59 @@ def lock_basketball_identity(session):
     # Serialize the lookup and write across providers, including when no game
     # exists yet. The caller keeps the transaction short and performs no I/O.
     session.execute(select(func.pg_advisory_xact_lock(13001, 1)))
+
+
+def _fixture_alias(label):
+    return tuple("state" if word == "st" else word
+                 for word in re.findall(r"\w+", label.casefold().replace("’", "'")))
+
+
+def basketball_crosswalk_aliases(session, season):
+    rows = session.execute(select(HistoricalRecord.team_id, HistoricalRecord.payload).where(
+        HistoricalRecord.league == "ncaab", HistoricalRecord.provider == "hoopr",
+        HistoricalRecord.dataset == "team_crosswalk", HistoricalRecord.season == season,
+        HistoricalRecord.team_id.is_not(None),
+    ))
+    aliases = {}
+    for team_id, payload in rows:
+        for field in ("espn_location", "espn_display_name", "espn_pbp_name", "fox_team_name"):
+            label = payload.get(field)
+            if isinstance(label, str) and label.strip():
+                aliases.setdefault(_fixture_alias(label), set()).add(team_id)
+    return aliases
+
+
+def link_odds_basketball_fixture(session, game, aliases):
+    """Use a crosswalk and an independent exact-tip schedule match to link an Odds game."""
+    if (game.league != "ncaab" or game.status != "scheduled" or game.start_time is None
+            or (game.home_team_id is not None and game.away_team_id is not None)):
+        return False
+    home = aliases.get(_fixture_alias(game.home_team), set())
+    away = aliases.get(_fixture_alias(game.away_team), set())
+    if len(home) != 1 or len(away) != 1 or home == away:
+        return False
+    home_id, = home
+    away_id, = away
+    if game.home_team_id not in (None, home_id) or game.away_team_id not in (None, away_id):
+        return False
+    schedule = select(ProviderGameLink.id).where(
+        ProviderGameLink.game_id == Game.id,
+        ProviderGameLink.provider.in_(("cbbd", "espn")),
+    ).exists()
+    venues = set()
+    for fixture in session.scalars(select(Game).where(
+        Game.id != game.id, Game.league == game.league, Game.season == game.season,
+        Game.start_time == game.start_time, Game.status == "scheduled", schedule,
+    )):
+        venue = _fixture_alias(fixture.venue) if fixture.venue else None
+        if (venue and (not game.venue or venue == _fixture_alias(game.venue))
+                and aliases.get(_fixture_alias(fixture.home_team)) == home
+                and aliases.get(_fixture_alias(fixture.away_team)) == away):
+            venues.add(venue)
+    if len(venues) != 1:
+        return False
+    game.home_team_id, game.away_team_id = home_id, away_id
+    return True
 
 
 def record_conflict(session, *, provider, external_id, reason, evidence,

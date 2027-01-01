@@ -10,7 +10,8 @@ from sqlalchemy import select
 
 from app.cfbd_import import identity, name, timestamp
 from app.historical_identity import (
-    BasketballIdentity, lock_basketball_identity, record_conflict, resolve_basketball_game,
+    BasketballIdentity, basketball_crosswalk_aliases, link_odds_basketball_fixture,
+    lock_basketball_identity, record_conflict, resolve_basketball_game,
     withdraw_basketball_quotes,
 )
 from app.ingress import PACIFIC, ProviderError
@@ -208,6 +209,7 @@ class BasketballImporter:
             lock_basketball_identity(session)
             failures = list(run.item_failures or []) + invalid
             outcome["quarantined"] = len(invalid)
+            aliases_by_season = {}
             for external, entries in indexed.items():
                 data = entries[0][1]
                 reason = None
@@ -266,6 +268,10 @@ class BasketballImporter:
                 link = resolved_link
                 link.season, link.week = data["season"], None
                 link.source_kickoff, link.fetched_at = data["kickoff"], fetched
+                if game.home_team_id is None or game.away_team_id is None:
+                    if game.season not in aliases_by_season:
+                        aliases_by_season[game.season] = basketball_crosswalk_aliases(session, game.season)
+                    changed |= link_odds_basketball_fixture(session, game, aliases_by_season[game.season])
                 run.data_changed = run.data_changed or changed
                 outcome["applied"] += 1
             run.item_failures = failures

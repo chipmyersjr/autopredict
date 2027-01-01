@@ -11,10 +11,13 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
 from app.basketball_import import BasketballImporter
-from app.historical_identity import BasketballIdentity, record_historical_final, resolve_basketball_game
+from app.historical_identity import (
+    BasketballIdentity, basketball_crosswalk_aliases, link_odds_basketball_fixture,
+    record_historical_final, resolve_basketball_game,
+)
 from app.ingress import current_week
 from app.models import (
-    Game, GameResultChange, HistoricalConflict, HistoricalLine, HistoricalSyncPartition, HistoricalSyncRun,
+    Game, GameResultChange, HistoricalConflict, HistoricalLine, HistoricalRecord, HistoricalSyncPartition, HistoricalSyncRun,
     Market, ProviderGameLink, ProviderTeamLink, QuoteObservation, RefreshRun, Selection, Team, WeeklyRefreshBucket,
 )
 from app.refresh_admission import RefreshAdmission
@@ -50,6 +53,32 @@ def teams(session):
         ]
     ])
     return home, other, away
+
+
+def test_odds_only_fixture_links_to_crosswalk_after_schedule_arrives(migrated_database):
+    engine, _ = migrated_database
+    with Session(engine) as session, session.begin():
+        home, _, away = teams(session)
+        odds = replace(FIXTURE, provider="odds", external_id="odds-event",
+                       home_identity="State St Owls", away_identity="Visitors Eagles",
+                       home_name="State St Owls", away_name="Visitors Eagles", start_time=TIP, venue=None)
+        game, link, _ = resolve_basketball_game(session, odds, fetched_at=NOW, allow_legacy_odds=True)
+        for team, location, display in [
+            (home, "State", "State State Owls"), (away, "Visitors", "Visitors Eagles"),
+        ]:
+            session.add(HistoricalRecord(
+                league="ncaab", provider="hoopr", dataset="team_crosswalk", season=2027,
+                source_key=str(team.id), team_id=team.id, content_hash="0" * 64,
+                payload={"espn_location": location, "espn_display_name": display},
+            ))
+        aliases = basketball_crosswalk_aliases(session, 2027)
+        assert not link_odds_basketball_fixture(session, game, aliases)
+        schedule, _, _ = resolve_basketball_game(session, replace(FIXTURE, start_time=TIP), fetched_at=NOW)
+        assert schedule.id != game.id
+        assert link_odds_basketball_fixture(session, game, aliases)
+        assert (game.home_team_id, game.away_team_id) == (home.id, away.id)
+        assert link.game_id == game.id
+        assert not link_odds_basketball_fixture(session, game, aliases)
 
 
 def test_provider_identity_day_precision_and_live_link(migrated_database):

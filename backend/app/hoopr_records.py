@@ -122,7 +122,7 @@ def _entity(session, model, link_model, key, external, label):
     return entity.id
 
 
-def _membership(session, team_id, season, conference, division):
+def _membership(session, team_id, season, conference, division, *, fallback_division=None):
     if team_id is None or (conference is None and division is None):
         return
     membership = session.get(TeamSeason, (team_id, season))
@@ -140,6 +140,8 @@ def _membership(session, team_id, season, conference, division):
         membership.conference_id = saved.id
     if division is not None:
         membership.division = division
+    elif membership.division is None:
+        membership.division = fallback_division
 
 
 def _schedule_identity(row, season, external):
@@ -276,8 +278,11 @@ def apply_hoopr_row(session, asset, row, run_id, fetched_at):
     if dataset == "team_crosswalk":
         if team_id is None:
             team_id = _entity(session, Team, ProviderTeamLink, "team_id", team_external, team_label)
-        _membership(session, team_id, asset.season, _text(row.get("espn_conference")),
-                    _text(row.get("division"), 32))
+        conference = _text(row.get("espn_conference"))
+        division = _text(row.get("division"), 32)
+        # The crosswalk's season-specific ESPN conference comes from the D-I group tree.
+        _membership(session, team_id, asset.season, conference, division,
+                    fallback_division="D-I" if conference else None)
     player_label = _text(_first(row, "athlete_display_name", "full_name", "display_name", "athlete_short_name"))
     if dataset in {"player_core", "player_box", "rosters", "game_rosters"}:
         player_id = _entity(session, Player, ProviderPlayerLink, "player_id", player_external, player_label)
