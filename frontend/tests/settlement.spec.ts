@@ -82,8 +82,11 @@ for (const width of [375, 1280]) test(`mixed settlement oracle, no-op and persis
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.screenshot({ path: `test-results/settlement-${width}.png`, fullPage: true })
   await page.getByRole('link', { name: 'All Runs' }).click()
-  await expect(page.getByRole('main')).toContainText('Realized profit: -0.50 · ROI: -0.5%')
-  await expect(page.getByRole('main')).toContainText('Final bankroll: 99.50')
+  const historyRow = page.getByRole('row', { name: /Mixed oracle/ })
+  await expect(historyRow.getByRole('cell', { name: '-$0.50', exact: true })).toBeVisible()
+  await expect(historyRow.getByRole('cell', { name: '-0.5%', exact: true })).toBeVisible()
+  await historyRow.getByRole('link', { name: 'Mixed oracle' }).click()
+  await expect(summary).toContainText('Final bankroll99.50')
 })
 
 for (const status of [0, 404, 409, 422, 503, 500]) test(`settlement failure ${status} allows safe retry and reload`, async ({ page }) => {

@@ -88,9 +88,11 @@ for (const [name, width, height] of [
     // Move pointer away from controls before comparing their normal state.
     await page.mouse.move(0, 0)
     await expect(shell.locator('.refresh-toolbar')).toContainText('18 refreshes remaining (shared)')
-    await expect(shell.locator('.team-row b')).toHaveText(['+4.5', '−4.5', '+6.5', '−6.5'])
+    await expect(shell.getByRole('region', { name: 'Spread market 1' }).locator('.team-row b')).toHaveText(['+4.5', '−4.5', '+6.5', '−6.5'])
     await expect(shell.locator('.team-row > span:last-child')).toHaveText(['1.91', '1.91', '1.91', '1.91'])
-    await expect(shell.locator('time')).toHaveText(['Sat 4 PM', 'Sun 4 PM'])
+    await expect(shell.locator('time')).toHaveText([
+      'Sat, Dec 12, 2026, 4:00 PM PST', 'Sun, Dec 13, 2026, 4:00 PM PST', 'Wed, Dec 9, 2026, 4:00 PM PST',
+    ])
     await expect(shell).toContainText('Final score missing · awaiting historical recovery')
     await expect(shell).toHaveCSS('width', `${width}px`)
     expect(await page.evaluate(() => devicePixelRatio)).toBe(1)
@@ -112,7 +114,7 @@ for (const [name, width, height] of [
     await expect(shell).toContainText('2026 · Week 15 · Kickoff')
     await capture(shell, info, `${name}-football`)
     await shell.getByRole('button', { name: 'History', exact: true }).click()
-    await expect(shell.getByRole('button', { name: 'Current week', exact: true })).toBeVisible()
+    await expect(shell.getByRole('button', { name: 'Back to schedule', exact: true })).toBeVisible()
     await expect(shell.locator('.stored-game-head').first()).toContainText('Stored game')
     await capture(shell, info, `${name}-football-history`)
     if (name === 'mobile') await page.getByRole('button', { name: 'Menu', exact: true }).click()
@@ -179,7 +181,7 @@ for (const [name, width, height] of [
     const shell = page.getByTestId('app-shell')
     const savedRun = shell.getByRole('link', { name: run.name, exact: true })
     await expect(savedRun).toBeVisible()
-    await expect(shell.getByRole('article')).toHaveCSS('background-color', 'rgb(25, 30, 39)')
+    await expect(shell.getByRole('region', { name: 'Run history' })).toHaveCSS('background-color', 'rgb(25, 30, 39)')
     await capture(shell, info, `${name}-runs`)
     await savedRun.click()
     await expect(shell.getByRole('progressbar', { name: 'Games completed' })).toHaveAttribute('value', '1')

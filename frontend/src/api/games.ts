@@ -12,7 +12,8 @@ export interface Market extends Timestamps {
 export interface Game extends Timestamps {
   result_available?: boolean
   id: string; league: League; season: number; week: number | null; home_team: string; away_team: string
-  start_time: string; status: string; home_score: number | null; away_score: number | null
+  start_time: string | null; game_date: string | null; date_precision: 'exact' | 'day'
+  status: string; home_score: number | null; away_score: number | null
   venue: string | null; notes: string | null; markets: Market[]
 }
 const baseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
@@ -21,7 +22,9 @@ export async function getGame(id: string, signal: AbortSignal): Promise<Game> {
   if (!response.ok) throw new Error('Unable to load game')
   return response.json()
 }
-export async function getGames(signal: AbortSignal, window?: 'current', league: League = 'ncaaf'): Promise<Game[]> {
+export type GamesWindow = 'current' | 'next_7_days'
+
+export async function getGames(signal: AbortSignal, window?: GamesWindow, league: League = 'ncaaf'): Promise<Game[]> {
   const query = new URLSearchParams()
   if (window) query.set('window', window)
   if (league !== 'ncaaf') query.set('league', league)

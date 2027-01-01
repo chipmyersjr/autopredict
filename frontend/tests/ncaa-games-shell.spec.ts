@@ -38,9 +38,9 @@ for (const width of [1440, 1280, 390]) test(`stored Games shell is independent o
   const shell = page.getByTestId('app-shell')
   await expect(shell.getByRole('heading', { name: 'NCAA Basketball' })).toBeVisible()
   await expect(shell.getByRole('article')).toHaveCount(2)
-  await expect(shell.getByRole('article').first()).toContainText('2026–27 · Tipoff · Sat 4 PM')
+  await expect(shell.getByRole('article').first()).toContainText('2026–27 · Tipoff · Sat, Dec 12, 2026, 4:00 PM PST')
   await expect(shell.locator('.team-row b')).toHaveText(['+4.5', '−4.5', '—', '—'])
-  await expect(shell.getByRole('article').last()).toContainText('Spread unavailable')
+  await expect(shell.getByRole('article').last()).toContainText('No spread available')
   await expect(shell.getByRole('radio')).toHaveCount(0)
   await page.getByRole('button', { name: 'Refresh', exact: true }).click()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -51,7 +51,7 @@ for (const width of [1440, 1280, 390]) test(`stored Games shell is independent o
   await expect(shell.getByRole('article')).toContainText('Final score missing')
   expect(reads).toContain('?league=ncaab')
   expect(refreshes).toBe(1)
-  await page.getByRole('button', { name: 'Current week', exact: true }).click()
+  await page.getByRole('button', { name: 'Back to schedule', exact: true }).click()
   await expect(shell.getByRole('article')).toHaveCount(2)
   // History retains focus after returning to the current week. Use a real
   // keyboard transition to verify the :focus-visible treatment.

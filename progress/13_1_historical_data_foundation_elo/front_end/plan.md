@@ -1,6 +1,6 @@
 # Historical data foundation and score-aware Elo — frontend
 
-Area status: `not_started`
+Area status: `in_progress`
 
 Expose full-week basketball schedules, historical sync coverage and manual Elo training through the existing dark shell and simulated-run wizard.
 
@@ -8,13 +8,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 
 ## Task checklist
 
-- [ ] FE-01 — Full-week Games list and run game selection
-  - Status: not_started
+- [x] FE-01 — Full-week Games list and run game selection
+  - Status: complete
   - Scope (phase 2): Extend api/games.ts and GamesPage.tsx with This week (current) and Next 7 days (next_7_days). Use the same league/window query in Games and wizard step 2. Render provider date precision and authoritative quote eligibility.
   - Dependencies: BE-04.
   - Acceptance criteria: Every returned day appears. TBD tips are labeled. Games without a valid spread show “No spread available” and cannot enter Finalize. Revalidate selected games on range, league or refresh changes.
   - Validation: Playwright fixtures cover days 1–7, a Pacific week boundary, canceled/TBD games, lost eligibility and rapid league/window switching.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Games and the run picker share This week and Next 7 days ranges. They show Pacific dates, label TBD tips, and prevent games without an eligible spread from reaching Finalize. Selections revalidate after range, league, or refresh changes. Updated the reported browser regressions to check the current Runs table and saved details. The frontend build and whitespace check passed, and Playwright discovered 214 tests. Local browser execution was blocked by sandbox restrictions on localhost and Docker, so independent verification is pending. Free-provider coverage and deployment remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/api/games.ts, frontend/src/pages/GamesPage.tsx, frontend/src/styles.css, frontend/tests/basketball-run.spec.ts, frontend/tests/games.spec.ts, frontend/tests/ncaa-games-shell.spec.ts, frontend/tests/ncaa-games-visual.spec.ts, frontend/tests/runs.spec.ts, frontend/tests/saved-reasoning.spec.ts, frontend/tests/settlement.spec.ts, frontend/tests/strategies.spec.ts, frontend/tests/version-pinning.spec.ts, frontend/tests/weekly-games.spec.ts, progress/13_1_historical_data_foundation_elo/front_end/plan.md, ralph/historical-elo-frontend.progress.json. Logs: .git/ralph/31f5068326fb76a4/FE-01-002.*.
 
 - [ ] FE-02 — Independent refresh feedback
   - Status: not_started
@@ -51,3 +51,10 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 ## Loop log
 
 - 2026-12-30 — Planning only. Completed task IDs: none. Checked design coverage, existing entry points and cross-area dependencies. Implementation validation is pending. Planning blockers: none. Next: FE-01 once the BE-04 fixtures are available.
+
+### 2026-12-31 16:12 PST — FE-01 Ralph execution
+
+- Completed tasks: FE-01.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed.
+- Completion notes: Games and the run picker share This week and Next 7 days ranges. They show Pacific dates, label TBD tips, and prevent games without an eligible spread from reaching Finalize. Selections revalidate after range, league, or refresh changes. Updated the reported browser regressions to check the current Runs table and saved details. The frontend build and whitespace check passed, and Playwright discovered 214 tests. Local browser execution was blocked by sandbox restrictions on localhost and Docker, so independent verification is pending. Free-provider coverage and deployment remain unverified.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.

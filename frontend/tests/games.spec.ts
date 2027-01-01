@@ -14,7 +14,7 @@ function market(id: string, selections: Selection[], extra: Partial<Market> = {}
   return { ...timestamps, id, game_id: 'game', type: 'spread', status: 'active', description: null, selections, ...extra }
 }
 function game(extra: Partial<Game> = {}): Game {
-  return { ...timestamps, id: 'game', league: 'ncaaf', season: 2026, week: 5, home_team: 'USC', away_team: 'UCLA', start_time: '2026-10-02T19:00:00+00:00', status: 'scheduled', home_score: null, away_score: null, venue: null, notes: 'Demo data: fictional matchup', markets: [market('market', [selection('home', 'USC', '-3.50'), selection('away', 'UCLA', '3.50')])], ...extra }
+  return { ...timestamps, id: 'game', league: 'ncaaf', season: 2026, week: 5, home_team: 'USC', away_team: 'UCLA', start_time: '2026-10-02T19:00:00+00:00', game_date: null, date_precision: 'exact', status: 'scheduled', home_score: null, away_score: null, venue: null, notes: 'Demo data: fictional matchup', markets: [market('market', [selection('home', 'USC', '-3.50'), selection('away', 'UCLA', '3.50')])], ...extra }
 }
 
 test('renders paired signed spreads, exact odds and Pacific kickoff', async ({ page }) => {
@@ -53,7 +53,7 @@ test('keeps markets separate, excludes closed/inactive/null lines and preserves 
   await expect(page.locator('.price strong')).toHaveText(['1.9091', '1.9876'])
   await expect(page.getByText('Hidden closed')).toHaveCount(0)
   await expect(page.getByText('Hidden inactive')).toHaveCount(0)
-  await expect(page.getByText('Spread unavailable')).toBeVisible()
+  await expect(page.getByRole('article').last().getByText('No spread available')).toBeVisible()
   await expect(page.locator('.scores')).toHaveText('Score: UCLA — · USC 0')
 })
 
@@ -154,7 +154,7 @@ test('real seeded backend renders every game and exact stored spreads', async ({
       await expect(row.locator('.line')).toHaveText(formatted.startsWith('-') || formatted === 'Pick’em' ? formatted : `+${formatted}`)
     }
   }
-  await expect(page.getByText('Spread unavailable')).toHaveCount(1)
+  await expect(page.getByText('No spread available')).toHaveCount(1)
   const zeroLines = games.flatMap(game => game.markets
     .filter(market => market.type === 'spread' && market.status === 'active')
     .flatMap(market => market.selections.filter(selection => selection.is_active && selection.line === '0.00')))

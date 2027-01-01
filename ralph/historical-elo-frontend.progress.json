@@ -1,11 +1,36 @@
 {
   "version": 1,
   "plan": "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
-  "area_status": "not_started",
+  "area_status": "in_progress",
   "tasks": {
     "FE-01": {
       "title": "Full-week Games list and run game selection",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Games and the run picker share This week and Next 7 days ranges. They show Pacific dates, label TBD tips, and prevent games without an eligible spread from reaching Finalize. Selections revalidate after range, league, or refresh changes. Updated the reported browser regressions to check the current Runs table and saved details. The frontend build and whitespace check passed, and Playwright discovered 214 tests. Local browser execution was blocked by sandbox restrictions on localhost and Docker, so independent verification is pending. Free-provider coverage and deployment remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/api/games.ts",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/basketball-run.spec.ts",
+        "frontend/tests/games.spec.ts",
+        "frontend/tests/ncaa-games-shell.spec.ts",
+        "frontend/tests/ncaa-games-visual.spec.ts",
+        "frontend/tests/runs.spec.ts",
+        "frontend/tests/saved-reasoning.spec.ts",
+        "frontend/tests/settlement.spec.ts",
+        "frontend/tests/strategies.spec.ts",
+        "frontend/tests/version-pinning.spec.ts",
+        "frontend/tests/weekly-games.spec.ts",
+        "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+        "ralph/historical-elo-frontend.progress.json"
+      ]
     },
     "FE-02": {
       "title": "Independent refresh feedback",

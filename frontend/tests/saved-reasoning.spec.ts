@@ -73,7 +73,9 @@ for (const width of [375, 1280]) test(`saved reasoning is accessible plain text 
   }
   expect(settlementCalls).toBe(1)
   await page.getByRole('link', { name: 'All Runs' }).click()
-  await expect(page.getByRole('main')).toContainText('Strategy: FootballAnalysisExpert')
-  await expect(page.getByRole('main')).toContainText('Strategy: Random Strategy')
-  await expect(page.getByRole('main')).toContainText('Realized profit: 47.50 · ROI: 47.5%')
+  const agentRow = page.getByRole('row', { name: /Saved Agent/ })
+  await expect(agentRow.getByRole('cell', { name: /FootballAnalysisExpert/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /Saved Random/ }).getByRole('cell', { name: /Random Strategy/ })).toBeVisible()
+  await expect(agentRow.getByRole('cell', { name: '+$47.50', exact: true })).toBeVisible()
+  await expect(agentRow.getByRole('cell', { name: '+47.5%', exact: true })).toBeVisible()
 })

@@ -291,6 +291,7 @@ table {max-width:100%}
 .team-row > span:last-child { color: var(--muted); font-size: 13px; }
 .stored-note { color: var(--muted); font-size: 13px; }
 .games-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 12px 16px; }
+.game-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .games-actions .history-button { font-weight: 400; background: var(--panel); border-color: var(--control-border); color: var(--text); }
 .badge { display: inline-block; font-weight: 600; }
 .badge:is([data-status="completed"], [data-status="won"]) { color: var(--green); background: var(--success-bg); }
