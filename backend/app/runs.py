@@ -7,6 +7,7 @@ from sqlalchemy import null, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
+from pydantic import ValidationError
 
 from app.models import Bet, Game, Market, Prediction, PredictionOutcome, Run, RunGame, Selection, Strategy, StrategyVersion, User
 from app.strategy_versions import latest_version
@@ -14,7 +15,7 @@ from app.schemas import StrategyVersionResponse
 from app.schemas import BetDecision, BetResponse, QuoteProvenance, RunCreate, RunCreationResponse, RunResponse, SkippedGame
 from app.seed_user import LOCAL_USER_ID
 from app.strategies import resolve_candidates, utc_now
-from app.schemas import StrategyCreate
+from app.schemas import EloExecutionConfig, StrategyCreate
 from app.settlement import SettlementError, numeric, resolve_spread
 from app.schemas import SettlementResponse, PendingGame
 
@@ -209,6 +210,28 @@ def existing_request(session, owner, key, payload):
     return run
 
 
+def elo_run_version(session, strategy_id, version_id, league):
+    if league != "ncaab":
+        raise HTTPException(422, "Elo version is only compatible with NCAA Basketball")
+    versions = select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
+    if version_id is not None:
+        versions = versions.where(StrategyVersion.id == version_id)
+    candidates = session.scalars(versions.order_by(StrategyVersion.version_number.desc()))
+    found = False
+    for version in candidates:
+        found = True
+        try:
+            EloExecutionConfig.model_validate(version.config)
+        except ValidationError:
+            continue
+        return version
+    if found:
+        raise HTTPException(422, "Version is not a compatible trained Elo model")
+    if version_id is not None:
+        raise HTTPException(422, "Version does not belong to strategy")
+    raise HTTPException(422, "Elo is not trained. Train a model in Strategy Manager.")
+
+
 def create_run(session: Session, body: RunCreate, key: UUID):
     owner = local_user(session)
     payload = body.model_dump(mode="json", exclude={"strategy_version_id"} if body.strategy_version_id is None else set())
@@ -230,18 +253,21 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         return result(prior), False
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
-    StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
-    version = (session.scalar(select(StrategyVersion).where(
-        StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))
-        if body.strategy_version_id is not None else latest_version(session, strategy.id))
-    if version is None:
-        raise HTTPException(422, "Version does not belong to strategy or baseline is missing")
-    run.strategy_version_id = version.id
+    if strategy.type != "elo":
+        StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
+        version = (session.scalar(select(StrategyVersion).where(
+            StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))
+            if body.strategy_version_id is not None else latest_version(session, strategy.id))
+        if version is None:
+            raise HTTPException(422, "Version does not belong to strategy or baseline is missing")
+        run.strategy_version_id = version.id
     games = session.scalars(select(Game).where(Game.id.in_(body.game_ids)).order_by(Game.id).with_for_update()).all()
     if len(games) != len(body.game_ids):
         raise HTTPException(404, "Game not found")
     if len({game.league for game in games}) != 1:
         raise HTTPException(422, "A run must contain games from one league")
+    if strategy.type == "elo":
+        run.strategy_version_id = elo_run_version(session, strategy.id, body.strategy_version_id, games[0].league).id
     session.add(run)
     try:
         session.flush()

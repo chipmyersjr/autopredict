@@ -1,0 +1,233 @@
+{
+  "version": 1,
+  "plan": "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+  "area_status": "complete",
+  "tasks": {
+    "BE-01": {
+      "title": "Canonical schema and identity",
+      "status": "complete",
+      "summary": "The canonical historical schema and basketball identity resolution are ready for independent verification. Fixed demo seeding to use the database default for date precision and added regression coverage for retained score-conflict evidence. Local checks passed: 335 tests, offline Alembic upgrade and downgrade SQL generation, demo INSERT verification, and git diff --check. Docker socket access was denied, leaving the 334 PostgreSQL tests, deployment migration, worker restart, and readiness check unverified. Free-provider smoke checks remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/historical_identity.py",
+        "backend/app/models.py",
+        "backend/app/routes.py",
+        "backend/app/schemas.py",
+        "backend/app/seed.py",
+        "backend/tests/test_agent_persistence.py",
+        "backend/tests/test_basketball_import.py",
+        "backend/tests/test_basketball_initialization.py",
+        "backend/tests/test_games_api.py",
+        "backend/tests/test_historical_identity.py",
+        "backend/tests/test_ingress_persistence.py",
+        "backend/tests/test_migrations.py",
+        "migrations/versions/0019_historical_data_foundation.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-02": {
+      "title": "Bulk discovery and import",
+      "status": "complete",
+      "summary": "Implemented hoopR season discovery, Parquet-preferred downloads with CSV fallback, integrity checks, and resumable imports with atomic checkpoints. RDS-only assets are reported as unsupported. Local validation passed 330 tests, whitespace checks, and offline lock verification. Docker socket access and missing local dependencies left Parquet, PostgreSQL, and Ollama SDK checks to the runner. Live provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/hoopr_assets.py",
+        "backend/app/hoopr_import.py",
+        "backend/app/hoopr_records.py",
+        "backend/pyproject.toml",
+        "backend/tests/test_hoopr_import.py",
+        "backend/uv.lock",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-03": {
+      "title": "CBBD adapter and shared admission",
+      "status": "complete",
+      "summary": "Implemented paginated CBBD schedule reads, capped date-range reads for results and enrichment, and a shared 900-call monthly CFBD/CBBD budget with 150 calls protected for recurring refresh by default. Odds admission remains independent. Focused validation passed 69 tests, whitespace checks, and offline migration SQL generation. The full local suite passed 357 tests, with one existing Parquet test failing because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL checks, deployment migration, worker restart, and readiness verification pending. Free-provider checks remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/cbbd.py",
+        "backend/app/cfbd_import.py",
+        "backend/app/ingress.py",
+        "backend/app/models.py",
+        "backend/app/refresh_admission.py",
+        "backend/app/settings.py",
+        "backend/tests/test_cbbd.py",
+        "backend/tests/test_college_admission.py",
+        "migrations/versions/0020_shared_college_admission.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-04": {
+      "title": "Weekly discovery, settlement and Games reads",
+      "status": "complete",
+      "summary": "Implemented independent CBBD schedule and results refresh, audited score recovery, separate provider outcomes, and both Pacific Games windows with date precision and spread eligibility. Whitespace and 66 focused local tests passed. The broader local suite passed 360 tests and encountered one existing Parquet test failure because pyarrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. Free-provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/basketball_import.py",
+        "backend/app/basketball_schedule.py",
+        "backend/app/historical_identity.py",
+        "backend/app/ingress.py",
+        "backend/app/refresh.py",
+        "backend/app/routes.py",
+        "backend/tests/test_basketball_refresh.py",
+        "backend/tests/test_weekly_basketball.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-05": {
+      "title": "Durable historical sync and coverage API",
+      "status": "complete",
+      "summary": "Durable NCAA basketball historical sync and coverage are ready for independent verification. The API supports idempotent starts, status, paginated errors, cancellation, and per-season coverage. The worker uses generation-fenced leases and atomic checkpoints, continues public imports when CBBD is blocked, and preserves the Odds weekly attempt budget. Recent seasons are rechecked, and pending partitions remain visible after a pause. Whitespace checks and offline migration 0021 upgrade and downgrade SQL generation passed. The focused suite passed 24 tests and skipped 33 PostgreSQL cases. The broader local suite passed 361 tests and had one failure because PyArrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. Free-provider smoke testing, deployment migration, worker restart, and readiness verification remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/basketball_schedule.py",
+        "backend/app/cbbd.py",
+        "backend/app/cbbd_history.py",
+        "backend/app/historical_api.py",
+        "backend/app/historical_identity.py",
+        "backend/app/historical_jobs.py",
+        "backend/app/historical_sync.py",
+        "backend/app/hoopr_assets.py",
+        "backend/app/hoopr_import.py",
+        "backend/app/ingress.py",
+        "backend/app/models.py",
+        "backend/app/refresh_admission.py",
+        "backend/app/routes.py",
+        "backend/app/run_worker.py",
+        "backend/tests/test_historical_sync.py",
+        "backend/tests/test_migrations.py",
+        "migrations/versions/0021_historical_sync_work.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-06": {
+      "title": "Deterministic Elo replay and evaluation",
+      "status": "complete",
+      "summary": "Implemented deterministic Division I Elo replay, chronological margin calibration, and holdout evaluation against win/loss Elo and market baselines. The split targets 60/20/20 and keeps Pacific game days together. Unknown venue flags use the configured home advantage and are counted in coverage. ROI requires paired prices and verified pregame timing. All 10 local Elo tests passed, whitespace checks passed, and the snapshot query compiled for PostgreSQL. The broader suite had 371 passes, 363 skips, and one failure because PyArrow was unavailable. Docker sandbox restrictions left disposable PostgreSQL verification to the runner. Free-provider coverage and deployment readiness remain unverified.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo.py",
+        "backend/app/elo_data.py",
+        "backend/app/elo_evaluation.py",
+        "backend/tests/test_elo.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-07": {
+      "title": "Manual training and immutable versions",
+      "status": "complete",
+      "summary": "Updated Elo publication to insert the immutable strategy version and capture its UUID directly within the transaction that completes the training job. Strengthened the rollback test and added diagnostics that report the exception type and SQLSTATE without exposing exception text. Whitespace checks and offline migration SQL generation passed. The focused suite had 11 passes and 5 PostgreSQL skips. A disposable SQLite smoke check published linked V1 and V2 artifacts and rolled back V3. The broader local suite had 372 passes, 367 skips, and one failure because PyArrow was unavailable. Sandbox restrictions blocked Docker and local PostgreSQL access, so the runner still needs to verify the three previously failing PostgreSQL cases. Free-provider smoke tests, deployment migration, worker restart, and readiness remain unverified. The pinned browser simulation belongs to BE-08 and FE-05. Review tracked changes with `git diff -- backend/app backend/tests migrations/versions`. New files are [elo_training.py](/Users/chipnyers/Desktop/apps/autopredict/backend/app/elo_training.py), [elo_training_api.py](/Users/chipnyers/Desktop/apps/autopredict/backend/app/elo_training_api.py), [test_elo_training.py](/Users/chipnyers/Desktop/apps/autopredict/backend/tests/test_elo_training.py), and [0022_elo_training.py](/Users/chipnyers/Desktop/apps/autopredict/migrations/versions/0022_elo_training.py).",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo.py",
+        "backend/app/elo_data.py",
+        "backend/app/elo_evaluation.py",
+        "backend/app/elo_training.py",
+        "backend/app/elo_training_api.py",
+        "backend/app/models.py",
+        "backend/app/routes.py",
+        "backend/app/run_worker.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/app/seed_strategy.py",
+        "backend/app/strategy_versions.py",
+        "backend/tests/test_basketball_initialization.py",
+        "backend/tests/test_elo_training.py",
+        "backend/tests/test_migrations.py",
+        "migrations/versions/0022_elo_training.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-08": {
+      "title": "Pinned execution through the existing worker",
+      "status": "complete",
+      "summary": "Pinned NCAA Basketball Elo runs now execute locally through the existing worker and retain the chosen version, prediction, quote, and bet through settlement. The worker skips games immediately when either team lacks a rating. The regression fixture trains two versions and verifies that the older pin produces its own pick after the newer version publishes. Whitespace and offline migration 0023 checks passed. The focused suite had 149 passes and 73 skips. The full local suite had 374 passes, 368 skips, and one failure because PyArrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. FE-05 browser validation, free-provider checks, and deployment migration, worker restart, and readiness checks remain outstanding. Review tracked changes with `git diff -- backend/app backend/tests`. New file: [0023_elo_run_skip.py](/Users/chipnyers/Desktop/apps/autopredict/migrations/versions/0023_elo_run_skip.py).",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo.py",
+        "backend/app/models.py",
+        "backend/app/predictors.py",
+        "backend/app/run_worker.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_elo_training.py",
+        "backend/tests/test_predictors.py",
+        "migrations/versions/0023_elo_run_skip.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    },
+    "BE-09": {
+      "title": "Operational evidence and release verification",
+      "status": "complete",
+      "summary": "Implemented historical sync and Elo training telemetry at worker start and after the outcome commits. Added final-handler regression coverage, a blank `CBBD_API_KEY`, and the setup and verification walkthrough in [README.md](/Users/chipnyers/Desktop/apps/autopredict/README.md). **Verification.** Whitespace, 26 focused tests, and offline Alembic upgrade and downgrade SQL generation for revisions 0018\u20130023 passed. Full offline generation stops at the existing data-dependent revision 0010. The full local suite reported 369 passes, 369 skips, and 8 failures due to missing Ollama and PyArrow packages. Docker socket access was denied, so disposable PostgreSQL verification goes to the runner. A fresh browser run, deployment migration with the worker stopped, worker restart, and `/api/ready` verification remain outstanding. **Existing release evidence.** The prior FE-05 live browser suite passed all 232 tests using the real API and worker with fictional data. It trained two Elo versions and executed pinned artifact `5f49c0ef-3a6f-4b8c-a601-7b143673ec8b` in saved run `eb3fc52a-99c7-4017-9b85-83b394d49c51`. The prior PostgreSQL sync fixture recorded 2 games from keyless bulk import, with missing-CBBD and unsupported-asset gaps. After mock credentials were restored, it recorded 6 rows applied, 2 unchanged, and 3 stored finals. Free-provider coverage for the seven-day window and a real small historical sync remain unmeasured because no free credentials were used. **Monitor handoff.** Append the six entries below to the existing `panels` list. The local Monitor binary loaded the merged dashboard without configuration diagnostics. Installation and end-to-end rendering remain pending. These panels use existing Monitor capabilities. Starts count worker attempts after ownership verification. Results count observed committed outcomes. Both carry string `job_id`, `operation_id`, `league`, and `status`. A reclaimed job retains its job ID and gets a new operation ID. Interrupted attempts or API-canceled syncs can have only a start. Result `duration_ms` is numeric monotonic elapsed time for that attempt through commit. The gauges average known samples, including failed outcomes, within the selected time range. An empty sample is unavailable. Counts reflect retained events. Fictional examples are `historical_sync_started` with `running` followed by `historical_sync_result` with `partial` and 1250 ms, and `elo_training_started` with `running` followed by `elo_training_result` with `completed` and 75 ms. Each pair shares its job and operation IDs. The start events feed the counters, and the result events feed the outcome bars and duration gauges. Full example lines are in the README. ```yaml - id: historical_sync_starts title: Historical sync attempts started type: counter query: {event: historical_sync_started} aggregation: count - id: historical_sync_outcomes title: Historical sync outcomes type: bar query: {event: historical_sync_result} aggregation: count group_by: attributes.status - id: historical_sync_duration title: Mean historical sync duration type: gauge unit: ms query: {event: historical_sync_result} aggregation: avg field: attributes.duration_ms - id: elo_training_starts title: Elo training attempts started type: counter query: {event: elo_training_started} aggregation: count - id: elo_training_outcomes title: Elo training outcomes type: bar query: {event: elo_training_result} aggregation: count group_by: attributes.status - id: elo_training_duration title: Mean Elo training duration type: gauge unit: ms query: {event: elo_training_result} aggregation: avg field: attributes.duration_ms ``` Review with `git diff -- .env.example README.md backend/app/elo_training.py backend/app/historical_sync.py backend/app/monitor.py backend/tests/test_elo_training.py backend/tests/test_historical_sync.py backend/tests/test_monitor.py`.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        ".env.example",
+        "README.md",
+        "backend/app/elo_training.py",
+        "backend/app/historical_sync.py",
+        "backend/app/monitor.py",
+        "backend/tests/test_elo_training.py",
+        "backend/tests/test_historical_sync.py",
+        "backend/tests/test_monitor.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
+    }
+  }
+}

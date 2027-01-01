@@ -23,7 +23,7 @@ from app.models import Bet, Game, Run, RunGame, Selection, Market, Strategy, Str
 from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
-from app.seed_strategy import seed_strategy, seed_agent_strategy, seed_basketball_strategy
+from app.seed_strategy import seed_strategy, seed_agent_strategy, seed_basketball_strategy, seed_elo_strategy
 from app.seed_user import seed_user
 from app.settings import Settings
 
@@ -156,6 +156,31 @@ def seed_saved_quotes(engine):
                     external_event_id='fictional-' + str(game.id), bookmaker='Fictional fixture bookmaker',
                     home_line=home.line, away_line=away.line, home_price=home.price, away_price=away.price,
                     fetched_at=now, content_hash=sha256(str(market.id).encode()).hexdigest(), is_current=True))
+
+
+def seed_elo_history(engine, upcoming_id):
+    """Canonical fictional finals and one rated matchup for the live Elo flow."""
+    from app.models import Team, TeamSeason
+
+    with Session(engine) as session, session.begin():
+        upcoming = session.get(Game, upcoming_id)
+        home = Team(league='ncaab', name=upcoming.home_team)
+        away = Team(league='ncaab', name=upcoming.away_team)
+        session.add_all([home, away])
+        session.flush()
+        upcoming.home_team_id, upcoming.away_team_id = home.id, away.id
+        upcoming.neutral_site = False
+        season = 2020
+        for team in (home, away):
+            session.add(TeamSeason(team_id=team.id, league='ncaab', season=season, division='Division I'))
+        tip = datetime(2020, 2, 1, 19, tzinfo=timezone.utc)
+        for day, margin in enumerate((2, 12, -6, 18, -8, 5, 24, -3, 8, 15)):
+            session.add(Game(
+                league='ncaab', season=season, status='completed',
+                home_team=home.name, away_team=away.name, home_team_id=home.id, away_team_id=away.id,
+                start_time=tip + timedelta(days=day), neutral_site=day % 2 == 0,
+                home_score=70 + margin, away_score=70,
+            ))
 
 
 async def serve_fixture(args, database):
@@ -326,6 +351,8 @@ def main():
                         help='Run the durable worker with controlled local model/search transports (default)')
     parser.add_argument('--saved-quotes', action='store_true',
                         help='Seed paired fictional quote provenance for comparable populations')
+    parser.add_argument('--elo-history', action='store_true',
+                        help='Seed fictional NCAA basketball finals for real Elo training')
     parser.add_argument('--mutate-run')
     parser.add_argument('--restore-run')
     parser.add_argument('--inspect-run')
@@ -335,6 +362,8 @@ def main():
     parser.add_argument('--finalize-run')
     parser.add_argument('--results', type=Path, help='JSON mapping game UUIDs to status/home_score/away_score')
     args = parser.parse_args()
+    if args.elo_history and args.league != 'ncaab':
+        parser.error('--elo-history requires --league ncaab')
     if args.control is not None or args.quote_run or args.restart_worker:
         engine = guarded_engine(args.metadata)
         try:
@@ -423,6 +452,9 @@ def main():
         seed_demo(engine, games)
         if args.saved_quotes:
             seed_saved_quotes(engine)
+        if args.elo_history:
+            seed_elo_history(engine, games[0].id)
+            seed_elo_strategy(engine)
         seed_strategy(engine)
         seed_agent_strategy(engine)
         seed_basketball_strategy(engine)

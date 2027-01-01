@@ -17,13 +17,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app.agent_services import BraveSearch, GameSearchLimit, StopRunResearch, local_model_client
+from app import elo_training
 from app.ingress import PACIFIC
 from app.monitor import emit, context
 from app.models import Game, Market, QuoteObservation, Run, RunGame, Selection, Strategy, StrategyVersion, PredictionSearch
 from app.models import Prediction as SavedPrediction
 from pydantic import ValidationError
 
-from app.predictors import (AgentDecision, Prediction, PredictionFailure, PredictionInput,
+from app.predictors import (AgentDecision, EloGameContext, Prediction, PredictionFailure, PredictionInput,
                             get_predictor, resolve_prediction)
 from app.seed_strategy import AGENT_STRATEGY_ID
 from app.schemas import BetDecision
@@ -33,7 +34,7 @@ LEASE_SECONDS = 240
 HEARTBEAT_SECONDS = 15
 GAME_SEARCH_LIMIT = 3
 BRAVE_MONTHLY_SEARCH_LIMIT = 1000
-FAILURES = {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"}
+FAILURES = {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed", "elo_missing_rating"}
 
 
 class LostClaim(Exception):
@@ -93,15 +94,31 @@ def release(engine, claim):
 
 
 def encode_input(value):
-    return dict(game_id=str(value.game_id), home_team=value.home_team,
-                away_team=value.away_team, kickoff=value.kickoff.isoformat(),
-                selections=[s.model_dump(mode="json") for s in value.selections])
+    result = dict(game_id=str(value.game_id), home_team=value.home_team,
+                  away_team=value.away_team, kickoff=value.kickoff.isoformat(),
+                  selections=[s.model_dump(mode="json") for s in value.selections])
+    if value.elo is not None:
+        game = value.elo
+        result["elo"] = dict(home_id=str(game.home_id) if game.home_id else None,
+                             away_id=str(game.away_id) if game.away_id else None,
+                             season=game.season, neutral_site=game.neutral_site)
+    return result
 
 
 def decode_input(value):
+    game = value.get("elo")
+    elo = EloGameContext(UUID(game["home_id"]) if game["home_id"] else None,
+                         UUID(game["away_id"]) if game["away_id"] else None,
+                         game["season"], game["neutral_site"]) if game is not None else None
     return PredictionInput(UUID(value["game_id"]), value["home_team"], value["away_team"],
                            datetime.fromisoformat(value["kickoff"]),
-                           tuple(BetDecision.model_validate(s) for s in value["selections"]))
+                           tuple(BetDecision.model_validate(s) for s in value["selections"]), elo)
+
+
+def prediction_input(game, candidates, kind):
+    elo = (EloGameContext(game.home_team_id, game.away_team_id, game.season, game.neutral_site)
+           if kind == "elo" else None)
+    return PredictionInput(game.id, game.home_team, game.away_team, game.start_time, tuple(candidates), elo)
 
 
 def reserve_monthly_search(daily_usage, today):
@@ -256,8 +273,8 @@ def begin_attempt(engine, claim, *, monitor_attributes=None):
             if skip:
                 row.state, row.skip_reason = "skipped", skip.reason
                 continue
-            value = PredictionInput(game.id, game.home_team, game.away_team,
-                                    game.start_time, tuple(candidates))
+            strategy = session.get(Strategy, run.strategy_id)
+            value = prediction_input(game, candidates, strategy.type)
             row.attempts += 1
             if row.attempts > 1:
                 emit("prediction_retry", "Prediction retry started", run_id=str(run.id),
@@ -266,7 +283,6 @@ def begin_attempt(engine, claim, *, monitor_attributes=None):
             row.state = "analysing"
             row.prediction_input = encode_input(value)
             row.validated_prediction = None
-            strategy = session.get(Strategy, run.strategy_id)
             if monitor_attributes is not None:
                 monitor_attributes.update(run_id=str(run.id), game_id=str(row.game_id),
                     strategy_version=str(run.strategy_version_id) if run.strategy_version_id else None,
@@ -284,7 +300,7 @@ def save_attempt(engine, claim, row_id, *, prediction=None, failure=None, detail
             raise LostClaim()
         if failure is not None:
             reason = failure if failure in FAILURES else "agent_unavailable"
-            row.state = "retrying" if row.attempts < 2 else "skipped"
+            row.state = "retrying" if row.attempts < 2 and reason != "elo_missing_rating" else "skipped"
             row.skip_reason = reason if row.state == "skipped" else None
             emit("prediction_failed", "Prediction attempt failed", run_id=str(claim.run_id),
                  game_id=str(row.game_id), attempt=row.attempts, reason=reason, next_state=row.state,
@@ -329,6 +345,7 @@ def finalize(engine, claim):
             set_committed_value(game, "markets", [m for m in markets if m.game_id == game.id])
         by_id = {g.id: g for g in games}
         decisions, forecasts, retry = [], [], False
+        kind = session.get(Strategy, run.strategy_id).type
         config = execution_config(session, run)
         for row in rows:
             if row.state == "skipped":
@@ -338,8 +355,7 @@ def finalize(engine, claim):
             if skip:
                 row.state, row.skip_reason = "skipped", skip.reason
                 continue
-            fresh = PredictionInput(game.id, game.home_team, game.away_team,
-                                    game.start_time, tuple(candidates))
+            fresh = prediction_input(game, candidates, kind)
             if encode_input(fresh) != row.prediction_input:
                 row.validated_prediction = None
                 if row.attempts < 2:
@@ -354,7 +370,6 @@ def finalize(engine, claim):
             decision = BetDecision.model_validate(row.validated_prediction)
             # Revalidate staged decisions against the captured selection envelope.
             # Agent confidence remains required; historical Random nulls stay null.
-            kind = session.get(Strategy, run.strategy_id).type
             prediction = (AgentDecision if kind == "agent" else Prediction).model_validate(
                 dict(selection_id=decision.selection_id, reasoning=decision.reasoning,
                      confidence=decision.confidence))
@@ -376,10 +391,11 @@ def finalize(engine, claim):
             forecast = SavedPrediction(id=uuid4(), run_game_id=row.id,
                 execution_attempt_id=uuid5(row.id, str(row.attempts)),
                 disposition="accepted" if accepted else "abstained",
-                effective_model=config.get("model"),
+                effective_model=config.get("code_version") if kind == "elo" else config.get("model"),
                 prompt_assembly_revision=config.get("prompt_assembly_revision"),
-                probability_contract_revision=config.get("probability_contract_revision",
-                    "legacy-spread-v1" if decision.confidence is not None else None),
+                probability_contract_revision=("decisive-spread-v1" if kind == "elo"
+                    else config.get("probability_contract_revision",
+                                    "legacy-spread-v1" if decision.confidence is not None else None)),
                 selection_id=decision.selection_id, market_id=decision.market_id,
                 side=decision.side, line=decision.line, price=decision.price,
                 confidence=decision.confidence, reasoning=decision.reasoning,
@@ -487,9 +503,11 @@ async def process_claim(engine, claim, predictor_factory):
             pass
 
 
-async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None):
+async def serve(engine, predictor_factory, *, once=False, reflection_client=None, reflection_model=None,
+                historical_settings=None):
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
+    historical_job = None
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     try:
@@ -499,6 +517,17 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
             if claim is None and reflection_client is not None:
                 from app import reflections
                 reflection_claim = reflections.claim_next(engine)
+            if historical_settings is not None and (historical_job is None or historical_job.done()):
+                from app import historical_jobs, historical_sync
+
+                if historical_job is not None:
+                    await historical_job
+                    historical_job = None
+                if not once or (claim is None and reflection_claim is None):
+                    historical_claim = historical_jobs.claim_next(engine)
+                    if historical_claim is not None:
+                        historical_job = asyncio.create_task(
+                            historical_sync.process_claim(engine, historical_claim, historical_settings))
             if reflection_claim:
                 job = asyncio.create_task(reflections.process_claim(
                     engine, reflection_claim, reflection_client, reflection_model))
@@ -526,13 +555,25 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
                 finally:
                     stopping.cancel()
                     await asyncio.gather(stopping, return_exceptions=True)
+            if claim is None and reflection_claim is None and not stop.is_set():
+                await asyncio.to_thread(elo_training.work_once, engine)
             if once:
+                if historical_job is not None:
+                    stopping = asyncio.create_task(stop.wait())
+                    try:
+                        await asyncio.wait({historical_job, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                    finally:
+                        stopping.cancel()
+                        await asyncio.gather(stopping, return_exceptions=True)
                 return
             try:
                 await asyncio.wait_for(stop.wait(), timeout=1)
             except TimeoutError:
                 pass
     finally:
+        if historical_job is not None:
+            historical_job.cancel()
+            await asyncio.gather(historical_job, return_exceptions=True)
         for sig in (signal.SIGINT, signal.SIGTERM):
             loop.remove_signal_handler(sig)
 
@@ -551,11 +592,14 @@ def main():
     async def run():
         async with httpx.AsyncClient(timeout=10, trust_env=False) as http, local_model_client(settings) as client:
             def predictor(kind, config, claim):
+                if kind == "elo":
+                    return get_predictor(kind, config)
                 search = BraveSearch(http, settings.brave_search_api_key, None, recorder=SearchRecorder(engine, claim))
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 
             await serve(engine, predictor, once=args.once,
-                        reflection_client=client, reflection_model=settings.ollama_model)
+                        reflection_client=client, reflection_model=settings.ollama_model,
+                        historical_settings=settings)
     try:
         try:
             check_database(engine)

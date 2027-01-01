@@ -8,8 +8,9 @@ import asyncio
 import logging
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+from email.utils import format_datetime, parsedate_to_datetime
 from time import monotonic
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -53,10 +54,19 @@ class WeekWindow:
 def current_week(now: datetime) -> WeekWindow:
     local = aware(now).astimezone(PACIFIC)
     monday = local.date() - timedelta(days=local.weekday())
+    return pacific_days(monday, monday + timedelta(days=7))
+
+
+def pacific_days(first: date, end: date) -> WeekWindow:
     return WeekWindow(
-        datetime.combine(monday, time.min, PACIFIC).astimezone(UTC),
-        datetime.combine(monday + timedelta(days=7), time.min, PACIFIC).astimezone(UTC),
+        datetime.combine(first, time.min, PACIFIC).astimezone(UTC),
+        datetime.combine(end, time.min, PACIFIC).astimezone(UTC),
     )
+
+
+def next_seven_days(now: datetime) -> WeekWindow:
+    today = aware(now).astimezone(PACIFIC).date()
+    return pacific_days(today, today + timedelta(days=7))
 
 
 @dataclass(frozen=True)
@@ -91,10 +101,52 @@ class ProviderError(Exception):
         super().__init__(reason)
 
 
+def quota_count(value):
+    if isinstance(value, str) and len(value) <= 10 and value.isascii() and value.isdecimal():
+        value = int(value)
+    return value if type(value) is int and 0 <= value < 2**31 else None
+
+
+def retry_after_date(value):
+    if 0 < len(value) <= 64:
+        try:
+            return aware(parsedate_to_datetime(value)).astimezone(UTC)
+        except (TypeError, ValueError, OverflowError):
+            pass
+    return None
+
+
+def college_quota_metadata(headers, now, account=None):
+    metadata = {}
+    if isinstance(account, dict):
+        for source, target in (("usedCalls", "used"), ("remainingCalls", "remaining"),
+                               ("monthlyAllowance", "allowance"), ("monthlyLimit", "allowance")):
+            value = quota_count(account.get(source))
+            if value is not None and (value or target != "allowance"):
+                metadata[target] = value
+        reset = account.get("resetAt") or account.get("resetDate")
+        if isinstance(reset, str) and len(reset) <= 64:
+            try:
+                metadata["resets_at"] = aware(datetime.fromisoformat(reset))
+            except ValueError:
+                pass
+    remaining = quota_count(headers.get("x-calllimit-remaining"))
+    if remaining is not None:
+        metadata["remaining"] = min(remaining, metadata.get("remaining", remaining))
+    retry = headers.get("retry-after")
+    if retry is not None:
+        seconds = quota_count(retry)
+        if seconds is not None:
+            metadata["retry_at"] = now + timedelta(seconds=seconds)
+        elif (retry_at := retry_after_date(retry)) is not None:
+            metadata["retry_at"] = retry_at
+    return metadata
+
+
 class _CredentialFilter(logging.Filter):
     def filter(self, record):
         message = record.getMessage()
-        message = re.sub(r"(?i)(apiKey=)[^&\s\"']+", r"\1[REDACTED]", message)
+        message = re.sub(r"(?i)((?:apiKey|cursor)=)[^&\s\"']+", r"\1[REDACTED]", message)
         message = re.sub(r"(?i)(Bearer\s+)[^\s\"']+", r"\1[REDACTED]", message)
         record.msg, record.args = message, ()
         return True
@@ -112,10 +164,10 @@ class ProviderClients:
     is owned by the later persistence/service layer, never by startup/read code.
     """
 
-    def __init__(self, settings: Settings, *, transport=None, clock=monotonic):
+    def __init__(self, settings: Settings, *, transport=None, clock=monotonic, deadline=REFRESH_SECONDS):
         self._settings = settings
         self._clock = clock
-        self._expires = clock() + REFRESH_SECONDS
+        self._expires = clock() + deadline if deadline is not None else None
         self._client = httpx.AsyncClient(
             transport=transport or httpx.AsyncHTTPTransport(retries=0),
             follow_redirects=False, trust_env=False, timeout=10,
@@ -132,28 +184,40 @@ class ProviderClients:
         return bool(self._settings.cfbd_api_key.get_secret_value().strip())
 
     @property
+    def cbbd_configured(self):
+        return bool(self._settings.cbbd_api_key.get_secret_value().strip())
+
+    @property
+    def college_refresh_reserve_calls(self):
+        return self._settings.college_refresh_reserve_calls
+
+    @property
     def odds_configured(self):
         return bool(self._settings.odds_api_key.get_secret_value().strip())
 
-    async def _get(self, provider: str, path: str, params: dict):
-        key = (self._settings.cfbd_api_key if provider == "cfbd"
-               else self._settings.odds_api_key).get_secret_value()
-        if not key.strip():
+    async def _get(self, provider: str, path: str, params: dict, *, before_request=None):
+        host, secret = {
+            "cfbd": ("https://api.collegefootballdata.com", self._settings.cfbd_api_key),
+            "cbbd": ("https://api.collegebasketballdata.com", self._settings.cbbd_api_key),
+            "odds": ("https://api.the-odds-api.com", self._settings.odds_api_key),
+        }[provider]
+        key = secret.get_secret_value().strip()
+        if not key:
             raise ProviderError("configuration_error")
-        remaining = self._expires - self._clock()
+        remaining = self._expires - self._clock() if self._expires is not None else 10
         if remaining <= 0:
             raise ProviderError("deadline_exceeded")
         headers = {}
         params = dict(params)
-        if provider == "cfbd":
-            host = "https://api.collegefootballdata.com"
-            headers["Authorization"] = f"Bearer {key}"
-        else:
-            host = "https://api.the-odds-api.com"
+        if provider == "odds":
             params["apiKey"] = key
+        else:
+            headers["Authorization"] = f"Bearer {key}"
         reason = None
         status = None
         quota = {}
+        if before_request is not None:
+            before_request()
         try:
             async with asyncio.timeout(remaining):
                 response = await self._client.get(
@@ -163,14 +227,26 @@ class ProviderClients:
                 status = response.status_code
                 # Error responses can carry authoritative spending and throttle
                 # metadata too. Retain only these headers, never the response.
-                quota = {name: response.headers[name] for name in (
-                    "x-requests-remaining", "x-requests-used", "x-requests-last",
-                    "retry-after",
-                ) if name in response.headers}
+                if provider == "odds":
+                    quota = {name: response.headers[name] for name in (
+                        "x-requests-remaining", "x-requests-used", "x-requests-last", "retry-after",
+                    ) if name in response.headers}
+                else:
+                    names = ("x-calllimit-remaining",)
+                    if provider == "cfbd":
+                        names += ("x-requests-remaining", "x-requests-used", "x-requests-last")
+                    for name in names:
+                        if (count := quota_count(response.headers.get(name))) is not None:
+                            quota[name] = str(count)
+                    retry = response.headers.get("retry-after", "")
+                    if (seconds := quota_count(retry)) is not None:
+                        quota["retry-after"] = str(seconds)
+                    elif (retry_at := retry_after_date(retry)) is not None:
+                        quota["retry-after"] = format_datetime(retry_at, usegmt=True)
                 if status in {401, 403}:
                     reason = "configuration_error"
                 elif status == 429:
-                    reason = "provider_rate_limit"
+                    reason = "provider_budget" if quota.get("x-calllimit-remaining") == "0" else "provider_rate_limit"
                 elif not 200 <= status < 300:
                     reason = "provider_failure"
                 else:
@@ -179,6 +255,9 @@ class ProviderClients:
             reason = "provider_failure"
         # Raise outside the handler so chained transport exceptions cannot leak keys.
         raise ProviderError(reason, status, quota=quota)
+
+    async def cbbd_get(self, path, params, *, before_request):
+        return await self._get("cbbd", path, params, before_request=before_request)
 
     async def calendar(self, season: int):
         rows, quota = await self._get("cfbd", "/calendar", {"year": season})

@@ -124,7 +124,8 @@ for (const width of [375, 1280]) test(`basketball execution reopens immutable re
   await expect(progress).toContainText('1 / 3 games completed')
   await expect(page.getByRole('button', { name: 'Settle completed games' })).toBeDisabled()
   await page.getByRole('link', { name: 'All Runs' }).click()
-  await expect(page.getByRole('main')).toContainText('Execution: running')
+  const historyRow = page.getByRole('row', { name: /Basketball saved Run/ })
+  await expect(historyRow.getByRole('cell', { name: 'running', exact: true })).toBeVisible()
   await page.getByRole('link', { name: 'Basketball saved Run', exact: true }).click()
   await expect(progress).toContainText('1 / 3 games completed')
   await page.reload()
@@ -157,7 +158,7 @@ for (const width of [375, 1280]) test(`basketball execution reopens immutable re
   // Simulate a later publication elsewhere; reopening must use the saved snapshot.
   latest = 3
   await page.getByRole('link', { name: 'All Runs' }).click()
-  await expect(page.getByText('Version: v1 — Basketball configuration 1', { exact: true })).toBeVisible()
+  await expect(historyRow.getByRole('cell', { name: /BasketballExpert v1$/ })).toBeVisible()
   await page.getByRole('link', { name: 'Basketball saved Run', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Run summary' })).toContainText('v1 — Basketball configuration 1')
   await expect(saved).toContainText('basketball-original')

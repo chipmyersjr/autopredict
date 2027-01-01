@@ -188,6 +188,9 @@ test('saved reasoning, nulls, exact quote strings and every skip survive client 
     return { bets: await api.getRunBets(runId, new AbortController().signal), labels: api.skipReasonLabels }
   }, runId)
   expect(result.bets).toEqual(bets)
-  expect(Object.keys(result.labels)).toEqual(['game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed'])
+  expect(Object.keys(result.labels)).toEqual([
+    'game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable',
+    'research_failed', 'invalid_agent_decision', 'quote_changed', 'elo_missing_rating',
+  ])
   expect(Object.values(result.labels).every(label => typeof label === 'string' && label.length > 0)).toBe(true)
 })

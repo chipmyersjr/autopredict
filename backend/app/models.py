@@ -1,10 +1,10 @@
 """Canonical games and spreads; schema changes are managed by Alembic."""
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String, Text, Uuid, event, func, text, true
+from sqlalchemy import BigInteger, Boolean, UniqueConstraint, CheckConstraint, Date, DateTime, ForeignKey, ForeignKeyConstraint, Identity, Index, Integer, Numeric, String, Text, Uuid, event, func, text, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.dialects.postgresql import JSONB
 
@@ -27,6 +27,15 @@ class Game(Timestamps, Base):
         CheckConstraint("status IN ('scheduled', 'in_progress', 'completed', 'canceled')", name="ck_games_status"),
         CheckConstraint("home_score >= 0", name="ck_games_home_score"),
         CheckConstraint("away_score >= 0", name="ck_games_away_score"),
+        CheckConstraint("(date_precision = 'exact' AND start_time IS NOT NULL) OR "
+                        "(date_precision = 'day' AND start_time IS NULL AND game_date IS NOT NULL)",
+                        name="ck_games_date_precision"),
+        CheckConstraint("home_team_id <> away_team_id", name="ck_games_distinct_teams"),
+        ForeignKeyConstraint(["home_team_id", "league"], ["teams.id", "teams.league"],
+                             name="fk_games_home_team_league", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["away_team_id", "league"], ["teams.id", "teams.league"],
+                             name="fk_games_away_team_league", ondelete="RESTRICT"),
+        Index("ix_games_canonical_match", "league", "season", "home_team_id", "away_team_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -35,7 +44,12 @@ class Game(Timestamps, Base):
     week: Mapped[int | None] = mapped_column(Integer)
     home_team: Mapped[str] = mapped_column(String(255))
     away_team: Mapped[str] = mapped_column(String(255))
-    start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    start_time: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    game_date: Mapped[date | None] = mapped_column(Date)
+    date_precision: Mapped[str] = mapped_column(String(8), server_default="exact")
+    home_team_id: Mapped[UUID | None] = mapped_column(Uuid)
+    away_team_id: Mapped[UUID | None] = mapped_column(Uuid)
+    neutral_site: Mapped[bool | None] = mapped_column(Boolean)
     status: Mapped[str] = mapped_column(String(50))
     home_score: Mapped[int | None] = mapped_column(Integer)
     away_score: Mapped[int | None] = mapped_column(Integer)
@@ -82,9 +96,10 @@ class Strategy(Timestamps, Base):
     brave_daily_usage: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     __tablename__ = "strategies"
     __table_args__ = (
-        CheckConstraint("type IN ('random', 'agent')", name="ck_strategies_type"),
+        CheckConstraint("type IN ('random', 'agent', 'elo')", name="ck_strategies_type"),
         CheckConstraint("length(trim(name)) > 0", name="ck_strategies_name"),
-        CheckConstraint("(type = 'random' AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
+        CheckConstraint("(type IN ('random', 'elo') AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
+        Index("uq_strategies_elo", "type", unique=True, postgresql_where=text("type = 'elo'")),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -121,6 +136,47 @@ class StrategyVersion(Timestamps, Base):
     config: Mapped[dict] = mapped_column(JSONB)
     parent_version_id: Mapped[UUID | None] = mapped_column(Uuid)
     reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
+
+
+class EloTrainingJob(Timestamps, Base):
+    __tablename__ = "elo_training_jobs"
+    __table_args__ = (
+        UniqueConstraint("strategy_id", "id", name="uq_elo_training_jobs_pair"),
+        ForeignKeyConstraint(["strategy_id", "version_id"], ["strategy_versions.strategy_id", "strategy_versions.id"],
+                             name="fk_elo_training_version"),
+        Index("uq_elo_training_active", "strategy_id", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
+        CheckConstraint("league = 'ncaab'", name="ck_elo_training_league"),
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_elo_training_status"),
+        CheckConstraint("(status = 'running') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)",
+                        name="ck_elo_training_owner"),
+        CheckConstraint("(status = 'completed') = (version_id IS NOT NULL)", name="ck_elo_training_version"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    strategy_id: Mapped[UUID] = mapped_column(ForeignKey("strategies.id", ondelete="RESTRICT"))
+    league: Mapped[str] = mapped_column(String(16))
+    settings: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(16), server_default="queued")
+    snapshot: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True), deferred=True)
+    owner_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    version_id: Mapped[UUID | None] = mapped_column(Uuid)
+    error: Mapped[str | None] = mapped_column(String(64))
+
+
+class EloTrainingRequest(Base):
+    __tablename__ = "elo_training_requests"
+    __table_args__ = (
+        ForeignKeyConstraint(["strategy_id", "job_id"], ["elo_training_jobs.strategy_id", "elo_training_jobs.id"],
+                             name="fk_elo_training_request_job", ondelete="CASCADE"),
+    )
+
+    strategy_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    job_id: Mapped[UUID] = mapped_column(Uuid)
 
 
 class Reflection(Timestamps, Base):
@@ -246,7 +302,9 @@ class RunGame(Timestamps, Base):
         UniqueConstraint("run_id", "game_id", name="uq_run_games_game"),
         UniqueConstraint("run_id", "position", name="uq_run_games_position"),
         CheckConstraint("position >= 0", name="ck_run_games_position"),
-        CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed')", name="ck_run_games_skip"),
+        CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', "
+                        "'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed', "
+                        "'elo_missing_rating')", name="ck_run_games_skip"),
         CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),
@@ -486,9 +544,12 @@ class ProviderCallReservation(Timestamps, Base):
         CheckConstraint("estimated_cost >= 0 AND (actual_cost IS NULL OR actual_cost >= 0)", name="ck_provider_call_cost"),
         CheckConstraint("status IN ('reserved', 'dispatched', 'succeeded', 'failed', 'unknown', 'released')", name="ck_provider_call_status"),
         CheckConstraint("http_status IS NULL OR http_status BETWEEN 100 AND 599", name="ck_provider_call_http"),
+        CheckConstraint("num_nonnulls(run_id, historical_run_id) = 1", name="ck_provider_call_owner"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    historical_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("historical_sync_runs.id", name="fk_provider_call_historical_run", ondelete="RESTRICT"), index=True)
     quota_period_id: Mapped[UUID] = mapped_column(ForeignKey("provider_quota_periods.id", ondelete="RESTRICT"), index=True)
     # Endpoint label only, never a URL containing an API key.
     endpoint: Mapped[str] = mapped_column(String(64))
@@ -538,7 +599,7 @@ class ProviderGameLink(Timestamps, Base):
         CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_provider_game_links_league"),
         ForeignKeyConstraint(["game_id", "league"], ["games.id", "games.league"],
                              name="fk_provider_game_links_game_league", ondelete="RESTRICT"),
-        CheckConstraint("provider IN ('cfbd', 'odds')", name="ck_provider_game_provider"),
+        CheckConstraint("provider IN ('cfbd', 'odds', 'espn', 'cbbd')", name="ck_provider_game_provider"),
         CheckConstraint("length(trim(external_id)) > 0", name="ck_provider_game_external_id"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -555,6 +616,7 @@ class ProviderGameLink(Timestamps, Base):
     away_classification: Mapped[str | None] = mapped_column(String(32))
     source_state: Mapped[str | None] = mapped_column(String(64))
     source_kickoff: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    source_game_date: Mapped[date | None] = mapped_column(Date)
     neutral_site: Mapped[bool | None] = mapped_column(Boolean)
     source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -593,10 +655,18 @@ class GameResultChange(Timestamps, Base):
     __table_args__ = (
         CheckConstraint("old_home_score >= 0 AND old_away_score >= 0 AND new_home_score >= 0 AND new_away_score >= 0", name="ck_result_change_scores"),
         CheckConstraint("new_status != 'completed' OR (new_home_score IS NOT NULL AND new_away_score IS NOT NULL)", name="ck_result_change_final"),
+        CheckConstraint("num_nonnulls(run_id, historical_sync_run_id) = 1", name="ck_result_change_provenance"),
+        CheckConstraint("historical_sync_run_id IS NULL OR provider_game_link_id IS NOT NULL",
+                        name="ck_result_change_historical_source"),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), index=True)
-    run_id: Mapped[UUID] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    run_id: Mapped[UUID | None] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    historical_sync_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("historical_sync_runs.id", ondelete="RESTRICT", name="fk_result_change_historical_run"),
+        index=True)
+    provider_game_link_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("provider_game_links.id", ondelete="RESTRICT", name="fk_result_change_provider_game_link"))
     old_status: Mapped[str] = mapped_column(String(50))
     new_status: Mapped[str] = mapped_column(String(50))
     old_home_score: Mapped[int | None] = mapped_column(Integer)
@@ -606,3 +676,260 @@ class GameResultChange(Timestamps, Base):
     source_state: Mapped[str] = mapped_column(String(64))
     source_timestamp: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Team(Timestamps, Base):
+    __tablename__ = "teams"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_teams_league"),
+        UniqueConstraint("id", "league", name="uq_teams_id_league"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(255))
+
+
+class Player(Timestamps, Base):
+    __tablename__ = "players"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_players_league"),
+        UniqueConstraint("id", "league", name="uq_players_id_league"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(255))
+
+
+class ProviderTeamLink(Timestamps, Base):
+    __tablename__ = "provider_team_links"
+    __table_args__ = (
+        UniqueConstraint("provider", "league", "external_id", name="uq_provider_team_identity"),
+        ForeignKeyConstraint(["team_id", "league"], ["teams.id", "teams.league"],
+                             name="fk_provider_team_league", ondelete="RESTRICT"),
+        CheckConstraint("length(trim(external_id)) > 0", name="ck_provider_team_external_id"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    team_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    league: Mapped[str] = mapped_column(String(16))
+    external_id: Mapped[str] = mapped_column(String(255))
+
+
+class ProviderPlayerLink(Timestamps, Base):
+    __tablename__ = "provider_player_links"
+    __table_args__ = (
+        UniqueConstraint("provider", "league", "external_id", name="uq_provider_player_identity"),
+        ForeignKeyConstraint(["player_id", "league"], ["players.id", "players.league"],
+                             name="fk_provider_player_league", ondelete="RESTRICT"),
+        CheckConstraint("length(trim(external_id)) > 0", name="ck_provider_player_external_id"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    player_id: Mapped[UUID] = mapped_column(Uuid, index=True)
+    provider: Mapped[str] = mapped_column(String(16))
+    league: Mapped[str] = mapped_column(String(16))
+    external_id: Mapped[str] = mapped_column(String(255))
+
+
+class Conference(Timestamps, Base):
+    __tablename__ = "conferences"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_conferences_league"),
+        UniqueConstraint("league", "name", name="uq_conference_name"),
+        UniqueConstraint("id", "league", name="uq_conferences_id_league"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(255))
+
+
+class TeamSeason(Timestamps, Base):
+    __tablename__ = "team_seasons"
+    __table_args__ = (
+        ForeignKeyConstraint(["team_id", "league"], ["teams.id", "teams.league"],
+                             name="fk_team_season_team_league", ondelete="RESTRICT"),
+        ForeignKeyConstraint(["conference_id", "league"], ["conferences.id", "conferences.league"],
+                             name="fk_team_season_conference_league", ondelete="RESTRICT"),
+    )
+    team_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    season: Mapped[int] = mapped_column(Integer, primary_key=True)
+    league: Mapped[str] = mapped_column(String(16))
+    conference_id: Mapped[UUID | None] = mapped_column(Uuid)
+    division: Mapped[str | None] = mapped_column(String(32))
+
+
+class TeamGameStat(Timestamps, Base):
+    __tablename__ = "team_game_stats"
+    game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), primary_key=True)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"), primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    stats: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class PlayerGameStat(Timestamps, Base):
+    __tablename__ = "player_game_stats"
+    game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), primary_key=True)
+    player_id: Mapped[UUID] = mapped_column(ForeignKey("players.id", ondelete="RESTRICT"), primary_key=True)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
+    source: Mapped[str] = mapped_column(String(32))
+    stats: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    available_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class TeamSnapshot(Timestamps, Base):
+    __tablename__ = "team_snapshots"
+    __table_args__ = (UniqueConstraint("team_id", "season", "kind", "source", "source_period",
+                                       name="uq_team_snapshot_source_period"),)
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    team_id: Mapped[UUID] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
+    season: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(64))
+    source: Mapped[str] = mapped_column(String(32))
+    source_period: Mapped[str] = mapped_column(String(128))
+    as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class HistoricalRecord(Timestamps, Base):
+    __tablename__ = "historical_records"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_historical_records_league"),
+        UniqueConstraint("league", "dataset", "provider", "source_key", name="uq_historical_record_source"),
+        Index("ix_historical_records_league_season", "league", "season"),
+        Index("ix_historical_team_crosswalk_season", "season",
+              postgresql_where=text("dataset='team_crosswalk' AND provider='hoopr'")),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    game_id: Mapped[UUID | None] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"))
+    team_id: Mapped[UUID | None] = mapped_column(ForeignKey("teams.id", ondelete="RESTRICT"))
+    player_id: Mapped[UUID | None] = mapped_column(ForeignKey("players.id", ondelete="RESTRICT"))
+    dataset: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(32))
+    source_key: Mapped[str] = mapped_column(String(255))
+    season: Mapped[int] = mapped_column(Integer)
+    as_of: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class HistoricalLine(Timestamps, Base):
+    __tablename__ = "historical_lines"
+    __table_args__ = (
+        UniqueConstraint("game_id", "provider", "book", "line_kind", "content_hash",
+                         name="uq_historical_line_content"),
+        CheckConstraint("line_kind IN ('opening', 'reported', 'closing')", name="ck_historical_line_kind"),
+        CheckConstraint("home_price > 1 AND away_price > 1", name="ck_historical_line_prices"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    game_id: Mapped[UUID] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"))
+    provider: Mapped[str] = mapped_column(String(32))
+    book: Mapped[str] = mapped_column(String(128))
+    line_kind: Mapped[str] = mapped_column(String(16))
+    home_spread: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    home_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    away_price: Mapped[Decimal | None] = mapped_column(Numeric(10, 4))
+    known_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSONB)
+
+
+class HistoricalSyncRun(Timestamps, Base):
+    __tablename__ = "historical_sync_runs"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_historical_sync_runs_league"),
+        UniqueConstraint("league", "request_id", name="uq_historical_sync_request"),
+        Index("ix_historical_sync_active_league", "league", unique=True,
+              postgresql_where=text("status IN ('queued', 'running')")),
+        CheckConstraint("status IN ('queued', 'running', 'complete', 'partial', 'quota_paused', 'failed', 'canceled')",
+                        name="ck_historical_sync_run_status"),
+        CheckConstraint("generation >= 0", name="ck_historical_sync_run_generation"),
+        CheckConstraint("(status = 'running' AND generation > 0 AND owner_token IS NOT NULL AND lease_expires_at IS NOT NULL) OR "
+                        "(status <> 'running' AND owner_token IS NULL AND lease_expires_at IS NULL)",
+                        name="ck_historical_sync_run_lease"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    request_id: Mapped[UUID] = mapped_column(Uuid)
+    status: Mapped[str] = mapped_column(String(20), server_default="queued")
+    generation: Mapped[int] = mapped_column(BigInteger, server_default="0")
+    owner_token: Mapped[UUID | None] = mapped_column(Uuid)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    counts: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    error: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class HistoricalSyncPartition(Timestamps, Base):
+    __tablename__ = "historical_sync_partitions"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_historical_sync_partitions_league"),
+        UniqueConstraint("league", "source", "dataset", "season", "slice_key", name="uq_historical_sync_partition"),
+        CheckConstraint("status IN ('pending', 'running', 'complete', 'partial', 'quota_paused', 'failed', 'canceled')",
+                        name="ck_historical_sync_partition_status"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    source: Mapped[str] = mapped_column(String(32))
+    dataset: Mapped[str] = mapped_column(String(64))
+    season: Mapped[int] = mapped_column(Integer)
+    slice_key: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    asset_hash: Mapped[str | None] = mapped_column(String(64))
+    etag: Mapped[str | None] = mapped_column(Text)
+    last_modified: Mapped[str | None] = mapped_column(Text)
+    counts: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    gaps: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    error: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("historical_sync_runs.id", ondelete="RESTRICT"), index=True)
+
+
+class HistoricalSyncRequest(Base):
+    __tablename__ = "historical_sync_requests"
+    league: Mapped[str] = mapped_column(String(16), primary_key=True)
+    request_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("historical_sync_runs.id", ondelete="CASCADE"))
+
+
+class HistoricalSyncWork(Timestamps, Base):
+    __tablename__ = "historical_sync_work"
+    run_id: Mapped[UUID] = mapped_column(ForeignKey("historical_sync_runs.id", ondelete="CASCADE"), primary_key=True)
+    position: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(32))
+    dataset: Mapped[str] = mapped_column(String(64))
+    season: Mapped[int | None] = mapped_column(Integer)
+    slice_key: Mapped[str] = mapped_column(String(255))
+    spec: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str] = mapped_column(String(20), server_default="pending")
+    counts: Mapped[dict] = mapped_column(JSONB, server_default="{}")
+    error: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+    checkpoint: Mapped[dict | None] = mapped_column(JSONB(none_as_null=True))
+
+
+class HistoricalConflict(Timestamps, Base):
+    __tablename__ = "historical_conflicts"
+    __table_args__ = (
+        CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_historical_conflicts_league"),
+        UniqueConstraint("league", "provider", "external_id", "reason", "content_hash",
+                         name="uq_historical_conflict_evidence"),
+    )
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
+    league: Mapped[str] = mapped_column(String(16))
+    provider: Mapped[str] = mapped_column(String(16))
+    external_id: Mapped[str] = mapped_column(String(128))
+    game_id: Mapped[UUID | None] = mapped_column(ForeignKey("games.id", ondelete="RESTRICT"), index=True)
+    sync_run_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("historical_sync_runs.id", ondelete="RESTRICT"), index=True)
+    refresh_run_id: Mapped[UUID | None] = mapped_column(ForeignKey("refresh_runs.id", ondelete="RESTRICT"), index=True)
+    reason: Mapped[str] = mapped_column(String(64))
+    evidence: Mapped[dict] = mapped_column(JSONB)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolution: Mapped[str | None] = mapped_column(Text)

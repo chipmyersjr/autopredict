@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { getConfigurations, getStrategies, getStrategyVersions, promptSections, saveStrategyVersion, VersionSaveError } from '../api/strategies'
 import type { AgentConfig, Strategy, StrategyVersion } from '../api/strategies'
+import type { League } from '../api/league'
 import VersionComparison from '../components/VersionComparison'
 import Reflections from '../components/Reflections'
+import EloManager from '../components/EloManager'
 
 function QualityCards({ evaluation }: { evaluation?: StrategyVersion['evaluation'] }) {
   const forecasts = evaluation?.all_forecasts
@@ -15,7 +17,7 @@ function QualityCards({ evaluation }: { evaluation?: StrategyVersion['evaluation
   }).map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
 }
 
-export default function StrategiesPage() {
+export default function StrategiesPage({ league }: { league: League }) {
   const [strategies, setStrategies] = useState<Strategy[]>([])
   const [selected, setSelected] = useState('')
   const [attempt, setAttempt] = useState(0)
@@ -39,7 +41,8 @@ export default function StrategiesPage() {
       <select id="managed-strategy" value={selected} onChange={e => { if (!dirty.current || window.confirm('Discard the unsaved configuration draft?')) { dirty.current = false; setSelected(e.target.value); setView('configuration') } }}><option value="">Choose a strategy</option>{strategies.map(s => <option key={s.id} value={s.id}>{s.name}{s.is_active ? '' : ' (inactive)'}</option>)}</select>
     </>}
     {strategy && <>{strategy.description && <p>{strategy.description}</p>}<nav className="workspace-tabs" aria-label="Strategy views">{['configuration', 'history', ...(strategy.type === 'agent' ? ['reflections'] : [])].map(tab => <button key={tab} aria-pressed={view === tab} onClick={() => setView(tab)}>{{configuration:'Configuration',history:'Version History',reflections:'Reflections'}[tab]}</button>)}</nav>
-      <div hidden={view === 'reflections'}><VersionEditor key={strategy.id} strategy={strategy} publication={publication} view={view} openDraft={() => setView('configuration')} dirty={dirty} /></div>
+      {strategy.type === 'elo' ? <EloManager key={strategy.id} strategy={strategy} league={league} showHistory={view === 'history'} />
+        : <div hidden={view === 'reflections'}><VersionEditor key={strategy.id} strategy={strategy} publication={publication} view={view} openDraft={() => setView('configuration')} dirty={dirty} /></div>}
       {view === 'reflections' && <Reflections key={strategy.id} strategy={strategy} onPublished={() => setPublication(n => n + 1)} />}</>}
   </main>
 }

@@ -38,4 +38,7 @@ test('cutoff, invalid pairs and inactive quotes disable selection', async ({ pag
   await chooseGames(page); await expect(page.getByRole('checkbox')).toHaveCount(3)
   for (const box of await page.getByRole('checkbox').all()) await expect(box).toBeDisabled()
   await expect(page.getByText('Kickoff reached', { exact: true })).toBeVisible()
+  await expect(page.getByText('No spread available', { exact: true })).toHaveCount(3)
+  await expect(page.getByRole('button', { name: 'Select All eligible games' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Continue to Finalize' })).toBeDisabled()
 })

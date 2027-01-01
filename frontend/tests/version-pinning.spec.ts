@@ -107,7 +107,8 @@ for (const legacy of [false, true]) test(`history and reopened detail use ${lega
   await page.route(`**/api/runs/${runId}/execution`, r => r.fulfill({ status: 503 }))
   await page.goto('/#/runs')
   const label = legacy ? 'Legacy / unknown' : 'v1 — Configuration 1'
-  await expect(page.getByText(`Version: ${label}`, { exact: true })).toBeVisible()
+  const historyRow = page.getByRole('row', { name: /Pinned simulation/ })
+  await expect(historyRow.getByRole('cell', { name: legacy ? /Legacy \/ unknown$/ : /v1$/ })).toBeVisible()
   await page.getByRole('link', { name: 'Pinned simulation' }).click()
   await expect(page.getByRole('region', { name: 'Run summary' })).toContainText(label)
   await page.reload()

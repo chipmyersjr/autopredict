@@ -1,0 +1,340 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AutoPredict · Design 12 — Historical Data Foundation & Score-Aware Elo</title><style>
+:root{color-scheme:dark;--bg:#101318;--panel:#191e27;--panel2:#202733;--border:#344052;--text:#edf1f7;--muted:#a4b0c3;--accent:#7cb5ff;--green:#72d3ad;--amber:#f0c078}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:1140px;margin:auto;padding:44px 30px 80px}header{padding:25px 0 30px;border-bottom:1px solid var(--border)}h1{font-size:clamp(32px,5vw,49px);line-height:1.12;letter-spacing:-1.7px;margin:13px 0}h2{font-size:24px;letter-spacing:-.5px;margin:0 0 12px}h3{font-size:17px;margin:18px 0 6px}p{margin:8px 0 13px}a{color:var(--accent)}.eyebrow{font-size:12px;letter-spacing:1.7px;font-weight:700;color:var(--accent);text-transform:uppercase}.muted,small{color:var(--muted)}.lead{font-size:18px;color:#c3cddd;max-width:850px}.nav{display:flex;gap:14px;flex-wrap:wrap;margin:20px 0 0;font-size:13px}.nav a{text-decoration:none}section{margin-top:34px;scroll-margin-top:16px}.card,.mock{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:18px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.metric{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:13px}.metric strong{display:block;font-size:22px;letter-spacing:-.6px}.metric small{font-size:12px}.tablewrap{overflow-x:auto;border:1px solid var(--border);border-radius:9px}table{border-collapse:collapse;width:100%;font-size:13px;min-width:560px}th,td{text-align:left;padding:11px 12px;vertical-align:top;border-bottom:1px solid var(--border)}th{background:var(--panel2);font-size:12px;color:#bac8dc}tr:last-child td{border:0}code{color:#a9cafa;font: .92em ui-monospace,SFMono-Regular,monospace}ul,ol{padding-left:22px;margin:8px 0}li{margin:5px 0}.callout{border-left:3px solid var(--accent);padding:8px 15px;background:#192333;margin:14px 0}.flow{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.step{flex:1 1 130px;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:12px}.step b{display:block}.arrow{align-self:center;color:var(--muted)}.mock{padding:0;overflow:hidden}.mocktop{display:flex;justify-content:space-between;align-items:center;background:#141923;padding:13px 17px;border-bottom:1px solid var(--border);gap:12px}.app{display:grid;grid-template-columns:155px 1fr;min-height:320px}.side{padding:14px;background:#141923;border-right:1px solid var(--border);font-size:13px}.side div{padding:8px 10px;color:var(--muted);margin-bottom:3px}.side .active{background:#24354c;border-radius:6px;color:#e0ecff}.screen{padding:20px;min-width:0}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.btn,.select{display:inline-block;padding:8px 13px;border-radius:7px;font-size:13px;border:1px solid #4a6590;background:#294e80;color:white;font-weight:600;white-space:nowrap}.select{background:#222b39;border-color:var(--border);font-weight:400}.progress{height:8px;border-radius:6px;background:#303b4b;overflow:hidden;margin:10px 0}.progress span{display:block;height:100%;background:#75aaf1;border-radius:6px}.status{color:var(--green)}.warn{color:var(--amber)}.erd{overflow-x:auto;background:#111923;border:1px solid var(--border);border-radius:10px;padding:12px}.erd svg{display:block;width:100%;min-width:850px;height:auto}.formula{font:14px/1.8 ui-monospace,SFMono-Regular,monospace;background:#121822;border:1px solid var(--border);border-radius:8px;padding:14px;overflow-x:auto;white-space:pre-wrap}.caption{font-size:12px;color:var(--muted);margin:8px 0 16px}.phase{border-top:1px solid var(--border);padding:13px 0}.phase:first-child{border:0}.phase b{color:var(--accent)}footer{margin-top:35px;border-top:1px solid var(--border);padding-top:15px;color:var(--muted);font-size:13px}@media(max-width:720px){main{padding:22px 15px}.grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.app{grid-template-columns:1fr}.side{display:none}.screen{padding:12px}.mocktop{font-size:12px}.arrow{display:none}}@media print{body{background:white;color:#222}main{max-width:none}.card,.tablewrap,.step{break-inside:avoid}.mock,.erd,.formula{color:#edf1f7;print-color-adjust:exact}a{color:#245e9b}}
+/* Run wizard visual reference */
+.wizard-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:18px 0 14px}.wizard-step{padding:9px 10px;border:1px solid var(--border);border-radius:7px;background:#141923;color:var(--muted);font-size:13px;text-align:center}.wizard-step.current{border-color:#5484bc;background:#24354c;color:#e8f1ff;font-weight:600}.strategy-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}.strategy-choice{position:relative;min-width:0;border:1px solid var(--border);border-radius:9px;padding:13px 12px 12px;background:#141923}.strategy-choice.picked{border-color:#7cb5ff;background:#203249;box-shadow:inset 0 0 0 1px #7cb5ff}.choice-top{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted)}.choice-radio{width:16px;height:16px;flex:0 0 16px;border:1.5px solid #69788f;border-radius:50%;display:inline-grid;place-items:center}.picked .choice-radio{border-color:#8dbfff}.picked .choice-radio:after{content:"";width:8px;height:8px;border-radius:50%;background:#8dbfff}.strategy-choice strong{display:block;margin-top:7px;overflow-wrap:anywhere}.strategy-choice small{display:block;margin-top:4px;line-height:1.4}.version-preview{padding:12px 13px;background:#141923;border:1px solid var(--border);border-radius:9px;margin:12px 0}.run-version{width:100%;display:flex;justify-content:space-between;gap:8px;margin:7px 0 12px;white-space:normal}.version-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 16px;margin-top:8px}.version-meta small,.version-meta b{display:block;overflow-wrap:anywhere}.wizard-bottom{display:flex;justify-content:flex-end;margin-top:16px}@media(max-width:720px){.strategy-choices{grid-template-columns:1fr}.wizard-step{font-size:11px;padding:7px 3px}.version-meta{grid-template-columns:1fr 1fr}}
+</style></head><body><main><header><div class="eyebrow">AutoPredict / Design 12 / Revision 5</div><h1>Historical Data Foundation<br>&amp; Score-Aware Elo Strategy</h1><p class="lead">Build one reusable basketball data foundation, fix the full-week schedule and results refresh, and validate the data with a simple versioned score-aware Elo strategy.</p><div class="metrics"><div class="metric"><small>Data cost</small><strong>$0</strong></div><div class="metric"><small>First league</small><strong>NCAAB</strong></div><div class="metric"><small>Markets</small><strong>Spread</strong></div><div class="metric"><small>Execution</small><strong>Manual</strong></div></div><nav class="nav"><a href="#scope">Scope</a><a href="#sources">Sources</a><a href="#weekly">Weekly refresh</a><a href="#schema">ERD</a><a href="#sync">Sync</a><a href="#ui">UI</a><a href="#elo">Elo</a><a href="#run-selection">Run selection</a><a href="#delivery">Delivery</a><a href="#setup">Setup tutorial</a></nav></header>
+<section id="scope"><h2>01 · Scope</h2><div class="grid"><div class="card"><h3>Historical data foundation</h3><p>One league-aware page and one manual sync action to import as much freely available history as practical into the existing PostgreSQL schema.</p></div><div class="card"><h3>Full-week basketball refresh</h3><p>Discover schedules and recover results independently of Odds API. Support a weekly manual cadence even when market lines are missing.</p></div><div class="card"><h3>Score-aware Elo Rating</h3><p>Use actual final-score margins, opponent strength and home-court advantage for a lightweight, versioned spread prediction strategy with a manual retrain action. Make it selectable in the existing Create simulated run wizard.</p></div></div><p><b>Reuse:</b> existing game IDs, league selector, refresh, run worker, predictions, settlement, quote provenance and strategy versioning. Keep Random and Agent unchanged.</p><p><b>Out of scope:</b> paid data, automated schedules or betting, Top K run selection, reusable backtesting, new markets, additional statistical models and ensembles.</p></section>
+<section id="sources"><h2>02 · Data acquisition</h2><p>Use published bulk files before quota-limited API calls. Discover the actual free coverage; import the earliest available seasons through the present, not a fixed ten-year window. Season numbers use the ending year (2027 = 2026–27).</p><div class="tablewrap"><table><thead><tr><th>Source / documented coverage</th><th>Datasets</th><th>Approach</th></tr></thead><tbody><tr><td><a href="https://github.com/sportsdataverse/hoopR-mbb-data">SportsDataverse hoopR</a><br>2003–present, variable by dataset</td><td>Schedules/results, team/player box scores, roster and player IDs, team crosswalks, standings, play-by-play and shots</td><td>Primary bulk ingest from published seasonal release files; discover assets, prefer Parquet; use conditional downloads and hash validation.</td></tr><tr><td><a href="https://api.collegebasketballdata.com/data-availability">CollegeBasketballData (CBBD)</a><br>Games from 1949; sparse early years</td><td>Results, conferences, venues, rankings, box scores (2003+), lines (2013+), recruiting, transfers, roster and reference data</td><td>Free key; primary weekly schedule and results source, plus historical enrichment and gaps. Use bounded date slices and pagination.</td></tr><tr><td><a href="https://api.collegebasketballdata.com/api/lines">CBBD lines</a><br>2013–present</td><td>Book/provider, spread, opening spread where present; other research fields</td><td>Preserve source semantics. The documented response does not include spread-side prices or guaranteed quote times; mark unknown rather than inventing -110 or closing timestamps.</td></tr><tr><td>Existing Odds API integration</td><td>Prospective paired spreads and actual prices</td><td>Keep existing spread quote, price and audit rules. No paid historical endpoint; do not rely on Odds API alone for game discovery or completed results.</td></tr></tbody></table></div><p class="caption">Sources checked December 30, 2026: <a href="https://collegebasketballdata.com/api-tiers">CBBD access tiers</a> (1,000 free calls/month shared with CFBD), <a href="https://www.collegebasketballdata.com/exporter">CSV exporter</a>, <a href="https://hoopr.sportsdataverse.org/">hoopR documentation</a>. Actual asset coverage and free access require an integration smoke test. Observe source terms and attribution; no automated website scraping or subscription bypass.</p><div class="callout"><b>Data priority:</b> identities, schedules, results, venues and lines first; then team/player statistics, rankings, rosters, recruiting, transfers, tournament seeds and detailed event data when freely available. Use common metadata/payload records for optional feeds; no bespoke importer or paid access required for every possible field.</div><p>Preserve per-game raw statistics, source and known availability timestamps. Season-end aggregates are not pregame features; later models can reconstruct point-in-time features.</p></section>
+<section id="weekly"><h2>03 · Full-week schedule &amp; results refresh</h2><div class="callout"><b>Required outcome:</b> a manual refresh discovers every available Division I game across the full week, updates final scores missed since the previous refresh, and shows upcoming games even if no spread has been published.</div><p>The <a href="https://the-odds-api.com/liveapi/guides/v4/index.html">Odds API scores endpoint</a> only returns completed games from the previous three days. It also provides upcoming odds when offered, not a guaranteed seven-day market catalog. Use <a href="https://api.collegebasketballdata.com/data-availability">CBBD's free schedules and games data</a> independently of quotes. Verify future schedule coverage and access with a free key before delivery.</p><div class="flow"><div class="step"><b>Schedule + results</b><small>CBBD, all days in range</small></div><span class="arrow">→</span><div class="step"><b>Canonical games</b><small>Resolve identities, upsert, settle</small></div><span class="arrow">→</span><div class="step"><b>Spread quotes</b><small>Odds API, when available</small></div></div><ul><li><b>One existing Refresh action:</b> fetch the current Pacific Monday–Sunday week, the rolling seven calendar days starting today, and the previous seven days. Revisit missed dates since the last successful schedule refresh and older unresolved games; the historical sync also repairs older gaps. No new scheduled jobs.</li><li><b>Independent schedule ingestion:</b> use CBBD date slices, follow pagination and handle Eastern/Pacific boundaries, TBD tips, postponements and cancellations. Create games that Odds API never returned; update final results on matched canonical games via the existing audited settlement path. Use the historical source adapter and identity mapping, not a second game store.</li><li><b>Quotes:</b> retain existing Odds API spread ingestion and price/provenance requirements. Link quotes to canonical IDs. Only a valid existing pregame quote makes a game selectable for spread simulations; otherwise show “No spread available”, not an invented line or price. Odds failures must not undo schedule/results ingestion. Missing, blank or rejected credentials produce a provider-specific configuration message; the app, saved games and unaffected stages remain usable (see <a href="#setup">Setup tutorial</a>).</li><li><b>Weekly readiness:</b> use the existing Games list and run game selection to support “This week” and “Next 7 days” date ranges; show full schedule with unavailable-quote rows disabled for simulation. Show schedule/results refresh status independently from odds status, with errors or partial coverage visible.</li><li><b>Budget:</b> share CFBD/CBBD quota tracking between refresh and historical sync. Reserve a configurable allowance for recurring weekly refresh (initially 150 of the 900 local monthly calls); pause background backfill before consuming it. Continue free bulk ingestion; do not silently purchase access.</li></ul><div class="card"><div class="row"><b>Games · NCAA Basketball</b><span class="select">Next 7 days ▾</span><span class="btn">Refresh</span></div><p><small>Schedule/results: updated · Odds: partial coverage</small></p><div class="tablewrap"><table><thead><tr><th>Game</th><th>Tipoff</th><th>Spread</th></tr></thead><tbody><tr><td>Example A vs B</td><td>Today</td><td class="status">Available</td></tr><tr><td>Example C vs D</td><td>Day 4</td><td class="warn">No spread available</td></tr><tr><td>Example E vs F</td><td>Day 7</td><td class="warn">No spread available</td></tr></tbody></table></div><p class="caption">Illustrative rows; schedule completeness and market availability are separate. Re-run Refresh when more quotes become available.</p></div><p><b>Acceptance:</b> a fixture-based seven-day refresh imports games from days 1–7, recovers finals older than three days (including previously missing events), handles failures and repeats without duplication, and preserves existing bets. Verify a real free-provider seven-day window and document actual gaps; if CBBD lacks published fixtures, use another documented free schedule feed or report partial coverage rather than claim completeness.</p></section>
+<section id="schema"><h2>04 · Single-schema ERD</h2><p>Green entities exist today; blue entities are proposed additions. Relationships are logical; grouped boxes represent related tables. All tables remain in the existing schema.</p><div class="erd"><svg data-width="1078pt" data-height="584pt"
+ viewBox="0.00 0.00 1077.80 584.30" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(14.4 569.9)">
+<title>ERD</title>
+<!-- teams -->
+<g id="node1" class="node">
+<title>teams</title>
+<path fill="#172439" stroke="#41536d" d="M59.5,-228.5C59.5,-228.5 191.5,-228.5 191.5,-228.5 197.5,-228.5 203.5,-234.5 203.5,-240.5 203.5,-240.5 203.5,-252.5 203.5,-252.5 203.5,-258.5 197.5,-264.5 191.5,-264.5 191.5,-264.5 59.5,-264.5 59.5,-264.5 53.5,-264.5 47.5,-258.5 47.5,-252.5 47.5,-252.5 47.5,-240.5 47.5,-240.5 47.5,-234.5 53.5,-228.5 59.5,-228.5"/>
+<text text-anchor="middle" x="87" y="-244" font-family="Arial" font-size="10.00" fill="#e7edf8">teams · NEW</text>
+<polyline fill="none" stroke="#41536d" points="126.5,-228.5 126.5,-264.5 "/>
+<text text-anchor="start" x="135.5" y="-249.5" font-family="Arial" font-size="10.00" fill="#e7edf8">id PK</text>
+<text text-anchor="start" x="135.5" y="-238.5" font-family="Arial" font-size="10.00" fill="#e7edf8">league, name</text>
+</g>
+<!-- alias -->
+<g id="node2" class="node">
+<title>alias</title>
+<path fill="#172439" stroke="#41536d" d="M370.5,-118.5C370.5,-118.5 644.5,-118.5 644.5,-118.5 650.5,-118.5 656.5,-124.5 656.5,-130.5 656.5,-130.5 656.5,-142.5 656.5,-142.5 656.5,-148.5 650.5,-154.5 644.5,-154.5 644.5,-154.5 370.5,-154.5 370.5,-154.5 364.5,-154.5 358.5,-148.5 358.5,-142.5 358.5,-142.5 358.5,-130.5 358.5,-130.5 358.5,-124.5 364.5,-118.5 370.5,-118.5"/>
+<text text-anchor="middle" x="428" y="-134" font-family="Arial" font-size="10.00" fill="#e7edf8">provider_team_links · NEW</text>
+<polyline fill="none" stroke="#41536d" points="497.5,-118.5 497.5,-154.5 "/>
+<text text-anchor="start" x="506.5" y="-139.5" font-family="Arial" font-size="10.00" fill="#e7edf8">team_id FK</text>
+<text text-anchor="start" x="506.5" y="-128.5" font-family="Arial" font-size="10.00" fill="#e7edf8">provider, league, external_id UQ</text>
+</g>
+<!-- teams&#45;&gt;alias -->
+<g id="edge1" class="edge">
+<title>teams&#45;&gt;alias</title>
+<path fill="none" stroke="#8297b7" d="M174.37,-228.42C237.59,-204.55 341,-165.5 341,-165.5 341,-165.5 366.2,-161.08 396.93,-155.7"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="397.56,-157.9 403.57,-154.54 396.77,-153.42 397.56,-157.9"/>
+</g>
+<!-- membership -->
+<g id="node4" class="node">
+<title>membership</title>
+<path fill="#172439" stroke="#41536d" d="M395,-450.5C395,-450.5 620,-450.5 620,-450.5 626,-450.5 632,-456.5 632,-462.5 632,-462.5 632,-474.5 632,-474.5 632,-480.5 626,-486.5 620,-486.5 620,-486.5 395,-486.5 395,-486.5 389,-486.5 383,-480.5 383,-474.5 383,-474.5 383,-462.5 383,-462.5 383,-456.5 389,-450.5 395,-450.5"/>
+<text text-anchor="middle" x="440.5" y="-466" font-family="Arial" font-size="10.00" fill="#e7edf8">team_seasons · NEW</text>
+<polyline fill="none" stroke="#41536d" points="498,-450.5 498,-486.5 "/>
+<text text-anchor="start" x="507" y="-471.5" font-family="Arial" font-size="10.00" fill="#e7edf8">team_id + season PK</text>
+<text text-anchor="start" x="507" y="-460.5" font-family="Arial" font-size="10.00" fill="#e7edf8">conference_id FK, division</text>
+</g>
+<!-- teams&#45;&gt;membership -->
+<g id="edge2" class="edge">
+<title>teams&#45;&gt;membership</title>
+<path fill="none" stroke="#8297b7" d="M141.56,-264.75C179.31,-310.51 275,-426.5 275,-426.5 275,-426.5 339.45,-438.19 400.34,-449.24"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="400.18,-451.52 406.98,-450.44 400.99,-447.05 400.18,-451.52"/>
+</g>
+<!-- games -->
+<g id="node5" class="node">
+<title>games</title>
+<path fill="#173d3b" stroke="#387d70" d="M385.5,-177.5C385.5,-177.5 629.5,-177.5 629.5,-177.5 635.5,-177.5 641.5,-183.5 641.5,-189.5 641.5,-189.5 641.5,-221.5 641.5,-221.5 641.5,-227.5 635.5,-233.5 629.5,-233.5 629.5,-233.5 385.5,-233.5 385.5,-233.5 379.5,-233.5 373.5,-227.5 373.5,-221.5 373.5,-221.5 373.5,-189.5 373.5,-189.5 373.5,-183.5 379.5,-177.5 385.5,-177.5"/>
+<text text-anchor="middle" x="422.5" y="-203" font-family="Arial" font-size="10.00" fill="#e7edf8">games · EXTEND</text>
+<polyline fill="none" stroke="#387d70" points="471.5,-177.5 471.5,-233.5 "/>
+<text text-anchor="start" x="480.5" y="-219.5" font-family="Arial" font-size="10.00" fill="#e7edf8">id PK, league, season</text>
+<text text-anchor="start" x="480.5" y="-208.5" font-family="Arial" font-size="10.00" fill="#e7edf8">home_team_id / away_team_id FK</text>
+<text text-anchor="start" x="480.5" y="-197.5" font-family="Arial" font-size="10.00" fill="#e7edf8">neutral_site, date_precision</text>
+<text text-anchor="start" x="480.5" y="-186.5" font-family="Arial" font-size="10.00" fill="#e7edf8">status, scores, start_time</text>
+</g>
+<!-- teams&#45;&gt;games -->
+<g id="edge4" class="edge">
+<title>teams&#45;&gt;games</title>
+<path fill="none" stroke="#8297b7" d="M203.86,-238.15C250.67,-233.1 311.76,-226.51 366.79,-220.57"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="367.25,-222.81 373.47,-219.85 366.77,-218.29 367.25,-222.81"/>
+<text text-anchor="middle" x="296" y="-233.1" font-family="Arial" font-size="8.00" fill="#a9b9cf">home/away</text>
+</g>
+<!-- boxes -->
+<g id="node7" class="node">
+<title>boxes</title>
+<path fill="#172439" stroke="#41536d" d="M766.5,-250.5C766.5,-250.5 1005.5,-250.5 1005.5,-250.5 1011.5,-250.5 1017.5,-256.5 1017.5,-262.5 1017.5,-262.5 1017.5,-274.5 1017.5,-274.5 1017.5,-280.5 1011.5,-286.5 1005.5,-286.5 1005.5,-286.5 766.5,-286.5 766.5,-286.5 760.5,-286.5 754.5,-280.5 754.5,-274.5 754.5,-274.5 754.5,-262.5 754.5,-262.5 754.5,-256.5 760.5,-250.5 766.5,-250.5"/>
+<text text-anchor="middle" x="819.5" y="-266" font-family="Arial" font-size="10.00" fill="#e7edf8">team_game_stats · NEW</text>
+<polyline fill="none" stroke="#41536d" points="884.5,-250.5 884.5,-286.5 "/>
+<text text-anchor="start" x="893.5" y="-271.5" font-family="Arial" font-size="10.00" fill="#e7edf8">game_id + team_id PK</text>
+<text text-anchor="start" x="893.5" y="-260.5" font-family="Arial" font-size="10.00" fill="#e7edf8">stats, source, available_at</text>
+</g>
+<!-- teams&#45;&gt;boxes -->
+<g id="edge7" class="edge">
+<title>teams&#45;&gt;boxes</title>
+<path fill="none" stroke="#8297b7" d="M203.76,-248.74C331.52,-252.45 588.5,-259.9 747.74,-264.52"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="747.74,-266.79 754.3,-264.71 747.87,-262.25 747.74,-266.79"/>
+</g>
+<!-- ranks -->
+<g id="node11" class="node">
+<title>ranks</title>
+<path fill="#172439" stroke="#41536d" d="M392.5,-59.5C392.5,-59.5 622.5,-59.5 622.5,-59.5 628.5,-59.5 634.5,-65.5 634.5,-71.5 634.5,-71.5 634.5,-83.5 634.5,-83.5 634.5,-89.5 628.5,-95.5 622.5,-95.5 622.5,-95.5 392.5,-95.5 392.5,-95.5 386.5,-95.5 380.5,-89.5 380.5,-83.5 380.5,-83.5 380.5,-71.5 380.5,-71.5 380.5,-65.5 386.5,-59.5 392.5,-59.5"/>
+<text text-anchor="middle" x="442.5" y="-75" font-family="Arial" font-size="10.00" fill="#e7edf8">team_snapshots · NEW</text>
+<polyline fill="none" stroke="#41536d" points="504.5,-59.5 504.5,-95.5 "/>
+<text text-anchor="start" x="513.5" y="-80.5" font-family="Arial" font-size="10.00" fill="#e7edf8">team_id FK, season, kind</text>
+<text text-anchor="start" x="513.5" y="-69.5" font-family="Arial" font-size="10.00" fill="#e7edf8">as_of?, source, payload</text>
+</g>
+<!-- teams&#45;&gt;ranks -->
+<g id="edge11" class="edge">
+<title>teams&#45;&gt;ranks</title>
+<path fill="none" stroke="#8297b7" d="M154.1,-228.48C212.04,-190.67 341,-106.5 341,-106.5 341,-106.5 366.2,-102.08 396.93,-96.7"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="397.56,-98.9 403.57,-95.54 396.77,-94.42 397.56,-98.9"/>
+</g>
+<!-- other -->
+<g id="node12" class="node">
+<title>other</title>
+<path fill="#172439" stroke="#41536d" d="M752.5,-369C752.5,-369 1019.5,-369 1019.5,-369 1025.5,-369 1031.5,-375 1031.5,-381 1031.5,-381 1031.5,-402 1031.5,-402 1031.5,-408 1025.5,-414 1019.5,-414 1019.5,-414 752.5,-414 752.5,-414 746.5,-414 740.5,-408 740.5,-402 740.5,-402 740.5,-381 740.5,-381 740.5,-375 746.5,-369 752.5,-369"/>
+<text text-anchor="middle" x="804.5" y="-389" font-family="Arial" font-size="10.00" fill="#e7edf8">historical_records · NEW</text>
+<polyline fill="none" stroke="#41536d" points="868.5,-369 868.5,-414 "/>
+<text text-anchor="start" x="877.5" y="-400" font-family="Arial" font-size="10.00" fill="#e7edf8">game_id? / team_id? / player_id?</text>
+<text text-anchor="start" x="877.5" y="-389" font-family="Arial" font-size="10.00" fill="#e7edf8">dataset, source_key, payload</text>
+<text text-anchor="start" x="877.5" y="-378" font-family="Arial" font-size="10.00" fill="#e7edf8">season, as_of?, content_hash</text>
+</g>
+<!-- teams&#45;&gt;other -->
+<g id="edge13" class="edge">
+<title>teams&#45;&gt;other</title>
+<path fill="none" stroke="#8297b7" stroke-dasharray="5,2" d="M154.1,-264.64C212.04,-302.73 341,-387.5 341,-387.5 341,-387.5 698,-392.5 698,-392.5 698,-392.5 699,-392.5 699,-392.5 699,-392.5 713.18,-392.42 733.71,-392.31"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="733.79,-394.59 740.28,-392.28 733.77,-390.04 733.79,-394.59"/>
+</g>
+<!-- conf -->
+<g id="node3" class="node">
+<title>conf</title>
+<path fill="#172439" stroke="#41536d" d="M46.5,-453.5C46.5,-453.5 204.5,-453.5 204.5,-453.5 210.5,-453.5 216.5,-459.5 216.5,-465.5 216.5,-465.5 216.5,-477.5 216.5,-477.5 216.5,-483.5 210.5,-489.5 204.5,-489.5 204.5,-489.5 46.5,-489.5 46.5,-489.5 40.5,-489.5 34.5,-483.5 34.5,-477.5 34.5,-477.5 34.5,-465.5 34.5,-465.5 34.5,-459.5 40.5,-453.5 46.5,-453.5"/>
+<text text-anchor="middle" x="87" y="-469" font-family="Arial" font-size="10.00" fill="#e7edf8">conferences · NEW</text>
+<polyline fill="none" stroke="#41536d" points="139.5,-453.5 139.5,-489.5 "/>
+<text text-anchor="start" x="148.5" y="-474.5" font-family="Arial" font-size="10.00" fill="#e7edf8">id PK</text>
+<text text-anchor="start" x="148.5" y="-463.5" font-family="Arial" font-size="10.00" fill="#e7edf8">league, name</text>
+</g>
+<!-- conf&#45;&gt;membership -->
+<g id="edge3" class="edge">
+<title>conf&#45;&gt;membership</title>
+<path fill="none" stroke="#8297b7" d="M216.55,-470.79C264.23,-470.41 323.63,-469.94 376.24,-469.53"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="376.47,-471.8 382.95,-469.48 376.43,-467.25 376.47,-471.8"/>
+</g>
+<!-- links -->
+<g id="node6" class="node">
+<title>links</title>
+<path fill="#173d3b" stroke="#387d70" d="M739.5,-122.5C739.5,-122.5 1032.5,-122.5 1032.5,-122.5 1038.5,-122.5 1044.5,-128.5 1044.5,-134.5 1044.5,-134.5 1044.5,-146.5 1044.5,-146.5 1044.5,-152.5 1038.5,-158.5 1032.5,-158.5 1032.5,-158.5 739.5,-158.5 739.5,-158.5 733.5,-158.5 727.5,-152.5 727.5,-146.5 727.5,-146.5 727.5,-134.5 727.5,-134.5 727.5,-128.5 733.5,-122.5 739.5,-122.5"/>
+<text text-anchor="middle" x="806.5" y="-138" font-family="Arial" font-size="10.00" fill="#e7edf8">provider_game_links · EXTEND</text>
+<polyline fill="none" stroke="#387d70" points="885.5,-122.5 885.5,-158.5 "/>
+<text text-anchor="start" x="894.5" y="-143.5" font-family="Arial" font-size="10.00" fill="#e7edf8">game_id FK</text>
+<text text-anchor="start" x="894.5" y="-132.5" font-family="Arial" font-size="10.00" fill="#e7edf8">provider, league, external_id UQ</text>
+</g>
+<!-- games&#45;&gt;links -->
+<g id="edge5" class="edge">
+<title>games&#45;&gt;links</title>
+<path fill="none" stroke="#8297b7" d="M641.5,-182.54C684.79,-175.06 732.36,-166.85 773.88,-159.68"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="774.47,-161.89 780.48,-158.54 773.69,-157.41 774.47,-161.89"/>
+</g>
+<!-- games&#45;&gt;boxes -->
+<g id="edge6" class="edge">
+<title>games&#45;&gt;boxes</title>
+<path fill="none" stroke="#8297b7" d="M641.5,-227.76C683.69,-234.81 729.93,-242.55 770.68,-249.37"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="770.39,-251.63 777.18,-250.46 771.14,-247.14 770.39,-251.63"/>
+</g>
+<!-- pbox -->
+<g id="node9" class="node">
+<title>pbox</title>
+<path fill="#172439" stroke="#41536d" d="M765,-309.5C765,-309.5 1007,-309.5 1007,-309.5 1013,-309.5 1019,-315.5 1019,-321.5 1019,-321.5 1019,-333.5 1019,-333.5 1019,-339.5 1013,-345.5 1007,-345.5 1007,-345.5 765,-345.5 765,-345.5 759,-345.5 753,-339.5 753,-333.5 753,-333.5 753,-321.5 753,-321.5 753,-315.5 759,-309.5 765,-309.5"/>
+<text text-anchor="middle" x="820" y="-325" font-family="Arial" font-size="10.00" fill="#e7edf8">player_game_stats · NEW</text>
+<polyline fill="none" stroke="#41536d" points="887,-309.5 887,-345.5 "/>
+<text text-anchor="start" x="896" y="-330.5" font-family="Arial" font-size="10.00" fill="#e7edf8">game_id + player_id PK</text>
+<text text-anchor="start" x="896" y="-319.5" font-family="Arial" font-size="10.00" fill="#e7edf8">team_id FK, stats, source</text>
+</g>
+<!-- games&#45;&gt;pbox -->
+<g id="edge8" class="edge">
+<title>games&#45;&gt;pbox</title>
+<path fill="none" stroke="#8297b7" d="M574.02,-233.6C637.1,-260.66 723,-297.5 723,-297.5 723,-297.5 749.31,-302.37 780.72,-308.19"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="780.69,-310.5 787.49,-309.44 781.52,-306.02 780.69,-310.5"/>
+</g>
+<!-- hist -->
+<g id="node10" class="node">
+<title>hist</title>
+<path fill="#172439" stroke="#41536d" d="M760.5,-182C760.5,-182 1011.5,-182 1011.5,-182 1017.5,-182 1023.5,-188 1023.5,-194 1023.5,-194 1023.5,-215 1023.5,-215 1023.5,-221 1017.5,-227 1011.5,-227 1011.5,-227 760.5,-227 760.5,-227 754.5,-227 748.5,-221 748.5,-215 748.5,-215 748.5,-194 748.5,-194 748.5,-188 754.5,-182 760.5,-182"/>
+<text text-anchor="middle" x="806.5" y="-202" font-family="Arial" font-size="10.00" fill="#e7edf8">historical_lines · NEW</text>
+<polyline fill="none" stroke="#41536d" points="864.5,-182 864.5,-227 "/>
+<text text-anchor="start" x="873.5" y="-213" font-family="Arial" font-size="10.00" fill="#e7edf8">game_id FK, provider, book</text>
+<text text-anchor="start" x="873.5" y="-202" font-family="Arial" font-size="10.00" fill="#e7edf8">line_kind, home_spread, prices?</text>
+<text text-anchor="start" x="873.5" y="-191" font-family="Arial" font-size="10.00" fill="#e7edf8">known_at?, content_hash</text>
+</g>
+<!-- games&#45;&gt;hist -->
+<g id="edge10" class="edge">
+<title>games&#45;&gt;hist</title>
+<path fill="none" stroke="#8297b7" d="M641.5,-205.15C673.94,-205.06 708.78,-204.97 741.68,-204.88"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="741.74,-207.16 748.23,-204.86 741.72,-202.61 741.74,-207.16"/>
+</g>
+<!-- games&#45;&gt;other -->
+<g id="edge12" class="edge">
+<title>games&#45;&gt;other</title>
+<path fill="none" stroke="#8297b7" stroke-dasharray="5,2" d="M548.34,-233.55C610.37,-277.22 723,-356.5 723,-356.5 723,-356.5 745.67,-361.4 774.04,-367.53"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="773.74,-369.79 780.57,-368.94 774.7,-365.34 773.74,-369.79"/>
+</g>
+<!-- runs -->
+<g id="node16" class="node">
+<title>runs</title>
+<path fill="#173d3b" stroke="#387d70" d="M735,-32.5C735,-32.5 1037,-32.5 1037,-32.5 1043,-32.5 1049,-38.5 1049,-44.5 1049,-44.5 1049,-56.5 1049,-56.5 1049,-62.5 1043,-68.5 1037,-68.5 1037,-68.5 735,-68.5 735,-68.5 729,-68.5 723,-62.5 723,-56.5 723,-56.5 723,-44.5 723,-44.5 723,-38.5 729,-32.5 735,-32.5"/>
+<text text-anchor="middle" x="806" y="-48" font-family="Arial" font-size="10.00" fill="#e7edf8">runs / predictions / bets · REUSE</text>
+<polyline fill="none" stroke="#387d70" points="889,-32.5 889,-68.5 "/>
+<text text-anchor="start" x="898" y="-53.5" font-family="Arial" font-size="10.00" fill="#e7edf8">strategy_version_id, game_id</text>
+<text text-anchor="start" x="898" y="-42.5" font-family="Arial" font-size="10.00" fill="#e7edf8">existing prediction snapshots</text>
+</g>
+<!-- games&#45;&gt;runs -->
+<g id="edge17" class="edge">
+<title>games&#45;&gt;runs</title>
+<path fill="none" stroke="#8297b7" d="M624.79,-177.39C652.39,-170.72 674,-165.5 674,-165.5 674,-165.5 723,-110.5 723,-110.5 723,-110.5 783.15,-88.22 830.15,-70.81"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="831.09,-72.89 836.39,-68.5 829.51,-68.63 831.09,-72.89"/>
+</g>
+<!-- players -->
+<g id="node8" class="node">
+<title>players</title>
+<path fill="#172439" stroke="#41536d" d="M353,-340.5C353,-340.5 662,-340.5 662,-340.5 668,-340.5 674,-346.5 674,-352.5 674,-352.5 674,-364.5 674,-364.5 674,-370.5 668,-376.5 662,-376.5 662,-376.5 353,-376.5 353,-376.5 347,-376.5 341,-370.5 341,-364.5 341,-364.5 341,-352.5 341,-352.5 341,-346.5 347,-340.5 353,-340.5"/>
+<text text-anchor="middle" x="433" y="-356" font-family="Arial" font-size="10.00" fill="#e7edf8">players / provider_player_links · NEW</text>
+<polyline fill="none" stroke="#41536d" points="525,-340.5 525,-376.5 "/>
+<text text-anchor="start" x="534" y="-356" font-family="Arial" font-size="10.00" fill="#e7edf8">player_id PK, external identity</text>
+</g>
+<!-- players&#45;&gt;pbox -->
+<g id="edge9" class="edge">
+<title>players&#45;&gt;pbox</title>
+<path fill="none" stroke="#8297b7" d="M674.19,-344.86C698.26,-342.88 722.83,-340.85 746.3,-338.92"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="746.6,-341.18 752.89,-338.38 746.23,-336.64 746.6,-341.18"/>
+</g>
+<!-- players&#45;&gt;other -->
+<g id="edge14" class="edge">
+<title>players&#45;&gt;other</title>
+<path fill="none" stroke="#8297b7" stroke-dasharray="5,2" d="M674.19,-373.02C694.04,-374.76 714.23,-376.53 733.86,-378.25"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="733.82,-380.53 740.5,-378.83 734.22,-376 733.82,-380.53"/>
+</g>
+<!-- jobs -->
+<g id="node13" class="node">
+<title>jobs</title>
+<path fill="#172439" stroke="#41536d" d="M12,-514.5C12,-514.5 239,-514.5 239,-514.5 245,-514.5 251,-520.5 251,-526.5 251,-526.5 251,-538.5 251,-538.5 251,-544.5 245,-550.5 239,-550.5 239,-550.5 12,-550.5 12,-550.5 6,-550.5 0,-544.5 0,-538.5 0,-538.5 0,-526.5 0,-526.5 0,-520.5 6,-514.5 12,-514.5"/>
+<text text-anchor="middle" x="70.5" y="-530" font-family="Arial" font-size="10.00" fill="#e7edf8">historical_sync_runs · NEW</text>
+<polyline fill="none" stroke="#41536d" points="141,-514.5 141,-550.5 "/>
+<text text-anchor="start" x="150" y="-535.5" font-family="Arial" font-size="10.00" fill="#e7edf8">id PK, league, status</text>
+<text text-anchor="start" x="150" y="-524.5" font-family="Arial" font-size="10.00" fill="#e7edf8">lease, counts, errors</text>
+</g>
+<!-- parts -->
+<g id="node14" class="node">
+<title>parts</title>
+<path fill="#172439" stroke="#41536d" d="M356,-510C356,-510 659,-510 659,-510 665,-510 671,-516 671,-522 671,-522 671,-543 671,-543 671,-549 665,-555 659,-555 659,-555 356,-555 356,-555 350,-555 344,-549 344,-543 344,-543 344,-522 344,-522 344,-516 350,-510 356,-510"/>
+<text text-anchor="middle" x="425" y="-530" font-family="Arial" font-size="10.00" fill="#e7edf8">historical_sync_partitions · NEW</text>
+<polyline fill="none" stroke="#41536d" points="506,-510 506,-555 "/>
+<text text-anchor="start" x="515" y="-541" font-family="Arial" font-size="10.00" fill="#e7edf8">league, source, dataset, slice UQ</text>
+<text text-anchor="start" x="515" y="-530" font-family="Arial" font-size="10.00" fill="#e7edf8">checkpoint, hash, status, counts</text>
+<text text-anchor="start" x="515" y="-519" font-family="Arial" font-size="10.00" fill="#e7edf8">last_run_id FK</text>
+</g>
+<!-- jobs&#45;&gt;parts -->
+<g id="edge15" class="edge">
+<title>jobs&#45;&gt;parts</title>
+<path fill="none" stroke="#8297b7" d="M251.19,-532.5C278.75,-532.5 308.4,-532.5 337.39,-532.5"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="337.45,-534.78 343.95,-532.5 337.45,-530.23 337.45,-534.78"/>
+</g>
+<!-- ver -->
+<g id="node15" class="node">
+<title>ver</title>
+<path fill="#173d3b" stroke="#387d70" d="M372,-0.5C372,-0.5 643,-0.5 643,-0.5 649,-0.5 655,-6.5 655,-12.5 655,-12.5 655,-24.5 655,-24.5 655,-30.5 649,-36.5 643,-36.5 643,-36.5 372,-36.5 372,-36.5 366,-36.5 360,-30.5 360,-24.5 360,-24.5 360,-12.5 360,-12.5 360,-6.5 366,-0.5 372,-0.5"/>
+<text text-anchor="middle" x="430" y="-16" font-family="Arial" font-size="10.00" fill="#e7edf8">strategy_versions · REUSE</text>
+<polyline fill="none" stroke="#387d70" points="500,-0.5 500,-36.5 "/>
+<text text-anchor="start" x="509" y="-21.5" font-family="Arial" font-size="10.00" fill="#e7edf8">id PK, config</text>
+<text text-anchor="start" x="509" y="-10.5" font-family="Arial" font-size="10.00" fill="#e7edf8">immutable Elo artifact / metrics</text>
+</g>
+<!-- ver&#45;&gt;runs -->
+<g id="edge16" class="edge">
+<title>ver&#45;&gt;runs</title>
+<path fill="none" stroke="#8297b7" d="M655.14,-30.96C675.17,-32.67 695.86,-34.42 716.24,-36.16"/>
+<polygon fill="#8297b7" stroke="#8297b7" points="716.18,-38.43 722.85,-36.72 716.56,-33.9 716.18,-38.43"/>
+</g>
+</g>
+</svg>
+</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Change</th><th>Contract</th></tr></thead><tbody><tr><td><code>games</code> + provider links</td><td>Add nullable canonical home/away team FKs, nullable neutral flag and date precision; retain names for compatibility. Historical day-only dates must not masquerade as exact tip times. Expand existing provider checks for ESPN/CBBD; retain league constraints and existing result audit protections.</td></tr><tr><td>Team / player identity</td><td>Stable internal IDs; unique (provider, league, external ID); season-specific conference/division membership. Reuse existing aliases where suitable. Never merge on names alone; verified crosswalk or unique matched teams/date/venue; quarantine ambiguous cases. Integrate canonical resolution into live basketball refresh.</td></tr><tr><td>Game statistics / snapshots</td><td>One team or player row per game; typed keys, nullable JSONB statistic payload, provider lineage, observed/available timestamps if known. Snapshot key includes source, team, kind and source date/week; avoid fake timestamps. Optional records keyed by dataset + provider + stable source key.</td></tr><tr><td>Historical lines</td><td>Separate research-only table because existing <code>quote_observations</code> requires paired prices and refresh-run provenance. Key provider/game/book/line kind/content hash; retain opening/reported/closing only as documented, nullable price/time. Normalize signed home handicap; keep raw payload. Never populate active selections from historical-only data.</td></tr><tr><td>Sync metadata</td><td>Partition uniqueness by league/source/dataset/season/slice; track status, checkpoint, asset hash, rows, gaps, failure and last attempt. Run has durable lease/generation and totals. Reuse provider quota tables for shared account caps.</td></tr><tr><td>Strategy versions / runs</td><td>Reuse config JSONB for compact Elo artifact (ratings, parameters, calibration, data fingerprint, metrics). Reuse current run and prediction records and selection flow. Extend the strategy type for Elo; persist probabilities or model-specific metadata only where necessary for inference and evaluation.</td></tr></tbody></table></div><p>Migration is additive. No destructive rewrites, no changes to settled bets or historical prediction snapshots. Reuse game IDs for matches; require an explicit conflict record before applying contradictory results. Existing result changes need valid audit provenance; adapt that path for historical sync without inventing refresh records.</p></section>
+<section id="sync"><h2>05 · Intelligent manual sync</h2><div class="flow"><div class="step"><b>Discover</b><small>Available assets, seasons, quota</small></div><span class="arrow">→</span><div class="step"><b>Plan gaps</b><small>Missing, failed, changed slices</small></div><span class="arrow">→</span><div class="step"><b>Fetch</b><small>Bulk files, bounded API requests</small></div><span class="arrow">→</span><div class="step"><b>Normalize</b><small>Resolve IDs, validate, upsert</small></div><span class="arrow">→</span><div class="step"><b>Checkpoint</b><small>Coverage, conflicts, resume</small></div></div><ol><li>Start one durable sync job per league. Discover available assets and seasons; plan dependencies (reference → games → lines/stats → extras), starting with recent seasons.</li><li>Download changed bulk assets and bounded API slices; split capped responses or follow pagination. Track hashes, checkpoints and shared quotas. Use a 900-call local cap from the 1,000-call shared free tier, with the weekly refresh allowance protected. Stop only the affected provider on missing/blank key, rejected credentials or 429; continue independent bulk tasks. Persist the actionable provider error and allow the next manual sync to resume after configuration is corrected.</li><li>Validate, resolve identities and commit in bounded batches with atomic checkpoints. Record ambiguous records, source gaps and conflicts; retain nulls and prior audited results.</li><li>Next manual click resumes unfinished work, rechecks mutable seasons and skips unchanged completed assets. Show complete, partial, quota-paused, failed or canceled states.</li></ol><p><b>Coverage:</b> report games, final scores, linked teams, team/player box scores and lines by season. Distinguish provider gaps from failed fetches and unknown denominators. Use bounded local storage and stream large optional datasets.</p><div class="formula">POST /api/historical/sync  { league, request_id }
+GET  /api/historical/sync/{id}
+GET  /api/historical/coverage?league=ncaab
+GET  /api/historical/sync/{id}/errors?offset=0&amp;limit=50
+POST /api/historical/sync/{id}/cancel</div><p class="caption">Proposed routes; adapt to current router conventions. All mutation and progress checks are server-side. Historical ingestion does not create eligible quotes or consume the existing Odds API weekly refresh attempt counter; CBBD quota is shared with weekly refresh.</p></section>
+<section id="ui"><h2>06 · Data Management UI</h2><p>Add one navigation item, with a league selector and a single primary action. Other leagues are extensible adapters, not working importers in this release. No season picker or manual per-dataset tasks required.</p><div class="mock"><div class="mocktop"><b>AutoPredict</b><span class="muted">Local simulation workspace</span></div><div class="app"><aside class="side"><div>Dashboard</div><div>Games</div><div>Strategies</div><div>Runs</div><div class="active">Data Management</div></aside><div class="screen"><div class="row"><div><h2 style="margin:0">Data Management</h2><small>Historical coverage and synchronization</small></div><div class="select">NCAA Basketball ▾</div></div><div class="metrics" style="margin-top:16px"><div class="metric"><small>Games</small><strong>86,420</strong></div><div class="metric"><small>Seasons</small><strong>24</strong></div><div class="metric"><small>With spread</small><strong>61%</strong></div><div class="metric"><small>CBBD calls</small><strong>168/900</strong></div></div><div class="card" style="margin:12px 0;padding:14px"><div class="row"><b>Historical sync</b><span class="btn">Sync Historical Data</span></div><small>Example: running · team box scores · 2021 season</small><div class="progress"><span style="width:67%"></span></div><div class="row"><small>68 / 101 planned partitions</small><span class="warn">2 unresolved identities</span></div><small>Last successful sync: Dec 12 · <u>View sync details</u></small></div><div class="tablewrap"><table><thead><tr><th>Season</th><th>Games</th><th>Final scores</th><th>Team boxes</th><th>Lines</th><th>Status</th></tr></thead><tbody><tr><td>2027</td><td>1,842</td><td>1,842</td><td>1,812</td><td>1,522</td><td class="status">Current</td></tr><tr><td>2026</td><td>5,776</td><td>5,776</td><td>5,702</td><td>5,122</td><td class="status">Synced</td></tr><tr><td>2004</td><td>4,122</td><td>4,122</td><td>12</td><td>—</td><td class="warn">Source gaps</td></tr></tbody></table></div></div></div></div><p class="caption">Static visual specification; values are fictional, not verified provider coverage. While running, replace the primary button with disabled “Syncing…” and optional Cancel in details. The details drawer shows dataset/source, slices, quota, latest errors and last checkpoint.</p><div class="grid"><div class="card"><h3>Frontend implementation</h3><p>Reuse the Design 10 dark shell, shared components and responsive styles. No new UI framework.</p></div><div class="card"><h3>UI states</h3><p>Show empty, running (resume on reload), partial, quota-paused, bulk-only and unsupported-league states. Mobile uses stacked metrics and scrollable tables.</p></div></div></section>
+<section id="elo"><h2>07 · Score-aware Elo Rating strategy</h2><p>Implement one deterministic margin-of-victory (MOV) Elo strategy, not a win/loss-only Elo model. Larger winning margins increase the rating adjustment with diminishing returns; the expected outcome accounts for opponent strength and venue. The final score is used only after a game is completed. The calculation is independent of market spreads until calibration/comparison. No LLM, new service, GPU, or paid request. Version training runs locally via Python; the initial seed is an untrained strategy, not a fake model.</p><div class="formula">Initial rating = 1500
+Before a new season: R = 1500 + carry × (R_previous − 1500)
+d = R_home − R_away + H (H = 0 for neutral venue)
+p_home = 1 / (1 + 10^(−d/400))
+MOV weight = ln(1 + |home_score − away_score|) / ln(11)
+Δ = K × clamp(MOV weight, 0.5, 2.0) × (home_win − p_home)
+R_home += Δ; R_away −= Δ</div><p>Defaults: K=20, H=60 rating points, carry=0.75 (starting assumptions, not optimized). For evenly rated teams at a neutral site, a 2-point win transfers 5 Elo points; a 20-point win transfers approximately 12.7. Only observed historical scores determine the margin. Replay completed Division I matchups chronologically; apply regression for each season boundary. Skip invalid or unresolved games; batch date-only games using ratings before that day. Prevent future-result leakage.</p><h3>Calibration and validation</h3><p>Generate pregame Elo differences and actual home margins from chronological replay. Fit one simple linear margin model <code>mu = a + b*d</code> and estimate residual distribution from calibration data. Use a normal residual approximation with continuity correction to derive home-cover, away-cover and push probabilities at the quoted signed home handicap; on half-point spreads push is zero. Store conditional non-push cover probability as confidence for compatibility with Brier scoring; retain unconditional probabilities for ROI calculations. For integer spreads, the push interval spans ±0.5 points around the threshold.</p><p>Use chronological warm-up/training, calibration and untouched test periods; update test ratings only with prior outcomes. Report sample sizes, MAE, win/ATS accuracy, Brier and calibration, compared with a win/loss-only Elo baseline (MOV weight = 1, same replay and calibration) and market baselines. Treat improvement as an empirical question, not a guaranteed advantage. See <a href="https://doi.org/10.1016/j.ijforecast.2020.01.006">Kovalchik (2020), margin-of-victory Elo extensions</a>. Report ROI only with sufficient price/time provenance; label any fixed-price hypothetical ROI separately. This is model validation, not proof of profit.</p><h3>Retraining and immutability</h3><p>On <b>Retrain Model</b>, freeze the data snapshot/fingerprint and cutoff, replay, calibrate and evaluate. Publish a new immutable version on success only; persist ratings, parameters, calibration, coverage, splits, metrics and code version. Keep old versions selectable and reproducible. Show cutoff/staleness; new results require manual retraining. Reuse existing worker and version patterns.</p><div class="mock"><div class="mocktop"><b>Strategies / Elo Rating</b><small>NCAA Basketball</small></div><div class="screen"><div class="row"><div><h2 style="margin:0">Elo Rating</h2><small>Score-aware · local · versioned</small></div><span class="btn">Retrain Model</span></div><div class="metrics" style="margin:14px 0"><div class="metric"><small>Active version</small><strong>V2</strong></div><div class="metric"><small>Teams</small><strong>362</strong></div><div class="metric"><small>Test ATS</small><strong>51.8%</strong></div><div class="metric"><small>Brier score</small><strong>0.248</strong></div></div><div class="row"><span class="select">Training start: 2014 ▾</span><span class="select">K: 20</span><span class="select">Home: 60</span><span class="select">Carry: 0.75</span></div><div class="tablewrap" style="margin-top:14px"><table><thead><tr><th>Version</th><th>Data cutoff</th><th>Validation period</th><th>Status</th></tr></thead><tbody><tr><td>V2</td><td>Dec 12, 2026</td><td>2025–26</td><td class="status">Latest</td></tr><tr><td>V1</td><td>Dec 5, 2026</td><td>2025–26</td><td>Available</td></tr></tbody></table></div></div></div><p class="caption">Illustrative values only; no model has been trained or evaluated. Latest successful version defaults for new runs, while previous versions are selectable. Training requires sufficient data; otherwise show an actionable failure.</p><h3 id="run-selection">Create simulated run — strategy selection</h3>
+<p>Seed one stable <b>Elo Rating</b> strategy identity (type <code>elo</code>) and expose it through the same strategy catalog and version endpoints as existing strategies. Make it visible in both Strategy Manager and the first step of <b>Games → Create simulated run</b> (also reached from Runs → New simulated run). It is a normal selectable strategy, not a separate run workflow.</p>
+<div class="mock"><div class="mocktop"><b>AutoPredict</b><small>NCAA Basketball</small></div><div class="app"><aside class="side"><div>Dashboard</div><div class="active">Games</div><div>Strategies</div><div>Runs</div><div>Data Management</div></aside><div class="screen">
+<div class="row"><div><h2 style="margin:0">Create simulated run</h2><small>Choose a strategy, select games and review the simulation.</small></div><span class="select">Back to games</span></div>
+<div class="wizard-steps"><div class="wizard-step current">1 · Strategy</div><div class="wizard-step">2 · Games</div><div class="wizard-step">3 · Finalize</div></div>
+<div class="card" style="padding:16px"><h3 style="margin:0">1 · Choose a strategy</h3><div class="strategy-choices">
+<div class="strategy-choice"><div class="choice-top"><span class="choice-radio" aria-hidden="true"></span>Random baseline</div><strong>Random Strategy</strong><small>Uniform random spread selection</small></div>
+<div class="strategy-choice"><div class="choice-top"><span class="choice-radio" aria-hidden="true"></span>Research agent</div><strong>BasketballExpert</strong><small>LLM-assisted game analysis</small></div>
+<div class="strategy-choice"><div class="choice-top"><span class="choice-radio" aria-hidden="true"></span>Research agent</div><strong>FootballAnalysisExpert</strong><small>Existing research strategy</small></div>
+<div class="strategy-choice picked"><div class="choice-top"><span class="choice-radio" aria-hidden="true"></span>Statistical model · Selected</div><strong>Elo Rating</strong><small>Score-aware ratings and calibrated spread probabilities</small></div>
+</div><div class="version-preview"><small>Strategy version</small><div class="select run-version"><span>V2 — Score-aware Elo · Latest</span><span aria-hidden="true">▾</span></div><div class="row"><b>Selected version settings</b><small class="status">Trained</small></div><div class="version-meta"><div><small>Data cutoff</small><b>Dec 12, 2026</b></div><div><small>Rating adjustment</small><b>Margin of victory</b></div><div><small>K-factor / home advantage</small><b>20 / 60 Elo points</b></div><div><small>Season carryover</small><b>75%</b></div></div></div>
+<div class="wizard-bottom"><span class="btn">Continue to Games</span></div></div></div></div></div>
+<p class="caption">Illustrative dark-theme reference aligned with Design 10 and the existing strategy picker; mock data only. A trained model is selected in this example. These controls are a visual specification, not a functioning simulation.</p>
+<ul><li><b>Before the first successful training:</b> show the Elo card with “Not trained — train a model in Strategy Manager.” Disable Continue for Elo until a compatible trained version is selected. Do not create a fake trained V1. If a version is available, default to the latest successful compatible version and let the user choose any earlier compatible trained version.</li><li><b>League compatibility:</b> only the NCAA Basketball rating artifact is supported in this phase. Keep the shared strategy catalog; explain why Elo cannot be run in an unsupported league and reject incompatible submissions server-side.</li><li><b>Version settings:</b> use explicit statistical-model rendering in the picker and <code>VersionSettings</code>; show the selected version, cutoff and model parameters, not Random baseline or Agent/LLM settings. No API key required to run a saved model.</li><li><b>Existing flow:</b> continue to eligible spread games, then show Elo Rating and its exact version in Finalize. Submit and persist the chosen strategy ID and immutable version ID; use the Elo execution path in the durable worker, retain normal prediction/bet/settlement behavior, and show strategy/version provenance in saved Run details. No Top K changes.</li></ul>
+</section>
+
+<section id="delivery"><h2>08 · Implementation and acceptance</h2><p>Four bounded Ralph Loop phases, each independently tested using the existing stack and repository conventions.</p><div class="card"><div class="phase"><b>Phase 1 — Canonical data + bulk backfill</b><p>Additive schema migrations, identity mappings, provider adapters, seasonal bulk imports and historical lines/statistics.</p><small>Acceptance: old and new records coexist; duplicate providers collapse to one game; ambiguous identities and conflicting results are quarantined; repeat ingest is idempotent.</small></div><div class="phase"><b>Phase 2 — Full-week refresh</b><p>Integrate CBBD schedules/results into the current refresh; retain Odds API quotes and settlement; implement the weekly/rolling date ranges and separate coverage states.</p><small>Acceptance: verify seven-day discovery, missed finals beyond three days, quota protection, no fabricated odds, and independent refresh failures. Check real provider coverage with a free key. Test missing and invalid CBBD/ODDS keys separately and together; verify actionable messages, unaffected stages, no startup failure, no quota consumption for skipped calls and no credential exposure.</small></div><div class="phase"><b>Phase 3 — Historical sync and Data Management</b><p>Reusable gap planner, shared quotas, enrichment, durable progress and league-aware coverage UI.</p><small>Acceptance: one-click catch-up, restart/resume, no repeated downloads of unchanged assets, quota pauses and visible gaps; missing CBBD key still allows public bulk import, records a resumable configuration gap and identifies the precise variable; no paid requests.</small></div><div class="phase"><b>Phase 4 — Score-aware Elo &amp; versioned retraining</b><p>Pure rating logic and calibration, holdout evaluation, immutable artifacts, training button and integration into the existing simulation strategy picker, version summary, run creation and worker execution.</p><small>Acceptance: known Elo fixtures, larger score margins produce larger updates for identical pregame ratings, comparison with win/loss-only Elo, neutral/season transitions, date-only batches, no future leakage, valid probabilities, reproducible old versions and failed retrain preserving latest. Browser tests: Elo appears beside existing strategies; untrained/unsupported states explain and disable submission; trained Elo defaults to latest, earlier versions can be selected and pinned through Finalize; one real local simulation executes using the chosen artifact and displays its saved strategy/version in Run details. Random and both Agent strategies remain unchanged.</small></div></div><h3>Definition of done</h3><p>Update README and .env.example (blank CBBD_API_KEY entry) with the setup tutorial below; run migrations and tests, verify a real weekly refresh and small historical sync when credentials are available, train one Elo version, select it through Create simulated run and execute one simulated run. Capture desktop/mobile screenshots of the strategy picker and selected version summary and compare with the mockups and Design 10. Entire historical corpus and a target ROI are not release gates.</p><h3>Deferred designs</h3><p><b>Top K simulation selection:</b> analyze a candidate slate, retain all predictions and select at most K eligible predictions by a comparable ranking metric. Defer the shared ranking, selection and run-worker changes to a separate design. For now, reuse the existing run behavior and inspect saved prediction confidence manually. Also defer reusable backtesting, regression/XGBoost, ensembles, new markets and tournament pools.</p></section>
+<section id="setup"><h2>09 · Local setup tutorial</h2><p>Complete these steps on your Mac after implementing Design 12. Keep the keys in the existing external runtime settings file, not in source control. No paid subscriptions are required.</p>
+<h3>Step 1 — Obtain the necessary keys</h3><div class="tablewrap"><table><thead><tr><th>Environment variable</th><th>Where to get it</th><th>What it enables</th></tr></thead><tbody>
+<tr><td><code>CBBD_API_KEY</code><br><span class="status">New in Design 12</span></td><td><a href="https://collegebasketballdata.com/key">Request a free CollegeBasketballData key</a>. Enter your email and retrieve the key. If you already have a CollegeFootballData account, use the same email to retrieve the shared key; no second paid account. See <a href="https://api.collegebasketballdata.com/authentication">authentication instructions</a>.</td><td>Full-week NCAA basketball schedules, results and historical enrichment. Free allowance is shared with football (1,000 calls/month, subject to provider policy).</td></tr>
+<tr><td><code>ODDS_API_KEY</code><br>Existing</td><td>Reuse the key already configured. If absent, visit <a href="https://the-odds-api.com/">The Odds API</a>, select its free plan and retrieve the key from the signup email or account.</td><td>Available prospective spreads and prices.</td></tr>
+<tr><td><code>CFBD_API_KEY</code> / <code>BRAVE_SEARCH_API_KEY</code><br>Existing, not required for Elo</td><td>Leave existing values unchanged. Football and Agent research still use their respective settings.</td><td>Existing football and research workflows only.</td></tr>
+<tr><td>None</td><td><a href="https://github.com/sportsdataverse/hoopR-mbb-data">Public hoopR bulk data</a></td><td>Keyless historical imports; Elo training also needs no API key when enough data is already stored.</td></tr>
+</tbody></table></div>
+<h3>Step 2 — Find your private settings file</h3><p>Open Terminal in the AutoPredict checkout (the directory containing <code>Makefile</code>). The <a href="https://github.com/chipmyersjr/autopredict/blob/main/README.md">current README</a> documents <code>~/.config/autopredict/runtime.env</code>. If you set <code>ENV_FILE</code> to a different location, use that path instead. With no override, Make uses the repository's development <code>.env</code>. A missing or unreadable settings <em>file</em> triggers the existing Make setup error; missing API key entries inside a readable file must not block startup.</p>
+<div class="formula">printf 'Current override: %s\n' "${ENV_FILE:-not set}"
+export ENV_FILE="${ENV_FILE:-$HOME/.config/autopredict/runtime.env}"
+printf 'Editing: %s\n' "$ENV_FILE"
+ls -l "$ENV_FILE"</div>
+<p>If the expected file is missing, first confirm you selected the correct path; do not overwrite an existing settings file. For genuinely new setup only, create it from the current settings (if in the checkout) or the project's example. Preserve existing database configuration. Run these commands from the repository root:</p>
+<div class="formula">if [ ! -e "$ENV_FILE" ]; then
+  (umask 077
+   mkdir -p "$(dirname "$ENV_FILE")"
+   if [ -f .env ]; then cp .env "$ENV_FILE"
+   else cp .env.example "$ENV_FILE"; fi)
+fi
+chmod 600 "$ENV_FILE"</div>
+<h3>Step 3 — Edit the file</h3><div class="formula">nano "$ENV_FILE"</div><p>Find the existing Odds API line and add the new basketball key line if absent. The example below uses placeholders; substitute your actual values and keep all other settings. Each variable should appear only once.</p>
+<div class="formula">CBBD_API_KEY=YOUR_CBBD_KEY
+ODDS_API_KEY=YOUR_ODDS_KEY</div><p>In nano, press Ctrl+O, Enter to save and Ctrl+X to exit. Alternatively use <code>code "$ENV_FILE"</code> if the VS Code command-line launcher is installed. Never paste real keys into GitHub, an AI chat, screenshots or frontend settings. Rotate a key if exposed.</p>
+<h3>Step 4 — Load the updated settings</h3><p>With Docker Desktop running, recreate the backend and worker (both use the same external file). If you just pulled the Design 12 implementation or new migrations, run <code>make build</code> instead, with <code>ENV_FILE</code> exported as above.</p>
+<div class="formula">docker compose --env-file "$ENV_FILE" up -d --force-recreate backend worker
+make status
+curl -fsS http://127.0.0.1:8000/api/health</div>
+<p>Do not delete database volumes or reset the database. In a new terminal, export <code>ENV_FILE</code> again before using Make. To verify that containers received the entries without printing their contents:</p>
+<div class="formula">for service in backend worker; do
+  echo "$service"
+  docker compose --env-file "$ENV_FILE" exec -T "$service" python -c 'import os; [print(k + ": " + ("set" if os.getenv(k, "").strip() else "MISSING")) for k in ("CBBD_API_KEY", "ODDS_API_KEY")]'
+done</div>
+<p>“set” only confirms presence, not validity. Open AutoPredict, select NCAA Basketball, click <b>Refresh</b> on Games, then use <b>Sync Historical Data</b> on Data Management. Check provider-specific status and coverage. Once enough results exist, use <b>Retrain Model</b>.</p>
+<h3>Required behavior — credentials and provider errors</h3><div class="callout"><b>Missing or invalid API keys must never crash AutoPredict.</b> Keys are optional at application startup; the backend, worker, readiness and saved-data reads remain operational. Validate the relevant key when an action needs that provider, before reserving provider quota or sending a request. Empty or whitespace-only values count as missing. Reuse the existing response envelope/job status and message UI; do not introduce a separate settings service.</div>
+<div class="tablewrap"><table><thead><tr><th>Condition</th><th>Example user-visible message</th><th>Behavior</th></tr></thead><tbody>
+<tr><td>CBBD key not set</td><td><span class="warn">CollegeBasketballData unavailable: CBBD_API_KEY is missing. Add it to your private runtime.env and recreate backend and worker. Public historical imports and saved data remain available.</span></td><td>Skip CBBD calls; allow independent Odds API and public bulk stages. Mark schedule/enrichment as partial or unavailable, not complete.</td></tr>
+<tr><td>Odds key not set</td><td><span class="warn">The Odds API unavailable: ODDS_API_KEY is missing. Schedule and results can still refresh. Add the key to enable current spreads.</span></td><td>Continue CBBD schedule/results work. Do not fabricate or refresh quotes; existing saved data retains its normal freshness and eligibility rules.</td></tr>
+<tr><td>Invalid or rejected key (401/403 or documented provider-specific auth response)</td><td>CollegeBasketballData: CBBD_API_KEY was rejected or access denied. Verify the key and free-plan access in your provider account, then update runtime.env and recreate services.</td><td>Identify the affected provider and variable (use ODDS_API_KEY for Odds API). Stop that stage without repeated authentication retries; keep other stages and previously saved records intact.</td></tr>
+<tr><td>Quota exhausted or rate limit</td><td>CollegeBasketballData quota reached. Sync paused; retry after the provider reset (if known).</td><td>Use existing quota-paused handling, not a missing-key error. No automatic paid fallback. Distinguish temporary limits from a known exhausted allowance.</td></tr>
+<tr><td>Network/provider failure</td><td>CollegeBasketballData could not be reached. Saved data remains available; retry refresh later.</td><td>Bound retries; do not misclassify a timeout or outage as bad credentials.</td></tr>
+</tbody></table></div>
+<p><b>Server contract:</b> structured per-provider result (provider, outcome/reason, safe message, required env variable when applicable). If all needed providers are blocked, return controlled configuration_error or failed/paused state; if some succeed, return partial status and preserve data_changed/coverage. No unhandled 500 for omitted credentials. UI shows readable messages with the exact key name and remediation; historical jobs retain recoverable checkpoints. Sanitize error payloads, URLs (including Odds API query parameters), headers and logs; never return raw keys or provider responses containing secrets.</p>
+<p><b>Acceptance tests:</b> missing, empty, whitespace-only and rejected keys (each separately and both missing); keyless bulk import, independent schedule/odds stages, no quota charge for skipped calls, no crash or secret leakage, saved records unchanged on failure, and successful retry after updating credentials. Verify with fake keys/mock HTTP in automated tests plus a small manual free-key smoke test. Do not remove real keys from your working settings to run automated tests.</p>
+</section>
+<footer>Design 12 · Revision 5 · December 30, 2026<br>Repository baseline: <a href="https://github.com/chipmyersjr/autopredict/blob/main/backend/app/models.py">models</a> · <a href="https://github.com/chipmyersjr/autopredict/blob/main/backend/app/strategies.py">strategy logic</a> · <a href="https://github.com/chipmyersjr/autopredict/blob/main/backend/app/basketball_import.py">basketball ingestion</a> · <a href="https://github.com/chipmyersjr/autopredict/blob/main/README.md">README</a>. Design proposal only; no repository mutations.</footer></main></body></html>

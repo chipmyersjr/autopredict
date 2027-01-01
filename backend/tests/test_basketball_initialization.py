@@ -10,11 +10,12 @@ from app.main import app
 from app.predictors import AgentDecision, Prediction
 from app.run_worker import begin_attempt, claim_next, finalize, save_attempt
 from app.seed_strategy import (
-    AGENT_STRATEGY_ID, BASKETBALL_STRATEGY_ID, RANDOM_STRATEGY_ID,
+    AGENT_STRATEGY_ID, BASKETBALL_STRATEGY_ID, ELO_STRATEGY_ID, RANDOM_STRATEGY_ID,
     main as seed_main, seed_agent_strategy,
 )
 from app.seed_user import main as seed_user_main
 from app.strategy_versions import baseline_config
+from test_migrations import HISTORICAL_TABLES
 from test_runs import api, body, post
 from test_strategy_versions import publish, versions
 
@@ -32,7 +33,8 @@ def assert_seeded_api(client, model):
     response = client.get("/api/strategies")
     assert response.status_code == 200, response.text
     rows = {row["id"]: row for row in response.json()}
-    assert set(rows) == {str(RANDOM_STRATEGY_ID), str(AGENT_STRATEGY_ID), str(BASKETBALL_STRATEGY_ID)}
+    assert set(rows) == {str(RANDOM_STRATEGY_ID), str(AGENT_STRATEGY_ID), str(BASKETBALL_STRATEGY_ID),
+                         str(ELO_STRATEGY_ID)}
     # Same identity envelope consumed by the existing frontend API client.
     assert set(rows[str(BASKETBALL_STRATEGY_ID)]) == set(rows[str(AGENT_STRATEGY_ID)])
     basketball = rows[str(BASKETBALL_STRATEGY_ID)]
@@ -42,6 +44,8 @@ def assert_seeded_api(client, model):
     baseline, = versions(client, BASKETBALL_STRATEGY_ID)
     assert baseline["version_number"] == 1
     assert baseline["config"] == baseline_config("agent", model, "BasketballExpert")
+    assert rows[str(ELO_STRATEGY_ID)]["type"] == "elo"
+    assert versions(client, ELO_STRATEGY_ID) == []
     assert client.get("/api/ready").json() == {"status": "ready"}
 
 
@@ -65,9 +69,6 @@ def test_fresh_standard_strategy_initialization(migrated_database, monkeypatch):
 def test_prior_schema_upgrade_and_seed_preserve_history(api, migrated_database, monkeypatch):
     client, engine, games = api
     _, config = migrated_database
-    command.downgrade(config, "0016")
-    assert client.get("/api/ready").status_code == 503
-    tables_before = set(inspect(engine).get_table_names())
     seed_agent_strategy(engine)
     saved_runs = []
     for strategy in (RANDOM_STRATEGY_ID, AGENT_STRATEGY_ID):
@@ -92,11 +93,16 @@ def test_prior_schema_upgrade_and_seed_preserve_history(api, migrated_database, 
         bets = client.get(f"/api/runs/{run_id}/bets").json()
         assert bets
         saved_runs.append((run_id, run, bets))
+    # Populate via the current application, then exercise the prior schema
+    # using retained rows before upgrading and reading them with the new ORM.
+    command.downgrade(config, "0016")
+    assert client.get("/api/ready").status_code == 503
+    tables_before = set(inspect(engine).get_table_names())
     retained = snapshot(engine, (
         "strategies", "strategy_versions", "runs", "run_games", "bets", "predictions",
     ))
     command.upgrade(config, "head")
-    assert set(inspect(engine).get_table_names()) == tables_before
+    assert set(inspect(engine).get_table_names()) == tables_before | HISTORICAL_TABLES
     assert snapshot(engine, retained) == retained
     monkeypatch.setenv("OLLAMA_MODEL", "upgrade-fixture")
     seed_main()

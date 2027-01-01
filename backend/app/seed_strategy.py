@@ -12,6 +12,17 @@ from app.strategy_versions import seed_baselines
 RANDOM_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000001")
 AGENT_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000002")
 BASKETBALL_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000003")
+ELO_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000004")
+
+
+def seed_elo_strategy(engine: Engine) -> bool:
+    with engine.begin() as connection:
+        result = connection.execute(insert(Strategy).values(
+            id=ELO_STRATEGY_ID, name="Elo Rating", type="elo",
+            description="Locally trained, score-aware NCAA basketball spread analysis.",
+            is_active=True, config=None,
+        ).on_conflict_do_nothing(index_elements=[Strategy.id]).returning(Strategy.id))
+        return result.scalar_one_or_none() is not None
 
 
 def seed_basketball_strategy(engine: Engine) -> bool:
@@ -59,6 +70,8 @@ def main():
         print(f"FootballAnalysisExpert: {'inserted' if inserted else 'already exists; preserved'} ({AGENT_STRATEGY_ID})")
         inserted = seed_basketball_strategy(engine)
         print(f"BasketballExpert: {'inserted' if inserted else 'already exists; preserved'} ({BASKETBALL_STRATEGY_ID})")
+        inserted = seed_elo_strategy(engine)
+        print(f"Elo Rating: {'inserted' if inserted else 'already exists; preserved'} ({ELO_STRATEGY_ID})")
     finally:
         engine.dispose()
 

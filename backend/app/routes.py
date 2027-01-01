@@ -12,11 +12,14 @@ from app.database import get_session
 from app.models import Game, Market, Strategy, StrategyVersion
 from app.schemas import GameResponse, MarketResponse, QuoteProvenance
 from app.schemas import StrategyCreate, StrategyResponse, ExecutionResponse
-from app.schemas import StrategyVersionCreate, StrategyVersionResponse, StrategyVersionSummaryResponse
+from app.schemas import (StrategyDetailResponse, StrategyVersionCreate, StrategyVersionRead,
+                         StrategyVersionResponse, StrategyVersionSummaryResponse)
+from app.elo_training_api import router as elo_training_router, strategy_training_detail, version_staleness
 from app.strategy_versions import publish_version
-from app.strategies import utc_now
+from app.strategies import resolve_candidates, utc_now
 from app.run_worker import execution_snapshot
-from app.ingress import current_week
+from app.ingress import PACIFIC, current_week, next_seven_days
+from app.historical_identity import basketball_day
 from app.refresh import RefreshService
 from app.settings import Settings
 from app.schemas import RefreshRequest, RefreshResponse
@@ -33,8 +36,11 @@ from app.evaluation import evaluate, run_filters, searches, observations, summar
 from app.reflections import (ReflectionCreate, create_reflection, view as reflection_view,
     ReflectionApprove, ReflectionReject, review)
 from app.models import Reflection
+from app.historical_api import router as historical_router
 
 router = APIRouter(prefix="/api", responses={503: {"description": "Database unavailable"}})
+router.include_router(historical_router)
+router.include_router(elo_training_router)
 DatabaseSession = Annotated[Session, Depends(get_session)]
 GAME_GRAPH = selectinload(Game.markets).options(selectinload(Market.selections), joinedload(Market.current_quote))
 
@@ -91,30 +97,41 @@ def find_game(session: Session, game_id: UUID) -> Game:
 
 
 @router.get("/games", response_model=list[GameResponse], tags=["Games"])
-def list_games(session: DatabaseSession, window: Literal["current"] | None = None,
+def list_games(session: DatabaseSession, window: Literal["current", "next_7_days"] | None = None,
                league: Literal["ncaaf", "ncaab"] = "ncaaf"):
-    """Read stored games only; window=current selects the server's Pacific week.
+    """Read stored games in the selected Pacific calendar range.
 
     Without window, include demo and historical games. Kickoff availability is
     derived from one server timestamp without changing provider-confirmed status.
     """
     now = utc_now()
-    statement = select(Game).where(Game.league == league).options(GAME_GRAPH).order_by(Game.start_time.desc(), Game.id)
-    if window == "current":
-        week = current_week(now)
-        statement = statement.where(Game.start_time >= week.start, Game.start_time < week.end)
-    return [game_view(game, now) for game in session.scalars(statement).all()]
+    statement = select(Game).where(Game.league == league).options(GAME_GRAPH)
+    if window:
+        period = current_week(now) if window == "current" else next_seven_days(now)
+        if league == "ncaab":
+            day = basketball_day()
+            statement = statement.where(day >= period.start.astimezone(PACIFIC).date(),
+                                        day < period.end.astimezone(PACIFIC).date()).order_by(day.desc())
+        else:
+            statement = statement.where(Game.start_time >= period.start, Game.start_time < period.end)
+    statement = statement.order_by(Game.start_time.desc().nulls_last(), Game.id)
+    return [game_view(game, now, session) for game in session.scalars(statement).all()]
 
 
-def game_view(game, now=None):
+def game_view(game, now=None, session=None):
     """Derive availability without writing stale source state back to storage."""
     view = GameResponse.model_validate(game)
     view.result_available = game.status == "completed" and game.home_score is not None and game.away_score is not None
-    unavailable = game.status != "scheduled" or game.start_time <= (now if now is not None else utc_now())
+    now = utc_now() if now is None else now
+    unavailable = game.status != "scheduled" or game.start_time is None or game.start_time <= now
+    eligible = None
+    if not unavailable and game.league == "ncaab" and session is not None:
+        candidates, _ = resolve_candidates(game, now, session)
+        eligible = {candidate.selection_id for candidate in candidates}
     for market, stored in zip(view.markets, game.markets, strict=True):
         quote = stored.current_quote
         for selection in market.selections:
-            if unavailable:
+            if unavailable or (eligible is not None and selection.id not in eligible):
                 selection.is_active = False
             if quote is None or quote.game_id != game.id:
                 continue
@@ -156,12 +173,12 @@ async def refresh_games(request: Request, response: Response,
 
 @router.get("/games/{game_id}", response_model=GameResponse, tags=["Games"], responses={404: {"description": "Game not found"}})
 def game_detail(game_id: UUID, session: DatabaseSession):
-    return game_view(find_game(session, game_id))
+    return game_view(find_game(session, game_id), session=session)
 
 
 @router.get("/games/{game_id}/markets", response_model=list[MarketResponse], tags=["Markets"], responses={404: {"description": "Game not found"}})
 def game_markets(game_id: UUID, session: DatabaseSession):
-    return game_view(find_game(session, game_id)).markets
+    return game_view(find_game(session, game_id), session=session).markets
 
 
 @router.get("/markets/{market_id}", response_model=MarketResponse, tags=["Markets"], responses={404: {"description": "Market not found"}})
@@ -169,7 +186,7 @@ def market_detail(market_id: UUID, session: DatabaseSession):
     market = session.scalar(select(Market).where(Market.id == market_id).options(selectinload(Market.selections)))
     if market is None:
         raise HTTPException(status_code=404, detail="Market not found")
-    return next(m for m in game_view(find_game(session, market.game_id)).markets if m.id == market.id)
+    return next(m for m in game_view(find_game(session, market.game_id), session=session).markets if m.id == market.id)
 
 
 def find_strategy(session: Session, strategy_id: UUID) -> Strategy:
@@ -193,27 +210,35 @@ def create_strategy(body: StrategyCreate, session: DatabaseSession):
     return strategy
 
 
-@router.get("/strategies/{strategy_id}", response_model=StrategyResponse, tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
+@router.get("/strategies/{strategy_id}", response_model=StrategyDetailResponse, response_model_exclude_unset=True,
+            tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
 def strategy_detail(strategy_id: UUID, session: DatabaseSession):
-    return find_strategy(session, strategy_id)
+    strategy = find_strategy(session, strategy_id)
+    training = strategy_training_detail(session, strategy_id) if strategy.type == "elo" else {}
+    return StrategyDetailResponse(**StrategyResponse.model_validate(strategy).model_dump(), **training)
 
 
-@router.get("/strategies/{strategy_id}/configurations", response_model=list[StrategyVersionResponse], tags=["Strategies"])
+@router.get("/strategies/{strategy_id}/configurations", response_model=list[StrategyVersionRead],
+            response_model_exclude_unset=True, tags=["Strategies"])
 def strategy_configurations(strategy_id: UUID, session: DatabaseSession):
-    find_strategy(session, strategy_id)
-    return session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
-                           .order_by(StrategyVersion.version_number.desc())).all()
-
-
-@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse], tags=["Strategies"])
-def strategy_versions(strategy_id: UUID, session: DatabaseSession):
-    find_strategy(session, strategy_id)
+    strategy = find_strategy(session, strategy_id)
     versions = session.scalars(select(StrategyVersion).where(StrategyVersion.strategy_id == strategy_id)
-                              .order_by(StrategyVersion.version_number.desc())).all()
+                               .order_by(StrategyVersion.version_number.desc())).all()
+    if strategy.type != "elo":
+        return versions
+    staleness = version_staleness(session, versions)
+    return [StrategyVersionRead(**StrategyVersionResponse.model_validate(version).model_dump(), stale=staleness[version.id])
+            for version in versions]
+
+
+@router.get("/strategies/{strategy_id}/versions", response_model=list[StrategyVersionSummaryResponse],
+            response_model_exclude_unset=True, tags=["Strategies"])
+def strategy_versions(strategy_id: UUID, session: DatabaseSession):
+    versions = strategy_configurations(strategy_id, session)
     rows = observations(session, run_filters(session, local_user(session), strategy_id))
     result = []
     for version in versions:
-        view = StrategyVersionSummaryResponse(**StrategyVersionResponse.model_validate(version).model_dump(),
+        view = StrategyVersionSummaryResponse(**StrategyVersionRead.model_validate(version).model_dump(exclude_unset=True),
             evaluation=summarize([r for r in rows if r['strategy_version_id'] == version.id]))
         result.append(view)
     return result

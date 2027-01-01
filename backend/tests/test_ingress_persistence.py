@@ -195,10 +195,10 @@ def test_additive_upgrade_preserves_domain_data_and_schema(migrated_database):
     command.check(config)
     inspector = inspect(engine)
     for table, columns in before.items():
-        # Later additive migrations may add columns; ingress must preserve all
-        # pre-existing columns and their precision/nullability.
+        # Preserve existing types. Basketball does not use a week number, and
+        # day-precision games can have an unknown start time.
         original_names = {column[0] for column in columns}
-        expected = [(name, kind, True if table == "games" and name == "week" else nullable)
+        expected = [(name, kind, True if table == "games" and name in {"week", "start_time"} else nullable)
                     for name, kind, nullable in columns]
         assert [(c["name"], str(c["type"]), c["nullable"]) for c in inspector.get_columns(table)
                 if c["name"] in original_names] == expected

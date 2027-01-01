@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.cfbd_import import CFBDImporter
 from app.basketball_import import BasketballImporter
-from app.ingress import PACIFIC, ProviderClients, current_week
+from app.basketball_schedule import BasketballScheduleImporter
+from app.historical_identity import basketball_day
+from app.ingress import PACIFIC, ProviderClients, WeekWindow, current_week, next_seven_days
 from app.models import Game, ProviderGameLink, ProviderQuotaPeriod, WeeklyRefreshBucket
 from app.odds_import import OddsImporter
 from app.refresh_admission import AdmissionRejected, OwnershipLost, RefreshAdmission, utcnow
@@ -36,6 +38,43 @@ MESSAGES = {
     "refresh_in_progress": "Refresh failed: another refresh is in progress.",
     "database_unavailable": "Refresh failed: database unavailable.",
 }
+
+GOOD_STAGES = {"fetched-and-applied", "skipped-not-needed"}
+CREDENTIAL_REASONS = {"missing_credentials", "rejected_credentials"}
+
+
+def basketball_stage(provider, stage):
+    reason = stage.get("reason")
+    required_env = stage.get("required_env")
+    usable = stage["status"] in GOOD_STAGES
+    if reason in CREDENTIAL_REASONS:
+        outcome = "unavailable"
+        action = "is missing. Add it" if reason == "missing_credentials" else "was rejected. Verify the key and update it"
+        label = "CollegeBasketballData" if provider == "cbbd" else "The Odds API"
+        message = f"{label} is unavailable. {required_env} {action} in your private runtime.env and recreate backend and worker."
+    elif usable:
+        outcome = "updated" if stage.get("applied") else "empty"
+        if provider == "cbbd":
+            message = ("Basketball schedule and results refreshed." if outcome == "updated"
+                       else "CollegeBasketballData returned no applicable games.")
+        else:
+            message = ("Available spreads refreshed." if outcome == "updated"
+                       else "The Odds API returned no eligible spreads.")
+        reason = outcome
+    else:
+        if stage.get("applied") or stage.get("schedule_days") or stage.get("result_batches") or stage.get("partial"):
+            outcome = "partial"
+        elif reason in {"provider_budget", "provider_rate_limit"}:
+            outcome = "paused"
+        else:
+            outcome = "failed"
+        reason = reason or "incomplete_coverage"
+        message = stage.get("message") or {
+            "incomplete_coverage": "Some provider records could not be applied. Coverage is incomplete.",
+            "provider_budget": "The Odds API allowance was reached. Retry after the quota resets.",
+            "provider_rate_limit": "The Odds API temporarily limited requests. Retry later.",
+        }.get(reason, "The provider could not complete the request. Saved data remains available.")
+    return {**stage, "provider": provider, "outcome": outcome, "reason": reason, "message": message}
 
 
 class RefreshService:
@@ -93,8 +132,11 @@ class RefreshService:
             return self.result("database_unavailable", league=league)
 
     async def _run(self, owner, league):
-        window = current_week(self.clock())
-        stage_names = ("events", "scores", "odds") if league == "ncaab" else ("cfbd", "odds")
+        now = self.clock()
+        window = current_week(now)
+        if league == "ncaab":
+            window = WeekWindow(window.start, next_seven_days(now).end)
+        stage_names = ("schedule_results", "odds") if league == "ncaab" else ("cfbd", "odds")
         outcomes = {}
         interrupted = False
         try:
@@ -103,9 +145,14 @@ class RefreshService:
             async with asyncio.timeout(seconds):
                 async with ProviderClients(self.settings, transport=self.transport) as clients:
                     if league == "ncaab":
-                        importer = BasketballImporter(owner)
-                        for stage in stage_names:
-                            outcomes[stage] = await importer.run_stage(clients, stage, window)
+                        # Reserve time inside the existing request deadline for
+                        # Odds, even if CBBD pagination stalls.
+                        schedule = BasketballScheduleImporter(owner, clients)
+                        outcomes["schedule_results"] = await schedule.run(
+                            window, now.astimezone(PACIFIC).date(), seconds=seconds * 2 / 3)
+                        with owner.transaction() as (_, run):
+                            run.stage_outcomes = {"schedule_results": outcomes["schedule_results"]}
+                        outcomes["odds"] = await self._basketball_odds(owner, clients, window)
                     else:
                         outcomes["cfbd"] = await CFBDImporter(owner, clients).run(window)
                         outcomes["odds"] = await OddsImporter(owner, clients).run(window)
@@ -118,30 +165,40 @@ class RefreshService:
             interrupted = True
         finally:
             with owner.transaction(allow_expired=True) as (session, run):
-                stages = {**(run.stage_outcomes or {}), **outcomes}
-                for stage in stage_names:
-                    if stage not in stages:
-                        stages[stage] = {"status": "failed", "reason": "provider_failure"}
+                saved = {**(run.stage_outcomes or {}), **outcomes}
+                stages = {stage: saved.get(stage, {"status": "failed", "reason": "provider_failure"})
+                          for stage in stage_names}
+                if league == "ncaab":
+                    stages["schedule_results"] = basketball_stage("cbbd", stages["schedule_results"])
+                    stages["odds"] = basketball_stage("odds", stages["odds"])
                 changed, failures = run.data_changed, list(run.item_failures or [])
                 started = run.provider_started_at is not None
                 remaining = 20 - session.get(WeeklyRefreshBucket, run.bucket_id).accepted_attempts
-                has_games = session.scalar(select(Game.id).join(ProviderGameLink).where(
-                    ProviderGameLink.provider == ("odds" if league == "ncaab" else "cfbd"),
-                    Game.league == league, Game.start_time >= window.start,
-                    Game.start_time < window.end).limit(1)) is not None
+                if league == "ncaab":
+                    day = basketball_day()
+                    games = select(Game.id).where(Game.league == league,
+                        day >= window.start.astimezone(PACIFIC).date(), day < window.end.astimezone(PACIFIC).date())
+                else:
+                    games = select(Game.id).join(ProviderGameLink).where(
+                        ProviderGameLink.provider == "cfbd", Game.league == league,
+                        Game.start_time >= window.start, Game.start_time < window.end)
+                has_games = session.scalar(games.limit(1)) is not None
                 provider_retries = list(session.scalars(select(ProviderQuotaPeriod.retry_at).where(
                     ProviderQuotaPeriod.is_current, ProviderQuotaPeriod.retry_at > self.clock())))
-            good = {"fetched-and-applied", "skipped-not-needed"}
-            failed = [stage for stage in stages.values() if stage["status"] not in good or stage.get("quarantined", 0)]
+            failed = [stage for stage in stages.values()
+                      if stage["status"] not in GOOD_STAGES or stage.get("quarantined", 0)]
             retry_times = [datetime.fromisoformat(stage["retry_at"]) for stage in failed if stage.get("retry_at")] + provider_retries
             retry_at = max(retry_times) if retry_times else None
             if not failed and not failures and not interrupted:
                 reason = "refreshed" if has_games else "no_games"
                 status = "succeeded"
-            elif changed or any(stage.get("applied", 0) or stage["status"] == "fetched-and-applied" for stage in stages.values()):
+            elif changed or any(stage.get("applied", 0) or stage["status"] == "fetched-and-applied"
+                                or stage.get("outcome") == "partial" for stage in stages.values()):
                 reason, status = "partial_failure", "partial_failure"
             else:
                 reasons = {stage.get("reason") for stage in failed}
+                if reasons and reasons <= CREDENTIAL_REASONS:
+                    reasons = {"configuration_error"}
                 reason = next((r for r in ("configuration_error", "provider_rate_limit", "provider_budget") if r in reasons), "provider_failure")
                 status = "failed" if started else "rejected"
             owner.finish(status=status, reason=reason, data_changed=changed,
@@ -151,7 +208,10 @@ class RefreshService:
                              league=league, stage_outcomes=stages)
         if reason == "partial_failure":
             for name, stage in stages.items():
-                label = {"cfbd": "Games/results", "events": "Games", "scores": "Results", "odds": "Spreads"}[name]
+                if league == "ncaab":
+                    result.body["message"] += f" {stage['message']}"
+                    continue
+                label = {"cfbd": "Games/results", "odds": "Spreads"}[name]
                 if stage["status"] == "fetched-and-applied":
                     result.body["message"] += f" {label} updated."
                 elif stage["status"] != "skipped-not-needed":
@@ -160,3 +220,18 @@ class RefreshService:
                     if stage.get("reason") in {"provider_budget", "provider_rate_limit"}:
                         result.body["message"] += " Provider retry/reset time: " + (retry_at.isoformat() if retry_at else "not yet known") + "."
         return result
+
+    async def _basketball_odds(self, owner, clients, window):
+        importer = BasketballImporter(owner)
+        stages = {}
+        for name in ("events", "scores", "odds"):
+            stage = stages[name] = await importer.run_stage(clients, name, window)
+            if stage.get("reason") in CREDENTIAL_REASONS:
+                return stage | {"feeds": stages}
+        quotes = stages["odds"]
+        failed = [stage for stage in stages.values() if stage["status"] not in GOOD_STAGES]
+        if failed:
+            failure = next((stage for stage in failed if stage.get("reason")), failed[0])
+            return {**quotes, "status": failure["status"], "reason": failure.get("reason"),
+                    "partial": any(stage["status"] in GOOD_STAGES for stage in stages.values()), "feeds": stages}
+        return {**quotes, "feeds": stages}

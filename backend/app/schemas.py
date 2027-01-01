@@ -2,13 +2,15 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from math import isfinite
 from uuid import UUID
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_serializer, model_validator
-from pydantic import Field, field_validator
+from pydantic import AliasPath, AwareDatetime, Field, FiniteFloat, field_validator
 
 from .agent_profiles import PROFILES
+from .elo import Calibration, EloParameters
 
 
 MAX_SEARCHES_PER_GAME = 10
@@ -76,13 +78,17 @@ class MarketResponse(TimestampResponse):
 
 class GameResponse(TimestampResponse):
     id: UUID
+    home_team_id: UUID | None = None
+    away_team_id: UUID | None = None
     league: Literal["ncaaf", "ncaab"]
     result_available: bool = False
     season: int
     week: int | None
     home_team: str
     away_team: str
-    start_time: datetime
+    start_time: datetime | None
+    game_date: date | None
+    date_precision: Literal["exact", "day"]
     status: str
     home_score: int | None
     away_score: int | None
@@ -91,8 +97,8 @@ class GameResponse(TimestampResponse):
     markets: list[MarketResponse]
 
     @field_serializer("start_time")
-    def serialize_start_time(self, value: datetime) -> str:
-        return value.astimezone(timezone.utc).isoformat()
+    def serialize_start_time(self, value: datetime | None) -> str | None:
+        return value.astimezone(timezone.utc).isoformat() if value is not None else None
 
 
 class StrategyCreate(BaseModel):
@@ -115,10 +121,42 @@ class StrategyCreate(BaseModel):
 class StrategyResponse(TimestampResponse):
     id: UUID
     name: str
-    type: Literal["random", "agent"]
+    type: Literal["random", "agent", "elo"]
     description: str | None
     is_active: bool
     config: dict | None
+
+
+EloTrainingStatus = Literal["queued", "running", "completed", "failed"]
+
+
+class EloTrainingCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    league: Literal["ncaab"]
+    request_id: UUID
+    start_season: int = Field(ge=1, le=9999)
+    k: float = Field(default=20, gt=0)
+    home_advantage: float = Field(default=60, ge=0)
+    carry: float = Field(default=0.75, ge=0, le=1)
+
+
+class EloTrainingResponse(TimestampResponse):
+    job_id: UUID = Field(validation_alias="id")
+    strategy_id: UUID
+    league: Literal["ncaab"]
+    status: EloTrainingStatus
+    settings: dict
+    started_at: datetime | None
+    finished_at: datetime | None
+    version_id: UUID | None
+    error: str | None
+    message: str | None = None
+
+
+class StrategyDetailResponse(StrategyResponse):
+    latest_training_job_id: UUID | None = None
+    latest_training_status: EloTrainingStatus | None = None
+    latest_artifact: dict | None = None
 
 
 class DecisionRequest(BaseModel):
@@ -156,7 +194,8 @@ class BetDecision(BaseModel):
 ExecutionStatus = Literal["queued", "running", "completed", "failed"]
 GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
-                     "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"]
+                     "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed",
+                     "elo_missing_rating"]
 
 
 class SkippedGame(BaseModel):
@@ -222,6 +261,28 @@ class AgentVersionConfig(BaseModel):
     reflection_prompt: str = Field(min_length=1, max_length=10000)
 
 
+class EloExecutionConfig(BaseModel):
+    """Execution fields of the published artifact; reporting fields stay in the version read."""
+    model_config = ConfigDict(allow_inf_nan=False)
+    league: Literal["ncaab"]
+    code_version: Literal["elo-v1"]
+    rating_adjustment: Literal["margin_of_victory"]
+    cutoff: AwareDatetime
+    parameters: EloParameters
+    calibration: Calibration
+    ratings: dict[UUID, FiniteFloat] = Field(min_length=2)
+    rating_season: int = Field(validation_alias=AliasPath("splits", "test", "end_season"), ge=1, le=9999)
+
+    @model_validator(mode="after")
+    def validate_calibration(self):
+        if not all(isfinite(v) for v in (self.calibration.intercept, self.calibration.slope,
+                                         self.calibration.residual_sd)):
+            raise ValueError("Elo calibration requires finite values")
+        if self.calibration.residual_sd <= 0:
+            raise ValueError("Elo calibration requires a positive residual scale")
+        return self
+
+
 class StrategyVersionCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     description: str = Field(min_length=1, max_length=250)
@@ -240,7 +301,11 @@ class StrategyVersionResponse(TimestampResponse):
     reflection_id: UUID | None
 
 
-class StrategyVersionSummaryResponse(StrategyVersionResponse):
+class StrategyVersionRead(StrategyVersionResponse):
+    stale: bool | None = None
+
+
+class StrategyVersionSummaryResponse(StrategyVersionRead):
     evaluation: dict
 
 

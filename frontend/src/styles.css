@@ -184,6 +184,7 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stepper [aria-current] { border-color: var(--accent); background: var(--selected); color: var(--accent); font-weight: 700; }
 .stepper [aria-current] b { background: var(--primary); color: var(--text); }
 .strategy-options { display: grid; gap: 8px; margin: 16px 0; }
+@media (min-width: 769px) { .strategy-options { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .strategy-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; gap: 4px 12px; padding: 12px; border: 1px solid var(--control-border); border-radius: 7px; background: var(--panel); cursor: pointer; }
 .strategy-option input { grid-row: 1 / span 3; }
 .strategy-option > :not(input) { grid-column: 2; }
@@ -266,6 +267,43 @@ dd { margin: 4px 0 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .calibration-chart {min-width:0;overflow-wrap:anywhere}
 main {overflow-wrap:anywhere}
 .table-scroll {max-width:100%;overflow-x:auto}
+.historical-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+.historical-toolbar h2, .historical-toolbar button { margin: 0; }
+.historical-sync p, .historical-drawer p { margin-top: 8px; }
+.historical-sync progress { display: block; width: min(100%, 26rem); margin-top: 12px; }
+.historical-coverage .table-scroll { margin-top: 12px; }
+.elo-table { width: 100%; border-collapse: collapse; }
+.elo-table th[scope="row"] { text-align: left; }
+.elo-table button { margin: 0; }
+.elo-train { margin-top: 16px; }
+.historical-coverage table { width: 100%; min-width: 850px; border-collapse: collapse; }
+.historical-coverage th[scope="row"] { text-align: left; }
+.historical-coverage td:last-child { min-width: 120px; }
+.historical-drawer {
+  inset: 0 0 0 auto;
+  margin: 0;
+  width: min(520px, 100%);
+  max-width: 100%;
+  height: 100dvh;
+  max-height: none;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  overscroll-behavior: contain;
+}
+html:has(.historical-drawer[open]) { overflow: hidden; }
+.historical-drawer section { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.historical-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 8px 12px; margin: 8px 0; }
+.historical-fields dd { margin: 0; }
+.historical-gaps summary { color: var(--accent); cursor: pointer; }
+.historical-gaps ul { padding-inline-start: 18px; }
+.historical-errors { list-style: none; padding: 0; margin: 8px 0; }
+.historical-errors li { padding-block: 8px; border-bottom: 1px solid var(--border); }
+.historical-errors li p { margin: 0; }
+@media (max-width: 600px) {
+  .metrics.historical-metrics { grid-template-columns: minmax(0, 1fr); }
+  .historical-drawer { padding: 16px; }
+  .historical-drawer button, .historical-sync button { min-height: 44px; }
+}
 .calibration-row>div {min-width:0}
 .calibration-row i {max-width:100%}
 .forecast-evaluation, [aria-label="Overall forecast evaluation"] {min-width:0;max-width:100%}
@@ -291,6 +329,7 @@ table {max-width:100%}
 .team-row > span:last-child { color: var(--muted); font-size: 13px; }
 .stored-note { color: var(--muted); font-size: 13px; }
 .games-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-block: 12px 16px; }
+.game-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .games-actions .history-button { font-weight: 400; background: var(--panel); border-color: var(--control-border); color: var(--text); }
 .badge { display: inline-block; font-weight: 600; }
 .badge:is([data-status="completed"], [data-status="won"]) { color: var(--green); background: var(--success-bg); }
@@ -305,6 +344,9 @@ table {max-width:100%}
 .state-panel details, .version-settings details { border: 1px solid var(--border); border-radius: 7px; background: var(--raised); padding: 8px 12px; }
 .state-panel summary { cursor: pointer; color: var(--accent); }
 .version-settings, .version-heading, .conflict-review { border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-block: 12px; background: var(--raised); }
+.elo-version-settings dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; overflow-wrap: anywhere; }
+.elo-version-settings dt { color: var(--muted); }
+.elo-version-settings dd { margin: 0; font-weight: 650; }
 .version-heading small { color: var(--muted); }
 .strategy-manager label:has(input[type="checkbox"]) { flex-direction: row; align-items: flex-start; }
 .strategy-manager input:not([type="checkbox"], [type="radio"]), .strategy-manager select, .strategy-manager textarea { background: var(--bg); }

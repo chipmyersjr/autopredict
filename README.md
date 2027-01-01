@@ -1,6 +1,6 @@
 # AutoPredict
 
-AutoPredict is a college football betting simulator for testing Random and Agent strategies with theoretical bets, saved simulations and bet history.
+AutoPredict is a college football and basketball betting simulator with Random, Agent, and locally trained NCAA Basketball Elo strategies, saved simulations and bet history.
 
 ## Run locally
 
@@ -16,22 +16,23 @@ To use a private settings file outside the project, run `export ENV_FILE="$HOME/
 
 | Command | What it does |
 | --- | --- |
-| `make build` / `make up` | Build images, start PostgreSQL, migrate/seed all three strategies, and start apps and the durable worker. |
+| `make build` / `make up` | Build images, start PostgreSQL, migrate and seed, and start the apps and durable worker. |
 | `make dev` | Start the development stack with the same cached build, migrations, and seeds as `make build`. |
 | `make down` | Stop all services and preserve database data. |
 | `make logs` | Follow service logs; Ctrl+C exits logs without stopping services. |
 | `make status` | Show container status and health. |
 | `make db` | Start PostgreSQL only. |
 | `make migrate` | Apply database migrations after the initial build. |
-| `make seed` | Load demo games, all three strategies, and the local user; preserve existing records. |
+| `make seed` | Load demo games, the shared strategies, and the local user while preserving existing records. |
 | `make help` | List common commands. |
 | `make ralph-preview` / `make ralph` | Preview or run the verified task loop; see [Ralph instructions](ralph/README.md). |
 
 Initialization runs `alembic upgrade head` before `python -m app.seed_strategy`
 and explicitly seeds Random Strategy, FootballAnalysisExpert and BasketballExpert,
-including their V1 configurations. For an existing database, run `make migrate`
-then `make seed` (or use `make build` for the full procedure). Migration alone
-does not add the basketball identity. Repeated seeding preserves existing identity
+including their V1 configurations. It also seeds the Elo Rating strategy,
+whose first version comes from successful training. For an existing database,
+use `make build` to stop the running services, migrate and seed before restarting
+the API and worker. Repeated seeding preserves existing identity
 records, published versions and saved Runs. Both agents share the Brave allowance;
 the standard seed retains the football identity used as its quota lock anchor.
 Strategy selection remains manual and independent of league selection.
@@ -41,11 +42,168 @@ Strategy selection remains manual and independent of league selection.
 - [Frontend home page](http://127.0.0.1:5173/)
 - [Swagger API docs](http://127.0.0.1:8000/docs)
 
+## NCAA Basketball setup and verification
+
+Request a free [CollegeBasketballData key](https://collegebasketballdata.com/key)
+for schedules, results and historical enrichment. If you already have a
+CollegeFootballData account, use the same email to retrieve the shared key. The
+local shared CBBD/CFBD budget defaults to 900 calls per month with 150 protected
+for recurring refresh. Reuse your existing [Odds API key](https://the-odds-api.com/)
+or use its free plan for current spreads. Public hoopR imports and training
+against stored results run without provider keys. Keep your existing football
+and Brave Search settings for those workflows.
+
+From the repository root, locate your private settings file and preserve any
+existing database and provider settings. Create the file only if it is missing.
+If migrating from the repository's local settings, the command below copies
+those values into the new private file.
+
+```sh
+export ENV_FILE="${ENV_FILE:-$HOME/.config/autopredict/runtime.env}"
+printf 'Editing %s\n' "$ENV_FILE"
+if [ ! -e "$ENV_FILE" ]; then
+  (umask 077
+   mkdir -p "$(dirname "$ENV_FILE")"
+   if [ -f .env ]; then cp .env "$ENV_FILE"
+   else cp .env.example "$ENV_FILE"; fi)
+fi
+chmod 600 "$ENV_FILE"
+nano "$ENV_FILE"
+```
+
+Set `CBBD_API_KEY` and `ODDS_API_KEY` once each in that file. Keep keys out of
+source control, browser settings, screenshots, and release evidence. Export
+`ENV_FILE` again when opening a new terminal. With Docker Desktop running, use
+`make build` for an upgrade that includes migrations. For settings changes on
+the current schema, recreate the API and worker using the same Compose project
+and settings file as the running stack.
+
+```sh
+docker compose --env-file "$ENV_FILE" up -d --force-recreate backend worker
+make status
+curl -fsS http://127.0.0.1:8000/api/health
+curl -fsS http://127.0.0.1:8000/api/ready
+for service in backend worker; do
+  docker compose --env-file "$ENV_FILE" exec -T "$service" python -c 'import os
+for key in ("CBBD_API_KEY", "ODDS_API_KEY"):
+    print(key, "set" if os.getenv(key, "").strip() else "missing")'
+done
+```
+
+The presence check prints only key names and whether each is set. Verify validity by selecting **NCAA
+Basketball** and clicking **Refresh** in Games. Inspect the separate schedule
+and odds outcomes and the **Next 7 days** window. Record dates covered, missing
+games or spreads, and provider outcome reasons. Missing or rejected keys affect
+their own provider stages. Saved reads and public imports remain available.
+
+In **Data Management**, click **Sync Historical Data** to start a sync. The
+worker checks recent seasons first. For a small credentialed smoke test, use
+a disposable instance and cancel after the first few partitions commit. Record
+the job ID, status, row counts and coverage gaps. Provider quota is independent
+of the release check and remains in effect.
+
+Once enough results are stored, open **Strategy Manager**, select **Elo Rating**
+and choose **Train Model**. Then open **Games → Create simulated run**, select
+Elo Rating and the trained version, and select an eligible game with a stored
+spread. Confirm the version in Finalize, execute the simulation and reopen its
+saved Run details. Record the artifact and saved run IDs.
+
+For the disposable browser route, run the existing browser check with the
+production worker enabled. This uses fictional results and stored quotes.
+
+```sh
+(
+export COMPOSE_PROJECT_NAME=autopredict-elo-check POSTGRES_PORT=55432
+ENV_FILE=.env.example make db
+ENV_FILE=.env.example docker compose --env-file .env.example \
+  -f docker-compose.yml -f ralph/slice4-checks.compose.yml build ralph-browser
+ENV_FILE=.env.example docker compose --env-file .env.example \
+  -f docker-compose.yml -f ralph/slice4-checks.compose.yml run --rm --no-deps \
+  -e CBBD_API_KEY= -e CFBD_API_KEY= -e ODDS_API_KEY= -e BRAVE_SEARCH_API_KEY= \
+  -e OLLAMA_API_KEY= -e OLLAMA_HOST=http://127.0.0.1:9 -e OLLAMA_MODEL=ralph-test-model \
+  ralph-browser python /checks/browser_check.py --live --backend-arg=--agent-worker
+)
+```
+
+The Elo browser test migrates its own database, trains two versions, executes
+an older pinned version through the real API and worker, verifies the saved
+Run, and captures desktop and mobile picker screenshots.
+
+### Personal Monitor panels
+
+Append these entries to the existing AutoPredict dashboard's `panels` list.
+The start counters read the corresponding `*_started` event. The status bars
+and mean-duration gauges read `*_result`. Restart Monitor after installing the
+updated dashboard.
+
+```yaml
+  - id: historical_sync_starts
+    title: Historical sync attempts started
+    type: counter
+    query: {event: historical_sync_started}
+    aggregation: count
+  - id: historical_sync_outcomes
+    title: Historical sync outcomes
+    type: bar
+    query: {event: historical_sync_result}
+    aggregation: count
+    group_by: attributes.status
+  - id: historical_sync_duration
+    title: Mean historical sync duration
+    type: gauge
+    unit: ms
+    query: {event: historical_sync_result}
+    aggregation: avg
+    field: attributes.duration_ms
+  - id: elo_training_starts
+    title: Elo training attempts started
+    type: counter
+    query: {event: elo_training_started}
+    aggregation: count
+  - id: elo_training_outcomes
+    title: Elo training outcomes
+    type: bar
+    query: {event: elo_training_result}
+    aggregation: count
+    group_by: attributes.status
+  - id: elo_training_duration
+    title: Mean Elo training duration
+    type: gauge
+    unit: ms
+    query: {event: elo_training_result}
+    aggregation: avg
+    field: attributes.duration_ms
+```
+
+The worker emits a start after verifying ownership and emits a result after
+committing the outcome. The string fields `job_id` (durable UUID), `operation_id`
+(unique attempt identifier), `league` and `status` are on both events. A
+reclaimed job keeps its job ID and starts a new attempt with its own operation
+ID. Starts carry `running`. Historical results carry `complete`, `partial`,
+`quota_paused` or `failed`. Elo results carry `completed` or `failed`.
+Worker interruption, lost ownership or cancellation through the API can
+leave a start without a result. The job API holds the durable status.
+
+`duration_ms` is a numeric monotonic elapsed time for a single observed
+attempt through the worker's commit. The mean includes all known numeric
+results in Monitor's selected time window. An empty sample is unavailable.
+Counts describe retained events and can differ from unique jobs or account
+usage.
+
+Fictional events for the panel inputs:
+
+```text
+MONITOR {"version":1,"timestamp":"2026-12-31T18:00:00.000Z","app":"autopredict","level":"INFO","event":"historical_sync_started","detail":"Historical sync started","attributes":{"job_id":"00000000-0000-0000-0000-000000000001","operation_id":"10000000000000000000000000000001","league":"ncaab","status":"running"}}
+MONITOR {"version":1,"timestamp":"2026-12-31T18:00:01.250Z","app":"autopredict","level":"INFO","event":"historical_sync_result","detail":"Historical sync finished","attributes":{"job_id":"00000000-0000-0000-0000-000000000001","operation_id":"10000000000000000000000000000001","league":"ncaab","status":"partial","duration_ms":1250}}
+MONITOR {"version":1,"timestamp":"2026-12-31T18:01:00.000Z","app":"autopredict","level":"INFO","event":"elo_training_started","detail":"Elo training started","attributes":{"job_id":"00000000-0000-0000-0000-000000000002","operation_id":"10000000000000000000000000000002","league":"ncaab","status":"running"}}
+MONITOR {"version":1,"timestamp":"2026-12-31T18:01:00.075Z","app":"autopredict","level":"INFO","event":"elo_training_result","detail":"Elo training finished","attributes":{"job_id":"00000000-0000-0000-0000-000000000002","operation_id":"10000000000000000000000000000002","league":"ncaab","status":"completed","duration_ms":75}}
+```
+
 ## Settlement handoff
 
 Run creation accepts durable work: POST returns a queued Run with empty Bets.
 Replay the same creation key to recover it; poll `GET /api/runs/{id}/execution`
-and reload Run/Bets after terminal execution. All three strategies use the worker;
+and reload Run/Bets after terminal execution. All strategies use the worker;
 pending/failed execution cannot settle. The old decisions preview returns 410.
 
 Agent inference uses native Ollama at `OLLAMA_HOST` (default
@@ -95,19 +253,16 @@ Add `--agent-worker` to start the production durable worker with injected native
 Ollama mock transport and controlled Brave Search responses. Readiness is reported
 only after API and worker startup; metadata includes `worker_pid`. Terminating
 that child exercises restart/recovery against the same disposable database.
-Fixture exit stops its worker and API and drops the generated database. Without
-the option, existing fixture behavior is preserved. FE-05 browser acceptance
-remains pending; backend HTTP tests do not establish browser acceptance.
+Fixture exit stops its worker and API and drops the generated database.
 
 `RUN_POSTGRES_TESTS=1` enables the backend regression suite, including a real
-HTTP create/finalize/settle/reload test and fixture cleanup checks. Final browser
-evidence at desktop/mobile sizes remains pending for FE-04. Fictional results
-do not verify actual provider final-confirmation/Refresh integration, which
-remains a separate, unperformed credentialed check.
+HTTP create/finalize/settle/reload test and fixture cleanup checks. Actual
+provider final confirmation and Refresh coverage require the separate
+credentialed check.
 
-## Game ingress handoff
+## NCAA Football ingress handoff
 
-After setup, use `make migrate` for existing databases. Configure server-side
+After setup, use `make build` for existing databases. Configure server-side
 `CFBD_API_KEY` and `ODDS_API_KEY` in your settings file and recreate the backend
 after changes (`docker compose up -d --force-recreate backend`, with `ENV_FILE`
 exported if used). Leave both blank for the missing-key check below. Use free

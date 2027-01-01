@@ -98,17 +98,25 @@ def context(**attributes):
 
 
 class Operation:
-    """An observed dispatch; even clock/identifier failures stay isolated."""
+    """An observed attempt; even clock/identifier failures stay isolated."""
 
-    def __init__(self, event, **attributes):
+    _events = {
+        "llm_call": ("llm_result", "Request started", "Request completed"),
+        "web_search": ("web_search_result", "Request started", "Request completed"),
+        "historical_sync_started": ("historical_sync_result", "Historical sync started", "Historical sync finished"),
+        "elo_training_started": ("elo_training_result", "Elo training started", "Elo training finished"),
+    }
+
+    def __init__(self, event, *, start_status=None, **attributes):
         self.started = None
         self.finished = False
         self.response_status = None
         try:
-            self.result_event = {"llm_call": "llm_result", "web_search": "web_search_result"}[event]
+            self.result_event, detail, self.result_detail = self._events[event]
             self.attributes = dict(attributes, operation_id=uuid4().hex)
             self.started = monotonic()
-            emit(event, "Request started", **self.attributes)
+            start_attributes = self.attributes if start_status is None else dict(self.attributes, status=start_status)
+            emit(event, detail, **start_attributes)
         except Exception:
             self.started = None
 
@@ -116,7 +124,7 @@ class Operation:
         try:
             if self.started is not None and not self.finished:
                 self.finished = True
-                emit(self.result_event, "Request completed", status=status,
+                emit(self.result_event, self.result_detail, status=status,
                      duration_ms=max(0, (monotonic()-self.started)*1000), **self.attributes)
         except Exception:
             pass
