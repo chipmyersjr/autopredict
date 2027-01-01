@@ -3,7 +3,7 @@
 from collections import defaultdict
 from datetime import datetime
 
-from sqlalchemy import func, literal, select
+from sqlalchemy import column, func, literal, select, table
 from sqlalchemy.orm import Session, aliased
 
 from app.elo import EloSnapshot, GameCandidate, MarketLine, freeze_snapshot
@@ -24,7 +24,7 @@ def _division_i(division: str | None) -> bool | None:
 
 
 def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime,
-                      include_market: bool = True) -> EloSnapshot:
+                      include_market: bool = True, end_season: int | None = None) -> EloSnapshot:
     """Freeze one statement's view even when imports are writing concurrently."""
     home, away = aliased(TeamSeason), aliased(TeamSeason)
     conflicted = select(HistoricalConflict.id).where(
@@ -42,18 +42,29 @@ def load_elo_snapshot(session: Session, *, start_season: int, cutoff: datetime,
         # A quote cannot be known to this application before it was fetched.
         func.greatest(QuoteObservation.source_timestamp, QuoteObservation.fetched_at),
     )).subquery()
+    pairs = select(table("basketball_fixture_pairs", column("source_id"), column("canonical_id"),
+                         column("status"))).cte("reconciled_pairs")
+    verified = select(pairs.c.source_id, pairs.c.canonical_id).where(pairs.c.status == "verified").cte()
+    disputed = select(pairs.c.source_id).where(pairs.c.status != "verified").union(
+        select(pairs.c.canonical_id).where(pairs.c.status != "verified"))
     statement = (
         select(Game.id, Game.season, basketball_day(), Game.start_time, Game.home_team_id, Game.away_team_id,
                Game.home_score, Game.away_score, Game.neutral_site, Game.status,
-               home.division, away.division, conflicted)
+               home.division, away.division, conflicted | Game.id.in_(disputed))
         .select_from(Game)
         .outerjoin(home, (home.team_id == Game.home_team_id) & (home.season == Game.season)
                    & (home.league == Game.league))
         .outerjoin(away, (away.team_id == Game.away_team_id) & (away.season == Game.season)
                    & (away.league == Game.league))
-        .where(Game.league == "ncaab", Game.season >= start_season)
+        .where(Game.league == "ncaab", Game.season >= start_season,
+               Game.id.not_in(select(verified.c.source_id)))
     )
+    if end_season is not None:
+        statement = statement.where(Game.season <= end_season)
     if include_market:
+        market = select(func.coalesce(verified.c.canonical_id, market.c.game_id).label("game_id"),
+                        *(c for c in market.c if c.key != "game_id")).select_from(
+            market.outerjoin(verified, verified.c.source_id == market.c.game_id)).subquery()
         statement = statement.add_columns(
             market.c.id, market.c.provider, market.c.book, market.c.line_kind, market.c.home_spread,
             market.c.home_price, market.c.away_price, market.c.known_at,

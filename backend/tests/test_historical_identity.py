@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from alembic import command
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -79,6 +79,40 @@ def test_odds_only_fixture_links_to_crosswalk_after_schedule_arrives(migrated_da
         assert (game.home_team_id, game.away_team_id) == (home.id, away.id)
         assert link.game_id == game.id
         assert not link_odds_basketball_fixture(session, game, aliases)
+
+
+@pytest.mark.parametrize("order", [("espn", "cbbd"), ("cbbd", "espn")])
+def test_duplicate_finals_are_verified_only_when_unique_and_scores_agree(migrated_database, order):
+    engine, _ = migrated_database
+    with Session(engine) as session, session.begin():
+        home, _, away = teams(session)
+        for team in (home, away):
+            session.add(HistoricalRecord(
+                league="ncaab", provider="hoopr", dataset="team_crosswalk", season=2027,
+                source_key=str(team.id), team_id=team.id, content_hash="0" * 64,
+                payload={"espn_location": team.name, "espn_display_name": team.name + " Owls"},
+            ))
+        games = {}
+        for source in order:
+            suffix = " Owls" if source == "espn" else ""
+            game = Game(league="ncaab", season=2027, home_team=home.name + suffix,
+                        away_team=away.name + suffix, home_team_id=home.id, away_team_id=away.id,
+                        status="completed", start_time=TIP, home_score=80, away_score=60)
+            session.add(game)
+            session.flush()
+            session.add(ProviderGameLink(game_id=game.id, provider=source, league="ncaab",
+                        season=2027, external_id="fixture", home_identity="home", away_identity="away",
+                        fetched_at=NOW))
+            games[source] = game
+        session.flush()
+        pairs = text("SELECT canonical_id, source_id, status FROM basketball_fixture_pairs")
+        assert session.execute(pairs).all() == [(games["espn"].id, games["cbbd"].id, "verified")]
+        games["cbbd"].home_score += 1
+        session.flush()
+        assert session.execute(pairs).one().status == "conflicting_score"
+        games["cbbd"].start_time += timedelta(hours=1)
+        session.flush()
+        assert session.execute(pairs).all() == []
 
 
 def test_provider_identity_day_precision_and_live_link(migrated_database):

@@ -99,6 +99,8 @@ async function request<T>(path: string, signal: AbortSignal, options?: RequestIn
 
 export const getHistoricalCoverage = (signal: AbortSignal) =>
   request<HistoricalCoverage>('/coverage?league=ncaab', signal)
+export const getSeasonEloCoverage = (season: number, signal: AbortSignal) =>
+  request<{ eligible: number; excluded: Record<string, number> }>(`/coverage/${season}/elo`, signal)
 export const getHistoricalJob = (id: string, signal: AbortSignal) =>
   request<HistoricalJob>(jobPath(id), signal)
 export const getHistoricalErrors = (id: string, offset: number, signal: AbortSignal) =>

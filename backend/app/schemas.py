@@ -78,6 +78,8 @@ class MarketResponse(TimestampResponse):
 
 class GameResponse(TimestampResponse):
     id: UUID
+    home_team_id: UUID | None = None
+    away_team_id: UUID | None = None
     league: Literal["ncaaf", "ncaab"]
     result_available: bool = False
     season: int

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { League } from '../api/league'
 import {
   cancelHistoricalSync, getHistoricalCoverage, getHistoricalErrors, getHistoricalJob,
-  historicalErrorPageSize, startHistoricalSync,
+  historicalErrorPageSize, startHistoricalSync, getSeasonEloCoverage,
   type HistoricalCoverage, type HistoricalJob, type HistoricalJobRef, type HistoricalProblem,
   type HistoricalStatus, type SeasonCoverage,
 } from '../api/historical'
@@ -103,6 +103,26 @@ function SourceGaps({ seasons }: { seasons: SeasonCoverage[] }) {
   </section>
 }
 
+function EloCoverage({ season }: { season: number }) {
+  const [result, setResult] = useState('')
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+  async function check() {
+    request.current?.abort()
+    const controller = new AbortController()
+    request.current = controller
+    setResult('Loading…')
+    try {
+      const data = await getSeasonEloCoverage(season, controller.signal)
+      if (!controller.signal.aborted) setResult([`${count(data.eligible)} eligible`,
+        ...Object.entries(data.excluded).map(([reason, n]) => `${count(n)} ${label(reason)}`)].join(' · '))
+    } catch {
+      if (!controller.signal.aborted) setResult('Couldn’t load eligibility.')
+    }
+  }
+  return <><button type="button" onClick={() => void check()}>Check Elo eligibility</button> <span role="status">{result}</span></>
+}
+
 function CoverageTable({ seasons }: { seasons: SeasonCoverage[] }) {
   return <section className="state-panel historical-coverage" aria-labelledby="historical-seasons">
     <h2 id="historical-seasons">Coverage by season</h2>
@@ -110,7 +130,7 @@ function CoverageTable({ seasons }: { seasons: SeasonCoverage[] }) {
     {seasons.length > 0 && <div className="table-scroll" role="region" aria-label="Scrollable season coverage table" tabIndex={0}>
       <table aria-labelledby="historical-seasons">
         <thead><tr>{['Season', 'Games', 'Expected games', 'Final scores', 'Linked teams', 'Games with both teams linked',
-          'Team box scores', 'Player box scores', 'Games with lines', 'Partition status'].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
+          'Team box scores', 'Player box scores', 'Games with lines', 'Partition status', 'Elo training'].map(name => <th key={name} scope="col">{name}</th>)}</tr></thead>
         <tbody>{seasons.map(season => <tr key={season.season}>
           <th scope="row">{season.season}</th>
           <td>{count(season.games)}</td>
@@ -123,6 +143,7 @@ function CoverageTable({ seasons }: { seasons: SeasonCoverage[] }) {
           <td>{count(season.lines)}{season.games > 0 && ` (${coverageRatio(season.lines, season.games)})`}</td>
           <td>{[formatCounts(season.partition_counts), season.pending_partitions > 0 && `${count(season.pending_partitions)} pending`,
             Object.keys(season.gaps).length > 0 && 'Gaps or issues reported'].filter(Boolean).join(' · ') || 'No sync records'}</td>
+          <td>{season.final_scores > 0 ? <EloCoverage season={season.season} /> : 'No finals'}</td>
         </tr>)}</tbody>
       </table>
     </div>}

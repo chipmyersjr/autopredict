@@ -10,7 +10,8 @@ from sqlalchemy import or_, select
 from app.cbbd import CBBDAdapter, CBBDError
 from app.cfbd_import import name, positive_int, timestamp
 from app.historical_identity import (
-    BasketballIdentity, apply_basketball_result, basketball_day, lock_basketball_identity,
+    BasketballIdentity, apply_basketball_result, basketball_day, basketball_crosswalk_aliases,
+    _fixture_alias, lock_basketball_identity,
     record_conflict, resolve_basketball_game, withdraw_basketball_quotes,
 )
 from app.ingress import PACIFIC, pacific_days
@@ -209,6 +210,35 @@ class BasketballScheduleImporter:
             ProviderGameLink.league == "ncaab", ProviderGameLink.provider == "cbbd",
             ProviderGameLink.external_id == data.external_id))
         canonical = None
+        verified_id = None
+        if previous is None and data.start_time is not None:
+            espn_game = select(ProviderGameLink.id).where(
+                ProviderGameLink.provider == "espn", ProviderGameLink.game_id == Game.id).exists()
+            candidates = list(session.scalars(select(Game).where(
+                Game.league == "ncaab", Game.season == data.season,
+                Game.start_time == data.start_time, espn_game)))
+            if candidates:
+                # Cache only for this transaction, so a later crosswalk import is visible.
+                tx = session.get_transaction()
+                if session.info.get("crosswalk_transaction") is not tx:
+                    session.info.update(crosswalk_transaction=tx, season_aliases={})
+                cache = session.info["season_aliases"]
+                if data.season not in cache:
+                    cache[data.season] = basketball_crosswalk_aliases(session, data.season)
+                aliases = cache[data.season]
+                matches = [g for g in candidates if
+                           aliases.get(_fixture_alias(data.home_name)) == {g.home_team_id}
+                           and aliases.get(_fixture_alias(data.away_name)) == {g.away_team_id}
+                           and (not g.venue or not data.venue or _fixture_alias(g.venue) == _fixture_alias(data.venue))]
+                if len(matches) == 1:
+                    candidate = matches[0]
+                    known = dict(session.execute(select(ProviderTeamLink.external_id, ProviderTeamLink.team_id)
+                        .where(ProviderTeamLink.league == "ncaab", ProviderTeamLink.provider == "cbbd",
+                               ProviderTeamLink.external_id.in_((data.home_identity, data.away_identity)))).all())
+                    if (known.get(data.home_identity, candidate.home_team_id) == candidate.home_team_id and
+                            known.get(data.away_identity, candidate.away_team_id) == candidate.away_team_id):
+                        canonical = candidate
+                        verified_id = candidate.id
         if previous is not None:
             if previous.fetched_at > fetched or (
                     record.source_time and previous.source_timestamp and record.source_time < previous.source_timestamp):
@@ -233,7 +263,7 @@ class BasketballScheduleImporter:
                     session.flush()
                     team_id = team.id
                 session.add(ProviderTeamLink(league="ncaab", provider="cbbd", external_id=external, team_id=team_id))
-        resolved = resolve_basketball_game(session, data, fetched_at=fetched,
+        resolved = resolve_basketball_game(session, data, fetched_at=fetched, verified_game_id=verified_id,
                                            refresh_run_id=refresh_run_id, sync_run_id=sync_run_id)
         if resolved is None:
             return "unresolved_canonical_identity", False

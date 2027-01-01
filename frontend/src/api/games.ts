@@ -12,6 +12,7 @@ export interface Market extends Timestamps {
 export interface Game extends Timestamps {
   result_available?: boolean
   id: string; league: League; season: number; week: number | null; home_team: string; away_team: string
+  home_team_id?: string | null; away_team_id?: string | null
   start_time: string | null; game_date: string | null; date_precision: 'exact' | 'day'
   status: string; home_score: number | null; away_score: number | null
   venue: string | null; notes: string | null; markets: Market[]

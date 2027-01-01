@@ -798,6 +798,8 @@ class HistoricalRecord(Timestamps, Base):
         CheckConstraint("league IN ('ncaaf', 'ncaab')", name="ck_historical_records_league"),
         UniqueConstraint("league", "dataset", "provider", "source_key", name="uq_historical_record_source"),
         Index("ix_historical_records_league_season", "league", "season"),
+        Index("ix_historical_team_crosswalk_season", "season",
+              postgresql_where=text("dataset='team_crosswalk' AND provider='hoopr'")),
     )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
     league: Mapped[str] = mapped_column(String(16))

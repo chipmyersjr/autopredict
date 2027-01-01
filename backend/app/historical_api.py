@@ -7,11 +7,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import String, and_, cast, func, literal, null, select, union, union_all
+from sqlalchemy import String, and_, cast, column, func, literal, null, select, table, union, union_all
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
 from app.database import get_session
+from app.elo_data import load_elo_snapshot
 from app.historical_jobs import ACTIVE, LEAGUE, cancel, db_now, start
 from app.ingress import CFBD_FREE_CALLS
 from app.models import (Game, HistoricalConflict, HistoricalLine, HistoricalSyncPartition, HistoricalSyncRun,
@@ -171,11 +172,18 @@ def season_coverage(session, latest_job_id):
     def source_entry(row, source):
         return row["sources"].setdefault(source, {"partition_counts": {}, "pending_partitions": 0, "gaps": {}})
 
+    pairs = table("basketball_fixture_pairs", column("source_id"), column("canonical_id"), column("status"))
+    canonical = func.coalesce(pairs.c.canonical_id, game.id)
+    def count_games(condition=None):
+        count = func.count(canonical.distinct())
+        return count if condition is None else count.filter(condition)
+
     for season, *counts in session.execute(select(
-        game.season, func.count(), func.count().filter(final),
-        func.count().filter(game.home_team_id.is_not(None), game.away_team_id.is_not(None)),
-        *(func.count().filter(condition) for condition in (*stats, lines)),
-    ).where(game.league == LEAGUE).group_by(game.season)):
+        game.season, count_games(), count_games(final),
+        count_games(and_(game.home_team_id.is_not(None), game.away_team_id.is_not(None))),
+        *(count_games(condition) for condition in (*stats, lines)),
+    ).outerjoin(pairs, and_(pairs.c.source_id == game.id, pairs.c.status == "verified"))
+        .where(game.league == LEAGUE).group_by(game.season)):
         entry(season).update(zip(metrics, counts, strict=True))
     part = HistoricalSyncPartition
     for season, source, status, gaps, reason in session.execute(select(
@@ -200,6 +208,13 @@ def season_coverage(session, latest_job_id):
             row["pending_partitions"] += count
             source_entry(row, source)["pending_partitions"] = count
     return sorted(seasons.values(), key=lambda row: row["season"], reverse=True)
+
+
+@router.get("/coverage/{season}/elo")
+def season_elo_coverage(season: int, session: DatabaseSession):
+    snapshot = load_elo_snapshot(session, start_season=season, end_season=season,
+                                 cutoff=db_now(session), include_market=False)
+    return {"eligible": len(snapshot.games), "excluded": dict(snapshot.skipped)}
 
 
 @router.get("/coverage")

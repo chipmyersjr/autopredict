@@ -93,7 +93,8 @@ function isEligible(game: Game, now: number) {
   return game.status === 'scheduled' && startTimestamp(game) > now && game.markets.some(m => isPairedSpread(game, m))
 }
 function GameCard({ game, selected, eligible, toggle, now }: { game: Game; selected: boolean; eligible: boolean; toggle: () => void; now: number }) {
-  const markets = displayedSpreads(game, eligible)
+  const spreadAvailable = isEligible(game, now)
+  const markets = displayedSpreads(game, spreadAvailable)
   return (
     <article className="game-card" aria-labelledby={`game-${game.id}`}>
       <div className="matchup">
@@ -112,7 +113,7 @@ function GameCard({ game, selected, eligible, toggle, now }: { game: Game; selec
       <label className="game-select"><input type="checkbox" checked={selected} disabled={!eligible} onChange={toggle} /> Select {game.away_team} at {game.home_team}</label>
       </div>
       <div className="spreads">
-        {!eligible && <p className="unavailable">No spread available</p>}
+        {!eligible && <p className="unavailable">{spreadAvailable ? 'Missing team rating in selected Elo version' : 'No spread available'}</p>}
         {markets.map((market, index) => (
           <section key={market.id} aria-label={`Spread market ${index + 1}`}>
             <h3>Spread{markets.length > 1 ? ` · Market ${index + 1}` : ''}</h3>
@@ -272,8 +273,12 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
     })
     return () => controller.abort()
   }, [attempt, league, history, window])
-  const eligible = useMemo(() => new Set(state.status === 'success' && !history
-    ? state.games.filter(game => isEligible(game, now)).map(game => game.id) : []), [history, now, state])
+  const eligible = useMemo(() => {
+    const ratings = isElo && version && isTrainedElo(version.config) ? version.config.ratings : undefined
+    return new Set(state.status === 'success' && !history ? state.games.filter(game =>
+      isEligible(game, now) && (!isElo || (ratings && game.home_team_id && game.away_team_id &&
+        game.home_team_id in ratings && game.away_team_id in ratings))).map(game => game.id) : [])
+  }, [history, now, state, isElo, version])
   useEffect(() => {
     if (history || state.status !== 'success') return
     if (!initialized.current && state.games.length) {
