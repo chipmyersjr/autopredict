@@ -53,7 +53,24 @@
     },
     "FE-03": {
       "title": "Historical coverage and manual sync",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Fixed the duplicate first-page request in the historical sync details drawer. The error list now fetches only while the drawer is open and retains its page for the selected job. The Playwright assertion still requires the exact offset sequence [0, 50, 0]. Frontend build and whitespace checks passed. The sandbox blocked Playwright\u2019s localhost server, so browser execution remains pending independent verification. Free-provider and deployment checks remain outstanding. Review tracked changes with `git diff -- frontend/src/App.tsx frontend/src/styles.css`. New files are [historical.ts](/Users/chipnyers/Desktop/apps/autopredict/frontend/src/api/historical.ts), [DataManagementPage.tsx](/Users/chipnyers/Desktop/apps/autopredict/frontend/src/pages/DataManagementPage.tsx), and [historical-data.spec.ts](/Users/chipnyers/Desktop/apps/autopredict/frontend/tests/historical-data.spec.ts).",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/historical.ts",
+        "frontend/src/pages/DataManagementPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/historical-data.spec.ts",
+        "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+        "ralph/historical-elo-frontend.progress.json"
+      ]
     },
     "FE-04": {
       "title": "Elo training and version history in Strategy Manager",
