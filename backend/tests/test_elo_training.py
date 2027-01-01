@@ -3,6 +3,9 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from io import StringIO
+import json
 from threading import Barrier
 from uuid import UUID, uuid4
 
@@ -12,11 +15,13 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app import elo_training
+from app import elo_training, monitor
 from app.elo import (Calibration, EloParameters, FrozenGame, GameCandidate, MarketLine, freeze_snapshot,
                      home_rating_difference, spread_probabilities)
 from app.main import app
-from app.models import EloTrainingJob, Game, HistoricalLine, StrategyVersion, Team, TeamSeason
+from app.models import (EloTrainingJob, Game, HistoricalLine, Market, ProviderGameLink, QuoteObservation,
+                        RefreshRun, Selection, StrategyVersion, Team, TeamSeason, WeeklyRefreshBucket)
+from app.predictors import get_predictor
 from app.run_worker import serve
 from app.seed_strategy import ELO_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_elo_strategy, seed_strategy
 from app.seed_user import seed_user
@@ -229,3 +234,138 @@ def test_publication_failure_rolls_back_new_version(training, monkeypatch, caplo
     with Session(engine) as session:
         stored, = session.scalars(select(StrategyVersion)).all()
         assert stored.id == UUID(original["id"])
+
+
+def add_spread_games(engine, teams):
+    now = datetime.now(UTC)
+    with Session(engine) as session, session.begin():
+        bucket = WeeklyRefreshBucket(week_start=now, week_end=now + timedelta(days=7))
+        session.add(bucket)
+        session.flush()
+        refresh = RefreshRun(bucket_id=bucket.id, league="ncaab", status="succeeded",
+                             started_at=now, deadline_at=now + timedelta(minutes=1), finished_at=now)
+        session.add(refresh)
+        session.flush()
+
+        def add_game(*, league="ncaab", has_teams=True, has_quote=True):
+            game = Game(league=league, season=2020, status="scheduled",
+                        home_team="West", away_team="East", start_time=now + timedelta(days=1),
+                        neutral_site=False)
+            if has_teams:
+                game.home_team_id, game.away_team_id = teams
+            market = Market(type="spread", status="active", selections=[
+                Selection(side="home", line=Decimal("-3.5"), price=Decimal("1.90"), is_active=True),
+                Selection(side="away", line=Decimal("3.5"), price=Decimal("1.95"), is_active=True),
+            ])
+            game.markets.append(market)
+            session.add(game)
+            session.flush()
+            if league == "ncaab":
+                session.add(ProviderGameLink(game_id=game.id, league=league, provider="odds",
+                                             external_id=str(game.id), season=game.season,
+                                             home_identity=game.home_team, away_identity=game.away_team,
+                                             fetched_at=now))
+            quote = None
+            if has_quote:
+                quote = QuoteObservation(game_id=game.id, market_id=market.id, run_id=refresh.id,
+                                         external_event_id=str(game.id), bookmaker="Fixture book",
+                                         home_line=Decimal("-3.5"), away_line=Decimal("3.5"),
+                                         home_price=Decimal("1.90"), away_price=Decimal("1.95"),
+                                         source_timestamp=now, fetched_at=now, content_hash="a" * 64,
+                                         is_current=True)
+                session.add(quote)
+                session.flush()
+            return str(game.id), str(quote.id) if quote else None
+
+        rated, quote = add_game()
+        unrated, _ = add_game(has_teams=False)
+        unquoted, _ = add_game(has_quote=False)
+        football, _ = add_game(league="ncaaf", has_teams=False, has_quote=False)
+        return rated, quote, unrated, unquoted, football
+
+
+def test_elo_api_pins_old_version_through_execution_and_settlement(training, monkeypatch):
+    client, engine = training
+    teams = add_finals(engine, [2, 12, -6, 18, -8, 5, 24, -3, 8, 15])
+    rated, quote, unrated, unquoted, football = add_spread_games(engine, teams)
+
+    def submit(games, **fields):
+        return client.post("/api/runs", headers={"Idempotency-Key": str(uuid4())},
+                           json={"strategy_id": str(ELO_STRATEGY_ID), "game_ids": games,
+                                 "starting_bankroll": "100", "stake_per_bet": "10", **fields})
+
+    untrained = submit([rated])
+    assert untrained.status_code == 422 and "not trained" in untrained.json()["detail"]
+    assert start(client).status_code == 202
+    worker(engine)
+    first, = client.get(f"{STRATEGY}/configurations").json()
+
+    assert start(client, home_advantage=10, k=40).status_code == 202
+    worker(engine)
+    second, _ = client.get(f"{STRATEGY}/configurations").json()
+    seed_strategy(engine)
+    random_version, = client.get(f"/api/strategies/{RANDOM_STRATEGY_ID}/configurations").json()
+    assert submit([rated], strategy_version_id=random_version["id"]).status_code == 422
+    assert submit([football], strategy_version_id=first["id"]).status_code == 422
+    assert submit([rated, football], strategy_version_id=first["id"]).status_code == 422
+    assert submit([unquoted], strategy_version_id=first["id"]).status_code == 409
+
+    response = submit([rated, unrated, unquoted], strategy_version_id=first["id"])
+    assert response.status_code == 201, response.text
+    accepted = response.json()["run"]
+    assert accepted["strategy_version_id"] == first["id"]
+    run_id = accepted["id"]
+    output = StringIO()
+    monkeypatch.setattr(monitor.logger.handlers[0], "stream", output)
+    asyncio.run(serve(engine, lambda kind, config, _: get_predictor(kind, config), once=True))
+    events = [json.loads(line[len("MONITOR "):]) for line in output.getvalue().splitlines()]
+    failure, = events
+    assert failure["event"] == "prediction_failed"
+    assert failure["attributes"]["reason"] == "elo_missing_rating"
+    assert failure["attributes"]["next_state"] == "skipped"
+    assert failure["attributes"]["strategy_version"] == first["id"]
+
+    execution = client.get(f"/api/runs/{run_id}/execution").json()
+    assert execution["status"] == "completed"
+    assert [(row["state"], row["attempts"], row["skip_reason"]) for row in execution["games"]] == [
+        ("bet_created", 1, None), ("skipped", 1, "elo_missing_rating"), ("skipped", 0, "spread_unavailable"),
+    ]
+    detail = client.get(f"/api/runs/{run_id}").json()
+    assert detail["strategy_version_id"] == first["id"] != second["id"]
+    assert detail["strategy_version"]["version_number"] == 1
+    assert detail["strategy_version"]["config"] == first["config"]
+
+    expected = forecast(first["config"], teams)
+    side = "home" if expected.home_decisive >= 0.5 else "away"
+    assert (expected.home_decisive >= 0.5) != (forecast(second["config"], teams).home_decisive >= 0.5)
+    bet, = client.get(f"/api/runs/{run_id}/bets").json()
+    assert bet["side"] == side
+    assert bet["confidence"] == round(100 * max(expected.home_decisive, expected.away_decisive))
+    assert bet["quote_provenance"]["observation_id"] == quote
+    assert Decimal(bet["line"]) == (Decimal("-3.5") if side == "home" else Decimal("3.5"))
+    assert Decimal(bet["price"]) == (Decimal("1.90") if side == "home" else Decimal("1.95"))
+
+    incompatible = uuid4()
+    with Session(engine) as session, session.begin():
+        session.add(StrategyVersion(id=incompatible, strategy_id=ELO_STRATEGY_ID, version_number=3,
+                                    description="Fixture for a model format newer than this worker",
+                                    config={**second["config"], "code_version": "newer-fixture"}))
+    assert submit([rated], strategy_version_id=str(incompatible)).status_code == 422
+    assert submit([rated]).json()["run"]["strategy_version_id"] == second["id"]
+    with Session(engine) as session, session.begin():
+        game = session.get(Game, UUID(rated))
+        game.start_time = datetime.now(UTC) - timedelta(minutes=10)
+        game.status, game.home_score, game.away_score = "completed", 80, 70
+    settled = client.post(f"/api/runs/{run_id}/settle")
+    assert settled.status_code == 200, settled.text
+    outcome = "won" if side == "home" else "lost"
+    assert settled.json()["bets"][0]["status"] == outcome
+    evaluation = client.get(f"/api/runs/{run_id}/evaluation").json()
+    assert evaluation["strategy_version_id"] == first["id"]
+    prediction = evaluation["rows"][0]
+    assert prediction["prediction_id"] == bet["prediction_id"]
+    assert prediction["quote_provenance"]["observation_id"] == quote
+    assert prediction["quote_provenance"]["bookmaker"] == bet["quote_provenance"]["bookmaker"]
+    assert prediction["outcome"] == outcome
+    assert prediction["contract"] == "decisive-spread-v1"
+    assert evaluation["all_forecasts"]["probability_contracts"]["decisive-spread-v1"]["scored_count"] == 1

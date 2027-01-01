@@ -183,6 +183,10 @@ def home_rating_difference(home: float, away: float, neutral: bool | None,
     return home - away + (0 if neutral is True else parameters.home_advantage)
 
 
+def carry_rating(rating: float, carry: float, seasons: int) -> float:
+    return INITIAL_RATING + carry ** seasons * (rating - INITIAL_RATING)
+
+
 def home_win_probability(difference: float) -> float:
     odds = 10 ** (-abs(difference) / 400)
     return (1 if difference >= 0 else odds) / (1 + odds)
@@ -211,8 +215,7 @@ def replay(snapshot: EloSnapshot, parameters: EloParameters = EloParameters(), *
     previous_season = None
     for (season, _), day_games in groupby(snapshot.games, key=_day_key):
         if previous_season is not None and season != previous_season:
-            carry = parameters.carry ** (season - previous_season)
-            ratings = {team: INITIAL_RATING + carry * (value - INITIAL_RATING)
+            ratings = {team: carry_rating(value, parameters.carry, season - previous_season)
                        for team, value in ratings.items()}
         previous_season = season
         day = tuple(day_games)

@@ -2,13 +2,15 @@
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from math import isfinite
 from uuid import UUID
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_serializer, model_validator
-from pydantic import Field, field_validator
+from pydantic import AliasPath, AwareDatetime, Field, FiniteFloat, field_validator
 
 from .agent_profiles import PROFILES
+from .elo import Calibration, EloParameters
 
 
 MAX_SEARCHES_PER_GAME = 10
@@ -190,7 +192,8 @@ class BetDecision(BaseModel):
 ExecutionStatus = Literal["queued", "running", "completed", "failed"]
 GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
-                     "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"]
+                     "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed",
+                     "elo_missing_rating"]
 
 
 class SkippedGame(BaseModel):
@@ -254,6 +257,28 @@ class AgentVersionConfig(BaseModel):
     reflection_model: str = Field(min_length=1, max_length=200)
     reflection_temperature: float = Field(ge=0, le=2, allow_inf_nan=False, strict=True)
     reflection_prompt: str = Field(min_length=1, max_length=10000)
+
+
+class EloExecutionConfig(BaseModel):
+    """Execution fields of the published artifact; reporting fields stay in the version read."""
+    model_config = ConfigDict(allow_inf_nan=False)
+    league: Literal["ncaab"]
+    code_version: Literal["elo-v1"]
+    rating_adjustment: Literal["margin_of_victory"]
+    cutoff: AwareDatetime
+    parameters: EloParameters
+    calibration: Calibration
+    ratings: dict[UUID, FiniteFloat] = Field(min_length=2)
+    rating_season: int = Field(validation_alias=AliasPath("splits", "test", "end_season"), ge=1, le=9999)
+
+    @model_validator(mode="after")
+    def validate_calibration(self):
+        if not all(isfinite(v) for v in (self.calibration.intercept, self.calibration.slope,
+                                         self.calibration.residual_sd)):
+            raise ValueError("Elo calibration requires finite values")
+        if self.calibration.residual_sd <= 0:
+            raise ValueError("Elo calibration requires a positive residual scale")
+        return self
 
 
 class StrategyVersionCreate(BaseModel):

@@ -1,5 +1,6 @@
 import asyncio
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 import json
@@ -10,7 +11,7 @@ import httpx
 
 from app.agent_services import ResearchFailure, SearchResult
 from app.predictors import (
-    AgentPredictor, PredictionFailure, PredictionInput, PredictionLimits,
+    AgentPredictor, EloGameContext, PredictionFailure, PredictionInput, PredictionLimits,
     get_predictor, resolve_prediction,
 )
 from app.schemas import BetDecision
@@ -25,6 +26,42 @@ def game():
                     side=side, line=Decimal(line), price=Decimal("1.91"))
         for side, line in [("home", "-3"), ("away", "3")]
     ))
+
+
+@pytest.mark.parametrize("positional", [True, False])
+def test_elo_uses_saved_spread_and_season_adjusted_ratings(positional):
+    from app.elo import spread_probabilities
+    from app.run_worker import decode_input, encode_input
+
+    value = game()
+    home_id, away_id = uuid4(), uuid4()
+    home, away = value.selections
+    market_id = home.market_id
+    value = replace(value, selections=(
+        away.model_copy(update={"market_id": market_id, "side": "away" if positional else value.away_team}),
+        home.model_copy(update={"side": "home" if positional else value.home_team}),
+    ), elo=EloGameContext(home_id, away_id, 2026, True))
+    assert decode_input(encode_input(value)) == value
+    config = {
+        "league": "ncaab", "code_version": "elo-v1", "rating_adjustment": "margin_of_victory",
+        "cutoff": "2025-04-08T00:00:00Z", "splits": {"test": {"end_season": 2025}},
+        "ratings": {str(home_id): 1550, str(away_id): 1500},
+        "parameters": {"k": 20, "home_advantage": 60, "carry": 0.5},
+        "calibration": {"intercept": -1, "slope": 0.1, "residual_sd": 3},
+    }
+    predictor = get_predictor("elo", config)
+    neutral = asyncio.run(predictor.predict(value))
+    assert neutral.selection_id == away.selection_id  # Home projected to win by 1.5, below 3.
+    assert neutral.confidence == round(100 * spread_probabilities(1.5, 3, -3).away_decisive)
+    assert resolve_prediction(value, neutral).line == Decimal("3")
+
+    non_neutral = replace(value, elo=replace(value.elo, neutral_site=False))
+    at_home = asyncio.run(predictor.predict(non_neutral))
+    assert at_home.selection_id == home.selection_id
+    assert at_home.confidence == round(100 * spread_probabilities(7.5, 3, -3).home_decisive)
+
+    with pytest.raises(PredictionFailure, match="elo_missing_rating"):
+        asyncio.run(predictor.predict(replace(value, elo=replace(value.elo, home_id=uuid4()))))
 
 
 def answer(input, **overrides):

@@ -302,7 +302,9 @@ class RunGame(Timestamps, Base):
         UniqueConstraint("run_id", "game_id", name="uq_run_games_game"),
         UniqueConstraint("run_id", "position", name="uq_run_games_position"),
         CheckConstraint("position >= 0", name="ck_run_games_position"),
-        CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', 'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed')", name="ck_run_games_skip"),
+        CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', "
+                        "'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed', "
+                        "'elo_missing_rating')", name="ck_run_games_skip"),
         CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),

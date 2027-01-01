@@ -11,10 +11,19 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from app.agent_profiles import load_profile
+from app.elo import carry_rating, home_rating_difference, spread_probabilities
 from app.monitor import context, emit, model_chat
 from app.agent_services import GameSearchLimit, ResearchFailure
-from app.schemas import MAX_SEARCHES_PER_GAME, BetDecision
+from app.schemas import MAX_SEARCHES_PER_GAME, BetDecision, EloExecutionConfig
 from app.strategies import ChoiceGenerator, random_decisions
+
+
+@dataclass(frozen=True)
+class EloGameContext:
+    home_id: UUID | None
+    away_id: UUID | None
+    season: int
+    neutral_site: bool | None
 
 
 @dataclass(frozen=True)
@@ -24,6 +33,7 @@ class PredictionInput:
     away_team: str
     kickoff: datetime
     selections: tuple[BetDecision, ...]
+    elo: EloGameContext | None = None
 
     def __post_init__(self):
         if not self.selections or any(s.game_id != self.game_id for s in self.selections):
@@ -69,6 +79,39 @@ class RandomPredictor:
     async def predict(self, input: PredictionInput) -> Prediction:
         selected = random_decisions([input.selections], self.rng)[0]
         return Prediction(selection_id=selected.selection_id)
+
+
+class EloPredictor:
+    def __init__(self, config: EloExecutionConfig):
+        self.config = config
+
+    async def predict(self, input: PredictionInput) -> Prediction:
+        game = input.elo
+        ratings = self.config.ratings
+        if game is None or game.home_id not in ratings or game.away_id not in ratings:
+            raise PredictionFailure("elo_missing_rating")
+
+        params = self.config.parameters
+        seasons = max(0, game.season - self.config.rating_season)
+        home_rating = carry_rating(ratings[game.home_id], params.carry, seasons)
+        away_rating = carry_rating(ratings[game.away_id], params.carry, seasons)
+        difference = home_rating_difference(home_rating, away_rating, game.neutral_site, params)
+        calibration = self.config.calibration
+        margin = calibration.mean_margin(difference)
+
+        markets = {}
+        for selection in input.selections:
+            markets.setdefault(selection.market_id, []).append(selection)
+        forecasts = []
+        for pair in markets.values():
+            home_side = "home" if {s.side for s in pair} == {"home", "away"} else input.home_team
+            home, away = sorted(pair, key=lambda selection: selection.side != home_side)
+            probabilities = spread_probabilities(margin, calibration.residual_sd, float(home.line))
+            forecasts.extend(((home, probabilities.home_decisive), (away, probabilities.away_decisive)))
+        selected, probability = max(forecasts, key=lambda forecast: forecast[1])
+        return Prediction(selection_id=selected.selection_id, confidence=round(100 * probability),
+                          reasoning=f"Elo projects a home margin of {margin:.1f} points. "
+                                    f"The selected spread covers with {probability:.1%} probability excluding pushes.")
 
 
 def resolve_prediction(input: PredictionInput, prediction: Prediction) -> BetDecision:
@@ -305,6 +348,8 @@ def get_predictor(strategy_type: str, config=None, *, rng=None, client=None, sea
     """Dispatch registered types; dependencies are owned by the worker lifecycle."""
     if strategy_type == "random" and config in (None, {}):
         return RandomPredictor(rng)
+    if strategy_type == "elo":
+        return EloPredictor(EloExecutionConfig.model_validate(config))
     if strategy_type == "agent" and isinstance(config, dict) and set(config) == {"profile"}:
         if client is None or search is None or not model:
             raise ValueError("Agent dependencies are required")

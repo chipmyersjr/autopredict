@@ -184,7 +184,27 @@
     },
     "BE-08": {
       "title": "Pinned execution through the existing worker",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Pinned NCAA Basketball Elo runs now execute locally through the existing worker and retain the chosen version, prediction, quote, and bet through settlement. The worker skips games immediately when either team lacks a rating. The regression fixture trains two versions and verifies that the older pin produces its own pick after the newer version publishes. Whitespace and offline migration 0023 checks passed. The focused suite had 149 passes and 73 skips. The full local suite had 374 passes, 368 skips, and one failure because PyArrow was unavailable. Docker socket access was denied, leaving disposable PostgreSQL verification to the runner. FE-05 browser validation, free-provider checks, and deployment migration, worker restart, and readiness checks remain outstanding. Review tracked changes with `git diff -- backend/app backend/tests`. New file: [0023_elo_run_skip.py](/Users/chipnyers/Desktop/apps/autopredict/migrations/versions/0023_elo_run_skip.py).",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo.py",
+        "backend/app/models.py",
+        "backend/app/predictors.py",
+        "backend/app/run_worker.py",
+        "backend/app/runs.py",
+        "backend/app/schemas.py",
+        "backend/tests/test_elo_training.py",
+        "backend/tests/test_predictors.py",
+        "migrations/versions/0023_elo_run_skip.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     },
     "BE-09": {
       "title": "Operational evidence and release verification",
