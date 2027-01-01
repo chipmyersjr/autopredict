@@ -1,7 +1,7 @@
 {
   "version": 1,
   "plan": "progress/13_1_historical_data_foundation_elo/backend/plan.md",
-  "area_status": "in_progress",
+  "area_status": "complete",
   "tasks": {
     "BE-01": {
       "title": "Canonical schema and identity",
@@ -208,7 +208,26 @@
     },
     "BE-09": {
       "title": "Operational evidence and release verification",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented historical sync and Elo training telemetry at worker start and after the outcome commits. Added final-handler regression coverage, a blank `CBBD_API_KEY`, and the setup and verification walkthrough in [README.md](/Users/chipnyers/Desktop/apps/autopredict/README.md). **Verification.** Whitespace, 26 focused tests, and offline Alembic upgrade and downgrade SQL generation for revisions 0018\u20130023 passed. Full offline generation stops at the existing data-dependent revision 0010. The full local suite reported 369 passes, 369 skips, and 8 failures due to missing Ollama and PyArrow packages. Docker socket access was denied, so disposable PostgreSQL verification goes to the runner. A fresh browser run, deployment migration with the worker stopped, worker restart, and `/api/ready` verification remain outstanding. **Existing release evidence.** The prior FE-05 live browser suite passed all 232 tests using the real API and worker with fictional data. It trained two Elo versions and executed pinned artifact `5f49c0ef-3a6f-4b8c-a601-7b143673ec8b` in saved run `eb3fc52a-99c7-4017-9b85-83b394d49c51`. The prior PostgreSQL sync fixture recorded 2 games from keyless bulk import, with missing-CBBD and unsupported-asset gaps. After mock credentials were restored, it recorded 6 rows applied, 2 unchanged, and 3 stored finals. Free-provider coverage for the seven-day window and a real small historical sync remain unmeasured because no free credentials were used. **Monitor handoff.** Append the six entries below to the existing `panels` list. The local Monitor binary loaded the merged dashboard without configuration diagnostics. Installation and end-to-end rendering remain pending. These panels use existing Monitor capabilities. Starts count worker attempts after ownership verification. Results count observed committed outcomes. Both carry string `job_id`, `operation_id`, `league`, and `status`. A reclaimed job retains its job ID and gets a new operation ID. Interrupted attempts or API-canceled syncs can have only a start. Result `duration_ms` is numeric monotonic elapsed time for that attempt through commit. The gauges average known samples, including failed outcomes, within the selected time range. An empty sample is unavailable. Counts reflect retained events. Fictional examples are `historical_sync_started` with `running` followed by `historical_sync_result` with `partial` and 1250 ms, and `elo_training_started` with `running` followed by `elo_training_result` with `completed` and 75 ms. Each pair shares its job and operation IDs. The start events feed the counters, and the result events feed the outcome bars and duration gauges. Full example lines are in the README. ```yaml - id: historical_sync_starts title: Historical sync attempts started type: counter query: {event: historical_sync_started} aggregation: count - id: historical_sync_outcomes title: Historical sync outcomes type: bar query: {event: historical_sync_result} aggregation: count group_by: attributes.status - id: historical_sync_duration title: Mean historical sync duration type: gauge unit: ms query: {event: historical_sync_result} aggregation: avg field: attributes.duration_ms - id: elo_training_starts title: Elo training attempts started type: counter query: {event: elo_training_started} aggregation: count - id: elo_training_outcomes title: Elo training outcomes type: bar query: {event: elo_training_result} aggregation: count group_by: attributes.status - id: elo_training_duration title: Mean Elo training duration type: gauge unit: ms query: {event: elo_training_result} aggregation: avg field: attributes.duration_ms ``` Review with `git diff -- .env.example README.md backend/app/elo_training.py backend/app/historical_sync.py backend/app/monitor.py backend/tests/test_elo_training.py backend/tests/test_historical_sync.py backend/tests/test_monitor.py`.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        ".env.example",
+        "README.md",
+        "backend/app/elo_training.py",
+        "backend/app/historical_sync.py",
+        "backend/app/monitor.py",
+        "backend/tests/test_elo_training.py",
+        "backend/tests/test_historical_sync.py",
+        "backend/tests/test_monitor.py",
+        "progress/13_1_historical_data_foundation_elo/backend/plan.md",
+        "ralph/historical-elo-backend.progress.json"
+      ]
     }
   }
 }

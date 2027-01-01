@@ -20,6 +20,7 @@ from app.hoopr_records import _hash, _json_value
 from app.ingress import ProviderClients
 from app.models import (Game, HistoricalLine, HistoricalSyncPartition, HistoricalSyncRun, HistoricalSyncWork,
                         PlayerGameStat, ProviderGameLink, TeamGameStat)
+from app.monitor import Operation
 from app.refresh_admission import OwnershipLost
 
 
@@ -288,6 +289,7 @@ def _finish_plan(owner):
             work.run_id == owner.run_id, work.error.is_not(None)).order_by(
                 work.error["reason"].as_string().in_(PROVIDER_STOPS).desc().nulls_last(), work.position).limit(1))
         finish(session, session.get(HistoricalSyncRun, owner.run_id), db_now(session), status, error=primary)
+    return status
 
 
 async def _thread(function, *args):
@@ -307,6 +309,7 @@ async def _thread(function, *args):
 async def process_claim(engine, claim, settings, *, bulk_transport=None, college_transport=None):
     owner = HistoricalOwner(engine, claim)
     checked_at = monotonic()
+    observation = None
 
     def check_progress(*_):
         nonlocal checked_at
@@ -317,6 +320,8 @@ async def process_claim(engine, claim, settings, *, bulk_transport=None, college
     try:
         with owner.transaction() as session:
             current = ending_season(db_now(session))
+        observation = Operation("historical_sync_started", job_id=str(owner.run_id), league=LEAGUE,
+                                start_status="running")
         # Bulk and CBBD use separate clients and credentials. The synchronous
         # bulk decoder runs off the worker event loop.
         with httpx.Client(transport=bulk_transport, timeout=10, trust_env=False,
@@ -333,7 +338,7 @@ async def process_claim(engine, claim, settings, *, bulk_transport=None, college
                     else:
                         await _college(owner, work, adapter, mutable)
                     await asyncio.sleep(0)
-        _finish_plan(owner)
+        status = _finish_plan(owner)
     except OwnershipLost:
         pass
     except asyncio.CancelledError:
@@ -350,3 +355,8 @@ async def process_claim(engine, claim, settings, *, bulk_transport=None, college
                        error=_problem("worker", "sync_failed", message="Historical sync failed. Retry the remaining work."))
         except OwnershipLost:
             pass
+        else:
+            if observation is not None:
+                observation.finish("failed")
+    else:
+        observation.finish(status)

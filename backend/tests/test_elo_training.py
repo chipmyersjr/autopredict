@@ -26,6 +26,7 @@ from app.run_worker import serve
 from app.seed_strategy import ELO_STRATEGY_ID, RANDOM_STRATEGY_ID, seed_elo_strategy, seed_strategy
 from app.seed_user import seed_user
 from app.strategy_versions import seed_baselines
+from test_monitor import output, records
 
 
 STRATEGY = f"/api/strategies/{ELO_STRATEGY_ID}"
@@ -127,7 +128,7 @@ def test_seed_and_insufficient_data(training):
     assert client.get(f"{STRATEGY}/versions").json() == []
 
 
-def test_concurrent_requests_reuse_one_job_and_version(training):
+def test_concurrent_requests_reuse_one_job_and_version(training, output):
     client, engine = training
     add_finals(engine, [2, 12, -6, 18, -8, 5, 24, -3, 8, 15])
     barrier = Barrier(2)
@@ -142,6 +143,7 @@ def test_concurrent_requests_reuse_one_job_and_version(training):
     assert first.status_code == second.status_code == 202
     assert first.json()["job_id"] == second.json()["job_id"]
     assert start(client, k=25).status_code == 409
+    assert not records(output)
     worker(engine)
     worker(engine)
     for key in request_ids:
@@ -149,6 +151,13 @@ def test_concurrent_requests_reuse_one_job_and_version(training):
         assert start(client, key, k=25).status_code == 409
     version, = client.get(f"{STRATEGY}/versions").json()
     assert version["version_number"] == 1 and version["stale"] is False
+    began, result = records(output)
+    assert (began["event"], result["event"]) == ("elo_training_started", "elo_training_result")
+    assert began["attributes"]["job_id"] == first.json()["job_id"]
+    assert began["attributes"]["league"] == "ncaab" and began["attributes"]["status"] == "running"
+    duration = result["attributes"]["duration_ms"]
+    assert isinstance(duration, (int, float)) and duration >= 0
+    assert result["attributes"] == dict(began["attributes"], status="completed", duration_ms=duration)
     assert client.post(f"{STRATEGY}/versions", json={
         "description": "Manual edit", "expected_latest_id": version["id"], "config": version["config"],
     }).status_code == 422
@@ -167,13 +176,14 @@ def test_concurrent_requests_reuse_one_job_and_version(training):
     assert client.get(f"{STRATEGY}/versions").json() == [version]
 
 
-def test_frozen_inputs_survive_reclaim_and_older_artifact_reproduces(training):
+def test_frozen_inputs_survive_reclaim_and_older_artifact_reproduces(training, output):
     client, engine = training
     teams = add_finals(engine, [2, 12, -6, 18, -8, 5, 24, -3, 8, 15])
     queued = start(client).json()
     claim = elo_training.claim_next(engine)
     assert str(claim.job_id) == queued["job_id"]
-    assert elo_training._freeze_inputs(engine, claim)
+    with Session(engine) as session, session.begin():
+        elo_training._freeze_inputs(session, elo_training._owned_job(session, claim), elo_training.db_now(session))
     running = job(client, queued["job_id"])
     assert running["status"] == "running" and running["started_at"]
     assert client.get(STRATEGY).json()["latest_training_status"] == "running"
@@ -185,6 +195,7 @@ def test_frozen_inputs_survive_reclaim_and_older_artifact_reproduces(training):
     assert replacement.job_id == claim.job_id and replacement.token != claim.token
     elo_training.process_claim(engine, claim)
     assert job(client, queued["job_id"])["status"] == "running"
+    assert not records(output)
     elo_training.process_claim(engine, replacement)
     version, = client.get(f"{STRATEGY}/configurations").json()
     config = version["config"]
@@ -209,7 +220,7 @@ def test_frozen_inputs_survive_reclaim_and_older_artifact_reproduces(training):
     assert second["config"]["fingerprint"] != first["config"]["fingerprint"]
 
 
-def test_publication_failure_rolls_back_new_version(training, monkeypatch, caplog):
+def test_publication_failure_rolls_back_new_version(training, monkeypatch, caplog, output):
     client, engine = training
     add_finals(engine, [2, 12, -6, 18, -8, 5, 24, -3, 8, 15])
     assert start(client).status_code == 202
@@ -227,6 +238,12 @@ def test_publication_failure_rolls_back_new_version(training, monkeypatch, caplo
     worker(engine)
     result = job(client, retry["job_id"])
     assert result["status"] == "failed" and result["error"] == "publication_failed"
+    assert [(row["event"], row["attributes"]["status"]) for row in records(output)] == [
+        ("elo_training_started", "running"), ("elo_training_result", "completed"),
+        ("elo_training_started", "running"), ("elo_training_result", "failed"),
+    ]
+    assert records(output)[-1]["attributes"]["job_id"] == retry["job_id"]
+    assert "private fixture" not in output.getvalue()
     assert result["version_id"] is None and "private fixture" not in result["message"]
     assert "publication_failed, RuntimeError" in caplog.text
     assert "private fixture" not in caplog.text

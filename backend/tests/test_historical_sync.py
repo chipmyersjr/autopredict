@@ -23,6 +23,7 @@ from app.refresh_admission import OwnershipLost
 from app.run_worker import serve
 from app.settings import Settings
 from test_hoopr_import import SCHEDULE, asset_for
+from test_monitor import output, records
 
 
 NOW = datetime(2026, 12, 30, tzinfo=UTC)
@@ -159,10 +160,11 @@ def test_start_race_and_terminal_idempotency(history):
     assert client.get(f"{GAMES}/{uuid4()}").status_code == 404
 
 
-def test_keyless_bulk_paginated_errors_and_retry_with_corrected_credentials(history, monkeypatch):
+def test_keyless_bulk_paginated_errors_and_retry_with_corrected_credentials(history, monkeypatch, output):
     client, engine = history
     feeds = Feeds()
     first = post(client)
+    assert not records(output)
     drain(engine, monkeypatch, feeds, key=" ")
     assert view(client, first)["status"] == "partial"
     assert feeds.college_calls == []
@@ -225,8 +227,20 @@ def test_keyless_bulk_paginated_errors_and_retry_with_corrected_credentials(hist
     with Session(engine) as session:
         assert session.scalar(select(Game.home_score).where(Game.home_team == "Western")) == 72
 
+    rows = records(output)
+    expected = [(first, "partial"), (rejected, "partial"), (restored, "complete"), (conflicting, "partial")]
+    assert len(rows) == 2 * len(expected)
+    for (start, result), (job_id, status) in zip(zip(rows[::2], rows[1::2]), expected):
+        assert (start["event"], result["event"]) == ("historical_sync_started", "historical_sync_result")
+        assert start["attributes"]["job_id"] == job_id
+        assert start["attributes"]["league"] == "ncaab" and start["attributes"]["status"] == "running"
+        duration = result["attributes"]["duration_ms"]
+        assert isinstance(duration, (int, float)) and duration >= 0
+        assert result["attributes"] == dict(start["attributes"], status=status, duration_ms=duration)
+    assert "private fixture token" not in output.getvalue()
 
-def test_cancel_in_flight_fences_call_and_allows_retry(history, monkeypatch):
+
+def test_cancel_in_flight_fences_call_and_allows_retry(history, monkeypatch, output):
     client, engine = history
     feeds = Feeds()
     feeds.include_unsupported = False
@@ -238,6 +252,8 @@ def test_cancel_in_flight_fences_call_and_allows_retry(history, monkeypatch):
 
     drain(engine, monkeypatch, feeds, key="fake", college=cancel_while_fetching)
     assert view(client, job)["status"] == "canceled"
+    start, = records(output)
+    assert start["event"] == "historical_sync_started" and start["attributes"]["job_id"] == job
     assert client.get(COVERAGE).json()["totals"]["games"] == 1
     with Session(engine) as session:
         call = session.scalar(select(ProviderCallReservation))
@@ -247,6 +263,23 @@ def test_cancel_in_flight_fences_call_and_allows_retry(history, monkeypatch):
     drain(engine, monkeypatch, feeds, key="fake")
     assert view(client, retry)["status"] == "complete"
     assert client.get(COVERAGE).json()["totals"]["games"] == 3
+
+
+def test_sync_worker_failure_emits_durable_result(history, monkeypatch, output):
+    client, engine = history
+    job = post(client)
+
+    def fail(*_):
+        raise RuntimeError("private discovery exception")
+
+    monkeypatch.setattr(historical_sync, "_discover", fail)
+    drain(engine, monkeypatch, Feeds())
+    assert view(client, job)["status"] == "failed"
+    start, result = records(output)
+    assert (start["event"], result["event"]) == ("historical_sync_started", "historical_sync_result")
+    assert start["attributes"]["operation_id"] == result["attributes"]["operation_id"]
+    assert result["attributes"]["job_id"] == job and result["attributes"]["status"] == "failed"
+    assert "private discovery exception" not in output.getvalue()
 
 
 def test_budget_pause_keeps_processing_public_bulk(history, monkeypatch):

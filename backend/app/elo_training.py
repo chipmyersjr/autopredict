@@ -15,6 +15,7 @@ from app.elo_data import load_elo_snapshot
 from app.elo_evaluation import evaluate_elo
 from app.historical_jobs import LEASE, db_now
 from app.models import EloTrainingJob, StrategyVersion
+from app.monitor import Operation
 from app.strategy_versions import latest_version
 
 
@@ -53,21 +54,15 @@ def _owned_job(session, claim):
     return None
 
 
-def _freeze_inputs(engine, claim):
-    with Session(engine) as session, session.begin():
-        job = _owned_job(session, claim)
-        cutoff = db_now(session)
-        if job is None or cutoff >= job.lease_expires_at:
-            return False
-        if job.started_at is None:
-            # Large historical reads and their snapshot writes have a dedicated
-            # statement budget. The API keeps the normal short timeout.
-            session.execute(text("SET LOCAL statement_timeout = '2min'"))
-            snapshot = load_elo_snapshot(session, start_season=job.settings["start_season"], cutoff=cutoff)
-            job.snapshot = SNAPSHOT.dump_python(snapshot, mode="json")
-            job.started_at = cutoff
-        job.lease_expires_at = db_now(session) + LEASE
-        return True
+def _freeze_inputs(session, job, cutoff):
+    if job.started_at is None:
+        # Large historical reads and their snapshot writes have a dedicated
+        # statement budget. The API keeps the normal short timeout.
+        session.execute(text("SET LOCAL statement_timeout = '2min'"))
+        snapshot = load_elo_snapshot(session, start_season=job.settings["start_season"], cutoff=cutoff)
+        job.snapshot = SNAPSHOT.dump_python(snapshot, mode="json")
+        job.started_at = cutoff
+    job.lease_expires_at = db_now(session) + LEASE
 
 
 def _finish(job, now, status, *, error=None):
@@ -101,9 +96,16 @@ def _publish(session, job, snapshot, evaluation):
 
 def process_claim(engine, claim):
     error = "training_failed"
+    observation = None
     try:
-        if not _freeze_inputs(engine, claim):
-            return
+        with Session(engine) as session, session.begin():
+            job = _owned_job(session, claim)
+            cutoff = db_now(session)
+            if job is None or cutoff >= job.lease_expires_at:
+                return
+            observation = Operation("elo_training_started", job_id=str(job.id), league=job.league,
+                                    start_status="running")
+            _freeze_inputs(session, job, cutoff)
         with Session(engine) as session, session.begin():
             job = _owned_job(session, claim)
             if job is None or db_now(session) >= job.lease_expires_at:
@@ -116,18 +118,23 @@ def process_claim(engine, claim):
             evaluation = evaluate_elo(snapshot, parameters)
             error = "publication_failed"
             _publish(session, job, snapshot, evaluation)
-        return
     except EloDataError:
         error = "insufficient_data"
     except Exception as exc:
         cause = exc.orig if isinstance(exc, DBAPIError) else exc
         logger.error("Elo training job %s failed (%s, %s, SQLSTATE %s)", claim.job_id,
                      error, type(cause).__name__, getattr(cause, "sqlstate", None))
+    else:
+        observation.finish("completed")
+        return
 
     with Session(engine) as session, session.begin():
         job = _owned_job(session, claim)
-        if job is not None:
-            _finish(job, db_now(session), "failed", error=error)
+        if job is None:
+            return
+        _finish(job, db_now(session), "failed", error=error)
+    if observation is not None:
+        observation.finish("failed")
 
 
 def work_once(engine):
