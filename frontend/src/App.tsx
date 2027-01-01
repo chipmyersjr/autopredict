@@ -94,7 +94,7 @@ export default function App() {
       </div>
     </aside>}
     <div className="app-workspace">
-    {route === '#/strategies' ? <StrategiesPage /> : route === '#/data-management' ? <DataManagementPage key={league} league={league} /> : isGames ? <GamesPage key={league} league={league} autoSelect={!leagueChanged} /> : route === '#/dashboard' ? <DashboardPage key={league} league={league} /> : route === '#/runs' ? <RunsPage key={league} league={league} /> : route.startsWith('#/runs/') ? <RunDetail key={`${league}:${route}`} id={route.slice(7)} /> : <main><h1>Page not found</h1><a href="#/games">Choose games</a></main>}
+    {route === '#/strategies' ? <StrategiesPage league={league} /> : route === '#/data-management' ? <DataManagementPage key={league} league={league} /> : isGames ? <GamesPage key={league} league={league} autoSelect={!leagueChanged} /> : route === '#/dashboard' ? <DashboardPage key={league} league={league} /> : route === '#/runs' ? <RunsPage key={league} league={league} /> : route.startsWith('#/runs/') ? <RunDetail key={`${league}:${route}`} id={route.slice(7)} /> : <main><h1>Page not found</h1><a href="#/games">Choose games</a></main>}
     </div>
   </div>
 }

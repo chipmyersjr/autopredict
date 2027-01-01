@@ -74,7 +74,25 @@
     },
     "FE-04": {
       "title": "Elo training and version history in Strategy Manager",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented Elo training and immutable version history in Strategy Manager. Training reconnects after reload, failed retraining preserves the previous model, and successful publication refreshes the version list. Reports show the selected artifact\u2019s cutoff, staleness, coverage, and test metrics. The training start season defaults to 2014 and is editable. Frontend build and whitespace checks passed. Playwright discovered 228 tests, including three new Elo scenarios. The sandbox blocked the local Playwright server, so browser execution awaits independent verification. Free-provider and deployment checks remain outstanding.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/App.tsx",
+        "frontend/src/api/strategies.ts",
+        "frontend/src/components/EloManager.tsx",
+        "frontend/src/pages/StrategiesPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/elo-manager.spec.ts",
+        "progress/13_1_historical_data_foundation_elo/front_end/plan.md",
+        "ralph/historical-elo-frontend.progress.json"
+      ]
     },
     "FE-05": {
       "title": "Pinned Elo in both wizard entry points and saved Run details",

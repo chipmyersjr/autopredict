@@ -271,6 +271,10 @@ main {overflow-wrap:anywhere}
 .historical-sync p, .historical-drawer p { margin-top: 8px; }
 .historical-sync progress { display: block; width: min(100%, 26rem); margin-top: 12px; }
 .historical-coverage .table-scroll { margin-top: 12px; }
+.elo-table { width: 100%; border-collapse: collapse; }
+.elo-table th[scope="row"] { text-align: left; }
+.elo-table button { margin: 0; }
+.elo-train { margin-top: 16px; }
 .historical-coverage table { width: 100%; min-width: 850px; border-collapse: collapse; }
 .historical-coverage th[scope="row"] { text-align: left; }
 .historical-coverage td:last-child { min-width: 120px; }
