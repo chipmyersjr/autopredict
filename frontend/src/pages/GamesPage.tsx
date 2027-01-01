@@ -5,7 +5,7 @@ import { getGames, refreshGames } from '../api/games'
 import type { League } from '../api/league'
 import { getStrategies, getConfigurations } from '../api/strategies'
 import type { Strategy, StrategyVersion } from '../api/strategies'
-import type { Game, GamesWindow, Market } from '../api/games'
+import type { Game, GamesWindow, Market, RefreshResult, RefreshStage } from '../api/games'
 import DryRunForm from '../components/DryRunForm'
 import VersionSettings, { versionLabel } from '../components/VersionSettings'
 
@@ -132,6 +132,25 @@ function GameCard({ game, selected, eligible, toggle, now }: { game: Game; selec
 }
 type GamesResult = { status: 'error'; attempt: number } | { status: 'success'; attempt: number; games: Game[] }
 const loading = { status: 'loading' } as const
+
+const refreshStageLabels = { schedule_results: 'Schedule and results', odds: 'Spreads' }
+const providerLabels = { cbbd: 'CollegeBasketballData', odds: 'The Odds API' }
+const outcomeLabels = {
+  updated: 'Updated', empty: 'Empty', unavailable: 'Unavailable',
+  partial: 'Partial coverage', paused: 'Paused', failed: 'Failed',
+}
+
+function RefreshStageFeedback({ label, stage }: { label: string; stage: RefreshStage }) {
+  return <section aria-label={label}>
+    <h3>{label} · {providerLabels[stage.provider]}</h3>
+    <p><strong>{outcomeLabels[stage.outcome]}</strong> · {stage.message}</p>
+    {stage.required_env && !stage.message.includes(stage.required_env) &&
+      <p>{stage.reason === 'rejected_credentials' ? 'Verify and update' : 'Add'} <code>{stage.required_env}</code> in your private runtime.env and recreate backend and worker.</p>}
+  </section>
+}
+
+type RefreshFeedback = Pick<RefreshResult, 'message' | 'stage_outcomes'>
+
 export default function GamesPage({ league, autoSelect }: { league: League; autoSelect: boolean }) {
   const [creating, setCreating] = useState(() => loadPending() !== null)
   const [history, setHistory] = useState(false)
@@ -186,11 +205,11 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
   const refreshButton = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
+  const [refreshFeedback, setRefreshFeedback] = useState<RefreshFeedback | null>(null)
   useEffect(() => () => { refreshPending.current?.abort() }, [])
   useEffect(() => {
-    if (refreshMessage !== null) dialog.current?.showModal()
-  }, [refreshMessage])
+    if (refreshFeedback !== null) dialog.current?.showModal()
+  }, [refreshFeedback])
   async function refresh() {
     if (refreshPending.current) return
     const controller = new AbortController()
@@ -200,13 +219,20 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
       const result = await refreshGames(controller.signal, league)
       if (controller.signal.aborted) return
       setRemainingRefreshes(result.remaining_refreshes)
-      setRefreshMessage(result.message)
+      const { schedule_results, odds } = result.stage_outcomes
+      // Partial refresh summaries can repeat the two messages shown below.
+      const details = schedule_results && odds ? ` ${schedule_results.message} ${odds.message}` : ''
+      const message = details && result.message.endsWith(details) ? result.message.slice(0, -details.length) : result.message
+      setRefreshFeedback({ message, stage_outcomes: result.stage_outcomes })
       if (result.data_changed) {
         setReviewChanged(true)
         reloadGames()
       }
     } catch {
-      if (!controller.signal.aborted) setRefreshMessage('Refresh failed. Unable to refresh games. Please try again.')
+      if (!controller.signal.aborted) setRefreshFeedback({
+        message: 'Refresh failed. Unable to refresh games. Please try again.',
+        stage_outcomes: {},
+      })
     } finally {
       if (refreshPending.current === controller) {
         refreshPending.current = null
@@ -279,9 +305,13 @@ export default function GamesPage({ league, autoSelect }: { league: League; auto
             event.currentTarget.querySelector('button')?.focus()
           }
         }}
-        onClose={() => { setRefreshMessage(null); refreshButton.current?.focus() }}>
+        onClose={() => { setRefreshFeedback(null); refreshButton.current?.focus() }}>
         <h2 id="refresh-title">Refresh result</h2>
-        <p id="refresh-message">{refreshMessage}</p>
+        <p id="refresh-message">{refreshFeedback?.message}</p>
+        {refreshFeedback && (['schedule_results', 'odds'] as const).map(key => {
+          const stage = refreshFeedback.stage_outcomes[key]
+          return stage && <RefreshStageFeedback key={key} label={refreshStageLabels[key]} stage={stage} />
+        })}
         <button autoFocus onClick={() => dialog.current?.close()}>Close</button>
       </dialog>
       <div role="status" aria-live="polite">

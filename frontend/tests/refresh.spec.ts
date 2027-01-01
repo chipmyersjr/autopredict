@@ -1,5 +1,6 @@
 import { chooseGames, randomStrategy } from './support/guided'
 import { test, expect } from './support/version-fixture'
+import type { RefreshResult, RefreshStage } from '../src/api/games'
 
 const envelope = {
   success: true, reason: 'refreshed', message: 'Refresh successful. 17 refreshes remaining this week. 2 are reserved until Sunday.',
@@ -202,4 +203,148 @@ for (const partial of [false, true]) test(`Sunday ${partial ? 'partial' : 'full'
   await chooseGames(page)
   await expect(page.locator('.scores')).toHaveText(['Score: Washington 24 · Oregon 28', 'Score: UCLA 21 · USC 0'])
   expect(posts).toBe(1)
+})
+
+const basketballFinal = {
+  ...completed, league: 'ncaab', season: 2027, week: null, date_precision: 'exact',
+  start_time: '2026-12-08T03:00:00Z', game_date: '2026-12-07', home_score: 70, away_score: 65,
+}
+const scheduled = {
+  ...basketballFinal, id: 'scheduled', home_team: 'Duke', away_team: 'UNC', status: 'scheduled',
+  start_time: '2026-12-09T03:00:00Z', game_date: '2026-12-08', home_score: null, away_score: null,
+}
+const priced = {
+  ...scheduled, markets: [{ id: 'spread', type: 'spread', status: 'active', selections: [
+    { id: 'home', side: 'home', line: '-4.5', price: '1.91', is_active: true },
+    { id: 'away', side: 'away', line: '4.5', price: '1.91', is_active: true },
+  ] }],
+}
+const scheduleUpdated: RefreshStage = {
+  provider: 'cbbd', outcome: 'updated', reason: 'updated', message: 'Basketball schedule and results refreshed.',
+}
+const oddsUpdated: RefreshStage = {
+  provider: 'odds', outcome: 'updated', reason: 'updated', message: 'Available spreads refreshed.',
+}
+const scheduleMissing: RefreshStage = {
+  provider: 'cbbd', outcome: 'unavailable', reason: 'missing_credentials', required_env: 'CBBD_API_KEY',
+  message: 'CollegeBasketballData is unavailable. CBBD_API_KEY is missing. Add it in your private runtime.env and recreate backend and worker.',
+}
+const oddsMissing: RefreshStage = {
+  provider: 'odds', outcome: 'unavailable', reason: 'missing_credentials', required_env: 'ODDS_API_KEY',
+  message: 'The Odds API is unavailable. ODDS_API_KEY is missing. Add it in your private runtime.env and recreate backend and worker.',
+}
+
+type BasketballRow = typeof basketballFinal | typeof scheduled | typeof priced
+interface BasketballRefreshCase {
+  name: string
+  initial: BasketballRow[]
+  reason: string
+  schedule: RefreshStage
+  odds: RefreshStage
+  changed?: BasketballRow[]
+  restore?: boolean
+}
+
+const basketballCases: BasketballRefreshCase[] = [
+  {
+    name: 'both stages update', initial: [basketballFinal], reason: 'refreshed',
+    schedule: scheduleUpdated, odds: oddsUpdated, changed: [basketballFinal, priced],
+  },
+  {
+    name: 'odds rejects its key', initial: [basketballFinal], reason: 'partial_failure',
+    schedule: scheduleUpdated, odds: {
+      ...oddsMissing, reason: 'rejected_credentials',
+      message: 'The Odds API is unavailable. ODDS_API_KEY was rejected. Verify the key and update it in your private runtime.env and recreate backend and worker.',
+    }, changed: [basketballFinal, scheduled],
+  },
+  {
+    name: 'schedule provider has an outage', initial: [basketballFinal, scheduled], reason: 'partial_failure',
+    schedule: {
+      provider: 'cbbd', outcome: 'failed', reason: 'provider_failure',
+      message: 'CollegeBasketballData could not complete the request. Retry later.',
+    }, odds: oddsUpdated, changed: [basketballFinal, priced],
+  },
+  {
+    name: 'odds pauses for quota', initial: [basketballFinal], reason: 'partial_failure',
+    schedule: scheduleUpdated, odds: {
+      provider: 'odds', outcome: 'paused', reason: 'provider_budget',
+      message: 'The Odds API allowance was reached. Retry after the quota resets.',
+    }, changed: [basketballFinal, scheduled],
+  },
+  {
+    name: 'schedule and spreads are empty', initial: [], reason: 'no_games',
+    schedule: { ...scheduleUpdated, outcome: 'empty', reason: 'empty', message: 'CollegeBasketballData returned no applicable games.' },
+    odds: { ...oddsUpdated, outcome: 'empty', reason: 'empty', message: 'The Odds API returned no eligible spreads.' },
+  },
+  {
+    name: 'both keys are missing and then restored', initial: [basketballFinal, priced], reason: 'configuration_error',
+    schedule: scheduleMissing, odds: oddsMissing, restore: true,
+  },
+]
+
+for (const scenario of basketballCases) test(`basketball refresh feedback when ${scenario.name}`, async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-08T00:00:00Z'))
+  await page.addInitScript(() => localStorage.setItem('autopredict.league', 'ncaab'))
+  let stored = scenario.initial
+  let reads = 0, posts = 0
+  await page.route('**/api/games?window=current&league=ncaab', route => {
+    reads++
+    return route.fulfill({ json: stored })
+  })
+  const respond = (reason: string, schedule: RefreshStage, odds: RefreshStage, changed?: BasketballRow[]): RefreshResult => {
+    if (changed) stored = changed
+    const success = reason === 'refreshed' || reason === 'no_games'
+    const message = reason === 'partial_failure'
+      ? `Refresh failed to update all data. Successful updates were saved; failed stages kept saved data. ${schedule.message} ${odds.message}`
+      : success ? 'Refresh successful.' : 'Refresh failed: provider credentials are missing or were rejected.'
+    return {
+      ...envelope, success, reason, message, data_changed: Boolean(changed),
+      stage_outcomes: { schedule_results: schedule, odds },
+    }
+  }
+  await page.route('**/api/games/refresh', route => {
+    expect(route.request().postDataJSON()).toEqual({ league: 'ncaab' })
+    posts++
+    const json = posts === 1 ? respond(scenario.reason, scenario.schedule, scenario.odds, scenario.changed)
+      : respond('refreshed', scheduleUpdated, oddsUpdated, [{ ...basketballFinal, home_score: 72 }, priced])
+    return route.fulfill({ json })
+  })
+
+  await page.goto('/')
+  if (scenario.initial.length) await expect(page.getByRole('article')).toHaveCount(scenario.initial.length)
+  else await expect(page.getByText(/No games stored for this week/)).toBeVisible()
+  const initialReads = reads
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Refresh result' })
+  const scheduleFeedback = dialog.getByRole('region', { name: 'Schedule and results' })
+  const oddsFeedback = dialog.getByRole('region', { name: 'Spreads' })
+  await refresh.click()
+  await expect(scheduleFeedback.getByRole('heading')).toHaveText('Schedule and results · CollegeBasketballData')
+  await expect(oddsFeedback.getByRole('heading')).toHaveText('Spreads · The Odds API')
+  for (const [region, stage] of [[scheduleFeedback, scenario.schedule], [oddsFeedback, scenario.odds]] as const) {
+    await expect(region.getByText(stage.message, { exact: false })).toBeVisible()
+    await expect(region.locator('strong')).toHaveText(new RegExp(`^${stage.outcome}$`, 'i'))
+  }
+  await dialog.getByRole('button', { name: 'Close' }).click()
+
+  const expected = scenario.changed ?? scenario.initial
+  await expect(page.getByRole('article')).toHaveCount(expected.length)
+  if (expected.includes(basketballFinal)) await expect(page.locator('.scores')).toHaveText('Score: UCLA 65 · USC 70')
+  if (!expected.length) await expect(page.getByText(/No games stored for this week/)).toBeVisible()
+  const matchup = page.getByRole('article', { name: 'UNC at Duke' })
+  if (expected.includes(priced)) await expect(matchup.getByRole('region', { name: 'Spread market 1' })).toBeVisible()
+  if (expected.includes(scheduled)) await expect(matchup.getByText('No spread available')).toBeVisible()
+  expect(reads).toBe(initialReads + (scenario.changed ? 1 : 0))
+
+  if (scenario.restore) {
+    await refresh.click()
+    await expect(scheduleFeedback).toContainText(scheduleUpdated.message)
+    await expect(oddsFeedback).toContainText(oddsUpdated.message)
+    await expect(dialog.getByText(/CBBD_API_KEY|ODDS_API_KEY/)).toHaveCount(0)
+    await dialog.getByRole('button', { name: 'Close' }).click()
+    await expect(page.locator('.scores')).toHaveText('Score: UCLA 65 · USC 72')
+    await expect(matchup.getByRole('region', { name: 'Spread market 1' })).toBeVisible()
+    expect(reads).toBe(initialReads + 1)
+    expect(posts).toBe(2)
+  }
 })

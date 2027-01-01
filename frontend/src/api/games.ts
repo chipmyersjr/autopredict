@@ -33,11 +33,31 @@ export async function getGames(signal: AbortSignal, window?: GamesWindow, league
   return response.json()
 }
 
+export interface RefreshStage {
+  provider: 'cbbd' | 'odds'
+  outcome: 'updated' | 'empty' | 'unavailable' | 'partial' | 'paused' | 'failed'
+  reason: string
+  message: string
+  required_env?: string
+}
+
 export interface RefreshResult {
   success: boolean; reason: string; message: string
   remaining_refreshes: number | null; reserved_for_sunday: number
   retry_at: string | null; data_changed: boolean; run_id: string | null
+  stage_outcomes: { schedule_results?: RefreshStage; odds?: RefreshStage }
 }
+
+function readRefreshStage(value: unknown, provider: RefreshStage['provider']): RefreshStage | undefined {
+  if (!value || typeof value !== 'object') return
+  const stage = value as Record<string, unknown>
+  const { outcome, reason, message, required_env } = stage
+  if (stage.provider !== provider || typeof reason !== 'string' || typeof message !== 'string' || !message.trim()) return
+  if (outcome !== 'updated' && outcome !== 'empty' && outcome !== 'unavailable' &&
+      outcome !== 'partial' && outcome !== 'paused' && outcome !== 'failed') return
+  return { provider, outcome, reason, message, required_env: typeof required_env === 'string' ? required_env : undefined }
+}
+
 export async function refreshGames(signal: AbortSignal, league: League = 'ncaaf'): Promise<RefreshResult> {
   const response = await fetch(`${baseUrl}/api/games/refresh`, {
     method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ league }),
@@ -49,5 +69,12 @@ export async function refreshGames(signal: AbortSignal, league: League = 'ncaaf'
     typeof value.message !== 'string' || !value.message.trim() || typeof value.data_changed !== 'boolean' ||
     !(value.remaining_refreshes === null || count(value.remaining_refreshes)) || !count(value.reserved_for_sunday) ||
     !nullableString(value.retry_at) || !nullableString(value.run_id)) throw new Error('Invalid refresh response')
-  return value
+  // Football and admission responses can lack the structured basketball stages.
+  return {
+    ...value,
+    stage_outcomes: {
+      schedule_results: readRefreshStage(value.stage_outcomes?.schedule_results, 'cbbd'),
+      odds: readRefreshStage(value.stage_outcomes?.odds, 'odds'),
+    },
+  }
 }

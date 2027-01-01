@@ -16,13 +16,13 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
   - Validation: Playwright fixtures cover days 1–7, a Pacific week boundary, canceled/TBD games, lost eligibility and rapid league/window switching.
   - Completion notes: Games and the run picker share This week and Next 7 days ranges. They show Pacific dates, label TBD tips, and prevent games without an eligible spread from reaching Finalize. Selections revalidate after range, league, or refresh changes. Updated the reported browser regressions to check the current Runs table and saved details. The frontend build and whitespace check passed, and Playwright discovered 214 tests. Local browser execution was blocked by sandbox restrictions on localhost and Docker, so independent verification is pending. Free-provider coverage and deployment remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/api/games.ts, frontend/src/pages/GamesPage.tsx, frontend/src/styles.css, frontend/tests/basketball-run.spec.ts, frontend/tests/games.spec.ts, frontend/tests/ncaa-games-shell.spec.ts, frontend/tests/ncaa-games-visual.spec.ts, frontend/tests/runs.spec.ts, frontend/tests/saved-reasoning.spec.ts, frontend/tests/settlement.spec.ts, frontend/tests/strategies.spec.ts, frontend/tests/version-pinning.spec.ts, frontend/tests/weekly-games.spec.ts, progress/13_1_historical_data_foundation_elo/front_end/plan.md, ralph/historical-elo-frontend.progress.json. Logs: .git/ralph/31f5068326fb76a4/FE-01-002.*.
 
-- [ ] FE-02 — Independent refresh feedback
-  - Status: not_started
+- [x] FE-02 — Independent refresh feedback
+  - Status: complete
   - Scope (phase 2): Read schedule_results and odds from stage_outcomes on the existing Refresh action. Display provider messages, exact required_env and remediation. Reload saved games when data_changed is true, including partial outcomes.
   - Dependencies: BE-04.
   - Acceptance criteria: Users can distinguish updated schedules from missing prices, rejected keys, quota pauses and outages. Saved games remain readable after a failed stage.
   - Validation: Mock both successful, either failing, both missing, empty schedules and restored credentials in refresh.spec.ts. Verify the visible provider states and the rows after reload.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Refresh now shows separate schedule and spread outcomes with provider messages, exact environment variable names, and remediation. Saved games reload whenever data_changed is true, including after partial success. Six controlled browser scenarios cover success, rejected or missing credentials, outage, quota pause, empty results, and retry after credentials are restored. The frontend build and whitespace check passed, and Playwright discovered 220 tests. The sandbox blocked the local browser server, so execution is pending independent verification. Free-provider coverage and deployment remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed. Files: frontend/src/api/games.ts, frontend/src/pages/GamesPage.tsx, frontend/tests/refresh.spec.ts, progress/13_1_historical_data_foundation_elo/front_end/plan.md, ralph/historical-elo-frontend.progress.json. Logs: .git/ralph/31f5068326fb76a4/FE-02-003.*.
 
 - [ ] FE-03 — Historical coverage and manual sync
   - Status: not_started
@@ -57,4 +57,11 @@ Governing scope and acceptance: [historical data foundation and Elo, §§1–9](
 - Completed tasks: FE-01.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed.
 - Completion notes: Games and the run picker share This week and Next 7 days ranges. They show Pacific dates, label TBD tips, and prevent games without an eligible spread from reaching Finalize. Selections revalidate after range, league, or refresh changes. Updated the reported browser regressions to check the current Runs table and saved details. The frontend build and whitespace check passed, and Playwright discovered 214 tests. Local browser execution was blocked by sandbox restrictions on localhost and Docker, so independent verification is pending. Free-provider coverage and deployment remain unverified.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2026-12-31 16:15 PST — FE-02 Ralph execution
+
+- Completed tasks: FE-02.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Build browser image passed; Frontend build and controlled Playwright suite passed.
+- Completion notes: Refresh now shows separate schedule and spread outcomes with provider messages, exact environment variable names, and remediation. Saved games reload whenever data_changed is true, including after partial success. Six controlled browser scenarios cover success, rejected or missing credentials, outage, quota pause, empty results, and retry after credentials are restored. The frontend build and whitespace check passed, and Playwright discovered 220 tests. The sandbox blocked the local browser server, so execution is pending independent verification. Free-provider coverage and deployment remain unverified.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
