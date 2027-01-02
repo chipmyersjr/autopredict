@@ -253,6 +253,8 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         return result(prior), False
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
+    if strategy.type == "xgboost":
+        raise HTTPException(422, "XGBoost prediction is unavailable")
     if strategy.type != "elo":
         StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
         version = (session.scalar(select(StrategyVersion).where(

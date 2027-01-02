@@ -90,6 +90,11 @@ for key in ("CBBD_API_KEY", "ODDS_API_KEY"):
 done
 ```
 
+The Compose API and worker share the `model_artifacts` volume at
+`/var/lib/autopredict/models`. Preserve this volume alongside PostgreSQL data
+when recreating containers or restoring saved model versions. The backend
+image installs the pinned CPU XGBoost stack for Linux amd64 and arm64.
+
 The presence check prints only key names and whether each is set. Verify validity by selecting **NCAA
 Basketball** and clicking **Refresh** in Games. Inspect the separate schedule
 and odds outcomes and the **Next 7 days** window. Record dates covered, missing

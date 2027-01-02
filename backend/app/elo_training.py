@@ -14,7 +14,7 @@ from app.elo import EloDataError, EloParameters, EloSnapshot, result_fingerprint
 from app.elo_data import load_elo_snapshot
 from app.elo_evaluation import evaluate_elo
 from app.historical_jobs import LEASE, db_now
-from app.models import EloTrainingJob, StrategyVersion
+from app.models import EloTrainingJob, Strategy, StrategyVersion
 from app.monitor import Operation
 from app.strategy_versions import latest_version
 
@@ -33,6 +33,7 @@ def claim_next(engine):
     with Session(engine) as session, session.begin():
         now = db_now(session)
         job = session.scalar(select(EloTrainingJob).where(
+            EloTrainingJob.strategy_id.in_(select(Strategy.id).where(Strategy.type == "elo")),
             or_(EloTrainingJob.status == "queued",
                 (EloTrainingJob.status == "running") & (EloTrainingJob.lease_expires_at <= now)),
         ).order_by(EloTrainingJob.created_at, EloTrainingJob.id)

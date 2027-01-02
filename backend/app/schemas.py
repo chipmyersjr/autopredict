@@ -121,7 +121,7 @@ class StrategyCreate(BaseModel):
 class StrategyResponse(TimestampResponse):
     id: UUID
     name: str
-    type: Literal["random", "agent", "elo"]
+    type: Literal["random", "agent", "elo", "xgboost"]
     description: str | None
     is_active: bool
     config: dict | None

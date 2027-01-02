@@ -65,7 +65,7 @@ def start_training(strategy_id: UUID, body: EloTrainingCreate, session: Database
 @router.get("/{strategy_id}/training/{job_id}", response_model=EloTrainingResponse)
 def read_training(strategy_id: UUID, job_id: UUID, session: DatabaseSession):
     job = session.get(EloTrainingJob, job_id)
-    if job is None or job.strategy_id != strategy_id:
+    if job is None or job.strategy_id != strategy_id or session.get(Strategy, strategy_id).type != "elo":
         raise HTTPException(404, "Training job not found")
     return training_view(job)
 

@@ -13,6 +13,17 @@ RANDOM_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000001")
 AGENT_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000002")
 BASKETBALL_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000003")
 ELO_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000004")
+XGBOOST_STRATEGY_ID = UUID("40000000-0000-4000-8000-000000000005")
+
+
+def seed_xgboost_strategy(engine: Engine) -> bool:
+    with engine.begin() as connection:
+        result = connection.execute(insert(Strategy).values(
+            id=XGBOOST_STRATEGY_ID, name="XGBoost", type="xgboost",
+            description="Locally trained NCAA basketball point differential prediction.",
+            is_active=True, config=None,
+        ).on_conflict_do_nothing().returning(Strategy.id))
+        return result.scalar_one_or_none() is not None
 
 
 def seed_elo_strategy(engine: Engine) -> bool:
@@ -72,6 +83,8 @@ def main():
         print(f"BasketballExpert: {'inserted' if inserted else 'already exists; preserved'} ({BASKETBALL_STRATEGY_ID})")
         inserted = seed_elo_strategy(engine)
         print(f"Elo Rating: {'inserted' if inserted else 'already exists; preserved'} ({ELO_STRATEGY_ID})")
+        inserted = seed_xgboost_strategy(engine)
+        print(f"XGBoost: {'inserted' if inserted else 'already exists; preserved'} ({XGBOOST_STRATEGY_ID})")
     finally:
         engine.dispose()
 
