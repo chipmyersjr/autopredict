@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "plan": "progress/14_1_xgboost_strategy/backend/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "BE-01": {
+      "title": "Register strategy and durable storage",
+      "status": "not_started"
+    },
+    "BE-02": {
+      "title": "Build chronological features",
+      "status": "not_started"
+    },
+    "BE-03": {
+      "title": "Train and publish versions",
+      "status": "not_started"
+    },
+    "BE-04": {
+      "title": "Execute pinned predictions",
+      "status": "not_started"
+    },
+    "BE-05": {
+      "title": "Verify release and telemetry",
+      "status": "not_started"
+    }
+  }
+}

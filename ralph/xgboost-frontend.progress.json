@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "plan": "progress/14_1_xgboost_strategy/front_end/plan.md",
+  "area_status": "not_started",
+  "tasks": {
+    "FE-01": {
+      "title": "Show training and version history",
+      "status": "not_started"
+    },
+    "FE-02": {
+      "title": "Pin XGBoost in the run picker",
+      "status": "not_started"
+    }
+  }
+}

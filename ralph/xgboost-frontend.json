@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "plan": "progress/14_1_xgboost_strategy/front_end/plan.md",
+  "progress_file": "ralph/xgboost-frontend.progress.json",
+  "context": [
+    "design/14_xgboost_strategy.html",
+    "design/13_historical_data_foundation_elo.html",
+    "progress/14_1_xgboost_strategy/backend/plan.md"
+  ],
+  "allowed_paths": [
+    "frontend/src/*",
+    "frontend/tests/*"
+  ],
+  "protected_paths": [
+    "backend/Dockerfile",
+    "docker-compose.yml"
+  ],
+  "environment": {
+    "ENV_FILE": ".env.example",
+    "CBBD_API_KEY": "",
+    "CFBD_API_KEY": "",
+    "ODDS_API_KEY": "",
+    "BRAVE_SEARCH_API_KEY": "",
+    "OLLAMA_API_KEY": "",
+    "OLLAMA_HOST": "http://127.0.0.1:9",
+    "OLLAMA_MODEL": "ralph-test-model"
+  },
+  "max_attempts": 3,
+  "task_timeout": 5400,
+  "instructions": "Follow the selected Design 14 task. Use disposable PostgreSQL, temporary model storage and bounded CPU fixtures with blank provider keys. Preserve saved runs and versions.",
+  "checks": [
+    {
+      "name": "Whitespace",
+      "argv": [
+        "git",
+        "diff",
+        "--check"
+      ],
+      "timeout": 20
+    },
+    {
+      "name": "Prepare sandbox database",
+      "argv": [
+        "make",
+        "db"
+      ],
+      "timeout": 150
+    },
+    {
+      "name": "Build backend dependencies",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "build",
+        "backend"
+      ],
+      "timeout": 900
+    },
+    {
+      "name": "Build browser image",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "build",
+        "ralph-browser"
+      ],
+      "timeout": 1200
+    },
+    {
+      "name": "Frontend build and controlled Playwright suite",
+      "argv": [
+        "docker",
+        "compose",
+        "--env-file",
+        ".env.example",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "ralph/slice4-checks.compose.yml",
+        "run",
+        "--rm",
+        "--no-deps",
+        "--env",
+        "CBBD_API_KEY=",
+        "--env",
+        "CFBD_API_KEY=",
+        "--env",
+        "ODDS_API_KEY=",
+        "--env",
+        "BRAVE_SEARCH_API_KEY=",
+        "--env",
+        "OLLAMA_API_KEY=",
+        "--env",
+        "OLLAMA_HOST=http://127.0.0.1:9",
+        "--env",
+        "OLLAMA_MODEL=ralph-test-model",
+        "ralph-browser"
+      ],
+      "timeout": 1200
+    }
+  ],
+  "tasks": [
+    {
+      "id": "FE-01",
+      "dependencies": []
+    },
+    {
+      "id": "FE-02",
+      "dependencies": [
+        "FE-01"
+      ],
+      "checks": [
+        {
+          "name": "Browser acceptance with real API and worker",
+          "argv": [
+            "docker",
+            "compose",
+            "--env-file",
+            ".env.example",
+            "-f",
+            "docker-compose.yml",
+            "-f",
+            "ralph/slice4-checks.compose.yml",
+            "run",
+            "--rm",
+            "--no-deps",
+            "--env",
+            "CBBD_API_KEY=",
+            "--env",
+            "CFBD_API_KEY=",
+            "--env",
+            "ODDS_API_KEY=",
+            "--env",
+            "BRAVE_SEARCH_API_KEY=",
+            "--env",
+            "OLLAMA_API_KEY=",
+            "--env",
+            "OLLAMA_HOST=http://127.0.0.1:9",
+            "--env",
+            "OLLAMA_MODEL=ralph-test-model",
+            "ralph-browser",
+            "python",
+            "/checks/browser_check.py",
+            "--live",
+            "--backend-arg=--agent-worker"
+          ],
+          "timeout": 1200
+        }
+      ]
+    }
+  ]
+}

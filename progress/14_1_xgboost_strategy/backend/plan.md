@@ -1,0 +1,51 @@
+# Design 14 — XGBoost backend
+
+Area status: `not_started`
+
+Deliver a locally trained NCAA basketball spread strategy with immutable model versions. Follow [Design 14](../../../design/14_xgboost_strategy.html), the [historical data and Elo foundation](../../../design/13_historical_data_foundation_elo.html) labeled Design 12 in its header, and the [dark UI design](../../../design/10_dark_ui_refresh.html).
+
+## Task checklist
+
+- [ ] BE-01 — Register strategy and durable storage
+  - Status: not_started
+  - Scope: Pin CPU XGBoost, seed untrained XGBoost, extend existing statistical jobs and versions, and mount shared durable artifact storage.
+  - Dependencies: None.
+  - Acceptance criteria: Migrations preserve existing data and both services read durable artifacts after restart.
+  - Validation: Schema, seed and startup tests.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] BE-02 — Build chronological features
+  - Status: not_started
+  - Scope: Reuse verified D-I games and Elo replay. Share rating, form, box score, rest and venue features between fit and inference. Use only results and stats available before tipoff. Freeze ordered schema and use NaN for missing optional values.
+  - Dependencies: BE-01.
+  - Acceptance criteria: No future or same-day leakage. Unknown identity or tip prevents prediction. All-missing columns are dropped using fit data only.
+  - Validation: Exercise feature alignment, late data, neutral courts and deterministic replay.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] BE-03 — Train and publish versions
+  - Status: not_started
+  - Scope: Reuse manual job lifecycle. Reserve latest 15% by date, then tune 20 seeded configurations on three expanding folds using MAE and early stopping. Cap at 1,000 trees, eight threads and 30 minutes. Refit pre-test, evaluate once, and calibrate with out-of-fold residuals. Atomically write native UBJSON and publish checksum, schema, cutoff, package, seed, settings, split counts and metrics.
+  - Dependencies: BE-02.
+  - Acceptance criteria: Failed or canceled jobs preserve latest. Concurrent jobs coalesce. Insufficient data returns an actionable failure.
+  - Validation: Test data isolation, time limits, concurrency, cancellation, omission of optional features and artifact write failure.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] BE-04 — Execute pinned predictions
+  - Status: not_started
+  - Scope: Load the exact artifact with checksum verification. Pick by signed home margin plus home spread. Compute confidence from empirical residuals conditional on a decisive outcome. Persist outputs and version through the existing worker and settlement contracts.
+  - Dependencies: BE-03.
+  - Acceptance criteria: Explicit skips for missing odds, exact tie, missing inputs or artifact, and insufficient calibration. Older pins work after restart.
+  - Validation: Test signed spreads, pinned version replay and settlement. Extend the disposable live browser fixture for CPU XGBoost.
+  - Completion notes: Pending implementation and validation.
+
+- [ ] BE-05 — Verify release and telemetry
+  - Status: not_started
+  - Scope: Emit safe Monitor training start and outcome events with duration in milliseconds and coverage/missingness counts. Verify migration rollout and local readiness. Prepare the dashboard handoff per AGENTS.md.
+  - Dependencies: BE-04.
+  - Acceptance criteria: Local CPU build, migration and restart work. Observed starts and outcomes are counted separately.
+  - Validation: Run backend suites and final Monitor handler and worker tests plus local artifact restart smoke.
+  - Completion notes: Pending implementation and validation.
+
+## Loop log
+
+- 2027-01-01 — Planning complete. Completed task IDs: none. Implementation validation pending. Blockers: none. Next: BE-01.
