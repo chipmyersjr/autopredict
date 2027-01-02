@@ -344,9 +344,9 @@ table {max-width:100%}
 .state-panel details, .version-settings details { border: 1px solid var(--border); border-radius: 7px; background: var(--raised); padding: 8px 12px; }
 .state-panel summary { cursor: pointer; color: var(--accent); }
 .version-settings, .version-heading, .conflict-review { border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-block: 12px; background: var(--raised); }
-.elo-version-settings dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; overflow-wrap: anywhere; }
-.elo-version-settings dt { color: var(--muted); }
-.elo-version-settings dd { margin: 0; font-weight: 650; }
+.statistical-version-settings dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; overflow-wrap: anywhere; }
+.statistical-version-settings dt { color: var(--muted); }
+.statistical-version-settings dd { margin: 0; font-weight: 650; }
 .version-heading small { color: var(--muted); }
 .strategy-manager label:has(input[type="checkbox"]) { flex-direction: row; align-items: flex-start; }
 .strategy-manager input:not([type="checkbox"], [type="radio"]), .strategy-manager select, .strategy-manager textarea { background: var(--bg); }

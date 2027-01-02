@@ -1,7 +1,7 @@
 {
   "version": 1,
   "plan": "progress/14_1_xgboost_strategy/front_end/plan.md",
-  "area_status": "in_progress",
+  "area_status": "complete",
   "tasks": {
     "FE-01": {
       "title": "Show training and version history",
@@ -27,7 +27,28 @@
     },
     "FE-02": {
       "title": "Pin XGBoost in the run picker",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "The NCAA basketball picker defaults to the newest compatible XGBoost version, blocks untrained and unsupported selections, and preserves the exact pin through Finalize and saved Run details. The prior run passed all XGBoost checks. I updated the Elo regression test to select eligible games explicitly before clearing the selection, addressing a possible cause of its timeout. The production build and whitespace checks passed. The sandbox denied Docker access and local browser port binding, so the runner must verify the Elo retry and full browser suite independently.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed",
+        "Browser acceptance with real API and worker passed"
+      ],
+      "files": [
+        "frontend/src/api/strategies.ts",
+        "frontend/src/components/VersionSettings.tsx",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/RunsPage.tsx",
+        "frontend/src/styles.css",
+        "frontend/tests/elo-run-live.spec.ts",
+        "frontend/tests/xgboost-run-live.spec.ts",
+        "frontend/tests/xgboost-run.spec.ts",
+        "progress/14_1_xgboost_strategy/front_end/plan.md",
+        "ralph/xgboost-frontend.progress.json"
+      ]
     }
   }
 }

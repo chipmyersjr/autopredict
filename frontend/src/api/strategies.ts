@@ -127,6 +127,15 @@ interface XGBoostConfig {
   metrics: { validation_mae: number; test_mae: number }
 }
 
+type XGBoostRunConfig = XGBoostConfig & { league: 'ncaab'; artifact_format: 'ubj' }
+
+export function isTrainedXGBoost(config: StrategyVersion['config']): config is XGBoostRunConfig {
+  const artifact = config as Partial<XGBoostRunConfig>
+  return artifact.league === 'ncaab' && artifact.artifact_format === 'ubj' &&
+    typeof artifact.cutoff === 'string' && Number.isFinite(Date.parse(artifact.cutoff)) &&
+    Number.isFinite(artifact.metrics?.test_mae)
+}
+
 export interface XGBoostVersion extends Omit<StrategyVersion, 'config'> {
   config: XGBoostConfig
 }
@@ -154,7 +163,7 @@ export interface AgentConfig {
 }
 export interface StrategyVersion {
   id: string; strategy_id: string; version_number: number; description: string
-  config: AgentConfig | EloArtifact | EloRunConfig | Record<string, never>; parent_version_id: string | null
+  config: AgentConfig | EloArtifact | EloRunConfig | XGBoostRunConfig | Record<string, never>; parent_version_id: string | null
   reflection_id: string | null; created_at: string
   evaluation?: { coverage?: {value: number | null}; all_forecasts: { win_percentage?: {value: number | null}; forecast_count: number; probability_contracts: Record<string, { brier: { numerator: number; denominator: number; value: number | null }; scored_count: number }> } }
 }
