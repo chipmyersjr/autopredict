@@ -36,7 +36,22 @@
     },
     "BE-02": {
       "title": "Build chronological features",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Implemented shared chronological XGBoost features for training and inference. Untimed historical finals enter history on the next Pacific calendar day, and known later availability delays their use. Missing optional values remain NaN, column selection uses fit rows only, and prediction requires verified team identities and an exact tip. Focused tests reported 21 passed and 2 PostgreSQL skips. Whitespace and PostgreSQL query compilation checks passed. Docker socket access was denied, so the runner will verify the database path independently.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Backend regression suite with disposable PostgreSQL passed"
+      ],
+      "files": [
+        "backend/app/elo_data.py",
+        "backend/app/xgboost_data.py",
+        "backend/app/xgboost_features.py",
+        "backend/tests/test_xgboost_features.py",
+        "progress/14_1_xgboost_strategy/backend/plan.md",
+        "ralph/xgboost-backend.progress.json"
+      ]
     },
     "BE-03": {
       "title": "Train and publish versions",

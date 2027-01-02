@@ -14,13 +14,13 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
   - Validation: Schema, seed and startup tests.
   - Completion notes: XGBoost registration and shared durable artifact storage are ready for independent verification. Updated the regression tests to require the seeded, untrained XGBoost strategy and the existing Games API team ID fields. Whitespace check passed. Focused local tests reported 4 passed and 10 skipped. The sandbox denied Docker socket access, so disposable PostgreSQL, the CPU artifact restart test, and worker rollout remain unverified here. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: README.md, backend/Dockerfile, backend/app/elo_training.py, backend/app/elo_training_api.py, backend/app/model_artifacts.py, backend/app/models.py, backend/app/runs.py, backend/app/schemas.py, backend/app/seed_strategy.py, backend/app/settings.py, backend/app/strategy_versions.py, backend/tests/test_basketball_initialization.py, backend/tests/test_games_api.py, backend/tests/test_xgboost_storage.py, docker-compose.yml, migrations/versions/0027_xgboost_storage.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-01-002.*.
 
-- [ ] BE-02 — Build chronological features
-  - Status: not_started
+- [x] BE-02 — Build chronological features
+  - Status: complete
   - Scope: Reuse verified D-I games and Elo replay. Share rating, form, box score, rest and venue features between fit and inference. Use only results and stats available before tipoff. Freeze ordered schema and use NaN for missing optional values.
   - Dependencies: BE-01.
   - Acceptance criteria: No future or same-day leakage. Unknown identity or tip prevents prediction. All-missing columns are dropped using fit data only.
   - Validation: Exercise feature alignment, late data, neutral courts and deterministic replay.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Implemented shared chronological XGBoost features for training and inference. Untimed historical finals enter history on the next Pacific calendar day, and known later availability delays their use. Missing optional values remain NaN, column selection uses fit rows only, and prediction requires verified team identities and an exact tip. Focused tests reported 21 passed and 2 PostgreSQL skips. Whitespace and PostgreSQL query compilation checks passed. Docker socket access was denied, so the runner will verify the database path independently. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/elo_data.py, backend/app/xgboost_data.py, backend/app/xgboost_features.py, backend/tests/test_xgboost_features.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-02-003.*.
 
 - [ ] BE-03 — Train and publish versions
   - Status: not_started
@@ -55,4 +55,11 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
 - Completed tasks: BE-01.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
 - Completion notes: XGBoost registration and shared durable artifact storage are ready for independent verification. Updated the regression tests to require the seeded, untrained XGBoost strategy and the existing Games API team ID fields. Whitespace check passed. Focused local tests reported 4 passed and 10 skipped. The sandbox denied Docker socket access, so disposable PostgreSQL, the CPU artifact restart test, and worker rollout remain unverified here.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2027-01-01 23:21 PST — BE-02 Ralph execution
+
+- Completed tasks: BE-02.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: Implemented shared chronological XGBoost features for training and inference. Untimed historical finals enter history on the next Pacific calendar day, and known later availability delays their use. Missing optional values remain NaN, column selection uses fit rows only, and prediction requires verified team identities and an exact tip. Focused tests reported 21 passed and 2 PostgreSQL skips. Whitespace and PostgreSQL query compilation checks passed. Docker socket access was denied, so the runner will verify the database path independently.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.
