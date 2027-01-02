@@ -311,7 +311,9 @@ class RunGame(Timestamps, Base):
         CheckConstraint("position >= 0", name="ck_run_games_position"),
         CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', "
                         "'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed', "
-                        "'elo_missing_rating')", name="ck_run_games_skip"),
+                        "'elo_missing_rating', 'xgboost_missing_inputs', 'xgboost_missing_artifact', "
+                        "'xgboost_invalid_artifact', 'xgboost_exact_tie', 'xgboost_insufficient_calibration')",
+                        name="ck_run_games_skip"),
         CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),

@@ -34,6 +34,7 @@ class PredictionInput:
     kickoff: datetime
     selections: tuple[BetDecision, ...]
     elo: EloGameContext | None = None
+    xgboost: EloGameContext | None = None
 
     def __post_init__(self):
         if not self.selections or any(s.game_id != self.game_id for s in self.selections):
@@ -344,12 +345,17 @@ class AgentPredictor:
         raise last_failure or PredictionFailure("research_failed", "model_turn_limit")
 
 
-def get_predictor(strategy_type: str, config=None, *, rng=None, client=None, search=None, model=None) -> Predictor:
+def get_predictor(strategy_type: str, config=None, *, rng=None, client=None, search=None, model=None,
+                  engine=None, artifact_dir=None) -> Predictor:
     """Dispatch registered types; dependencies are owned by the worker lifecycle."""
     if strategy_type == "random" and config in (None, {}):
         return RandomPredictor(rng)
     if strategy_type == "elo":
         return EloPredictor(EloExecutionConfig.model_validate(config))
+    if strategy_type == "xgboost":
+        from app.xgboost_predictor import XGBoostPredictor
+
+        return XGBoostPredictor(config, engine, artifact_dir)
     if strategy_type == "agent" and isinstance(config, dict) and set(config) == {"profile"}:
         if client is None or search is None or not model:
             raise ValueError("Agent dependencies are required")

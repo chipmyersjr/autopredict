@@ -15,6 +15,10 @@ class ModelArtifactError(RuntimeError):
     pass
 
 
+class MissingModelArtifact(ModelArtifactError):
+    pass
+
+
 def write_xgboost_artifact(root: Path, version_id: UUID, model: "XGBRegressor") -> str:
     """Publish the native model atomically and return its SHA-256 checksum."""
     return _write_artifact(root, version_id, model.save_model)
@@ -52,7 +56,7 @@ def load_xgboost_artifact(root: Path, version_id: UUID, checksum: str) -> "XGBRe
     try:
         data = bytearray((root / f"{version_id}.ubj").read_bytes())
     except FileNotFoundError as exc:
-        raise ModelArtifactError("XGBoost artifact is missing") from exc
+        raise MissingModelArtifact("XGBoost artifact is missing") from exc
     except OSError as exc:
         raise ModelArtifactError("XGBoost artifact is unreadable") from exc
     if sha256(data).hexdigest() != checksum:

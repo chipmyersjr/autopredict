@@ -30,13 +30,13 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
   - Validation: Test data isolation, time limits, concurrency, cancellation, omission of optional features and artifact write failure.
   - Completion notes: Fixed cancellation responses to return the persisted timestamp and fixed XGBoost publication to save the version reference and completed status together. Whitespace checks passed. Focused tests reported 14 passed and 12 skipped. Docker socket access was denied, so the runner will verify the PostgreSQL paths independently. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/elo_training.py, backend/app/elo_training_api.py, backend/app/model_artifacts.py, backend/app/routes.py, backend/app/run_worker.py, backend/app/schemas.py, backend/app/xgboost_features.py, backend/app/xgboost_fit.py, backend/app/xgboost_training.py, backend/tests/test_xgboost_storage.py, backend/tests/test_xgboost_training.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-03-005.*.
 
-- [ ] BE-04 — Execute pinned predictions
-  - Status: not_started
+- [x] BE-04 — Execute pinned predictions
+  - Status: complete
   - Scope: Load the exact artifact with checksum verification. Pick by signed home margin plus home spread. Compute confidence from empirical residuals conditional on a decisive outcome. Persist outputs and version through the existing worker and settlement contracts.
   - Dependencies: BE-03.
   - Acceptance criteria: Explicit skips for missing odds, exact tie, missing inputs or artifact, and insufficient calibration. Older pins work after restart.
   - Validation: Test signed spreads, pinned version replay and settlement. Extend the disposable live browser fixture for CPU XGBoost.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Updated the pinned XGBoost regression test to verify all four evaluation rows, including the three skips, and confirm the sole saved prediction settled as won. Whitespace checks passed. Focused tests reported 13 passed and 1 PostgreSQL skip. Docker socket access was denied, so disposable PostgreSQL verification and local worker rollout remain unverified. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/model_artifacts.py, backend/app/models.py, backend/app/predictors.py, backend/app/run_worker.py, backend/app/runs.py, backend/app/schemas.py, backend/app/strategies.py, backend/app/xgboost_predictor.py, backend/tests/test_xgboost_predictions.py, frontend/tests/support/live_backend.py, migrations/versions/0028_xgboost_run_skips.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-04-007.*.
 
 - [ ] BE-05 — Verify release and telemetry
   - Status: not_started
@@ -69,4 +69,11 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
 - Completed tasks: BE-03.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
 - Completion notes: Fixed cancellation responses to return the persisted timestamp and fixed XGBoost publication to save the version reference and completed status together. Whitespace checks passed. Focused tests reported 14 passed and 12 skipped. Docker socket access was denied, so the runner will verify the PostgreSQL paths independently.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2027-01-01 23:41 PST — BE-04 Ralph execution
+
+- Completed tasks: BE-04.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: Updated the pinned XGBoost regression test to verify all four evaluation rows, including the three skips, and confirm the sole saved prediction settled as won. Whitespace checks passed. Focused tests reported 13 passed and 1 PostgreSQL skip. Docker socket access was denied, so disposable PostgreSQL verification and local worker rollout remain unverified.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

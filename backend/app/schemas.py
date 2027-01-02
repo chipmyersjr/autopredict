@@ -198,7 +198,8 @@ ExecutionStatus = Literal["queued", "running", "completed", "failed"]
 GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
                      "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed",
-                     "elo_missing_rating"]
+                     "elo_missing_rating", "xgboost_missing_inputs", "xgboost_missing_artifact",
+                     "xgboost_invalid_artifact", "xgboost_exact_tie", "xgboost_insufficient_calibration"]
 
 
 class SkippedGame(BaseModel):
