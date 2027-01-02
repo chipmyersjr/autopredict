@@ -22,13 +22,13 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
   - Validation: Exercise feature alignment, late data, neutral courts and deterministic replay.
   - Completion notes: Implemented shared chronological XGBoost features for training and inference. Untimed historical finals enter history on the next Pacific calendar day, and known later availability delays their use. Missing optional values remain NaN, column selection uses fit rows only, and prediction requires verified team identities and an exact tip. Focused tests reported 21 passed and 2 PostgreSQL skips. Whitespace and PostgreSQL query compilation checks passed. Docker socket access was denied, so the runner will verify the database path independently. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/elo_data.py, backend/app/xgboost_data.py, backend/app/xgboost_features.py, backend/tests/test_xgboost_features.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-02-003.*.
 
-- [ ] BE-03 — Train and publish versions
-  - Status: not_started
+- [x] BE-03 — Train and publish versions
+  - Status: complete
   - Scope: Reuse manual job lifecycle. Reserve latest 15% by date, then tune 20 seeded configurations on three expanding folds using MAE and early stopping. Cap at 1,000 trees, eight threads and 30 minutes. Refit pre-test, evaluate once, and calibrate with out-of-fold residuals. Atomically write native UBJSON and publish checksum, schema, cutoff, package, seed, settings, split counts and metrics.
   - Dependencies: BE-02.
   - Acceptance criteria: Failed or canceled jobs preserve latest. Concurrent jobs coalesce. Insufficient data returns an actionable failure.
   - Validation: Test data isolation, time limits, concurrency, cancellation, omission of optional features and artifact write failure.
-  - Completion notes: Pending implementation and validation.
+  - Completion notes: Fixed cancellation responses to return the persisted timestamp and fixed XGBoost publication to save the version reference and completed status together. Whitespace checks passed. Focused tests reported 14 passed and 12 skipped. Docker socket access was denied, so the runner will verify the PostgreSQL paths independently. Independent checks: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed. Files: backend/app/elo_training.py, backend/app/elo_training_api.py, backend/app/model_artifacts.py, backend/app/routes.py, backend/app/run_worker.py, backend/app/schemas.py, backend/app/xgboost_features.py, backend/app/xgboost_fit.py, backend/app/xgboost_training.py, backend/tests/test_xgboost_storage.py, backend/tests/test_xgboost_training.py, progress/14_1_xgboost_strategy/backend/plan.md, ralph/xgboost-backend.progress.json. Logs: .git/ralph/4295d83edd753268/BE-03-005.*.
 
 - [ ] BE-04 — Execute pinned predictions
   - Status: not_started
@@ -62,4 +62,11 @@ Deliver a locally trained NCAA basketball spread strategy with immutable model v
 - Completed tasks: BE-02.
 - Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
 - Completion notes: Implemented shared chronological XGBoost features for training and inference. Untimed historical finals enter history on the next Pacific calendar day, and known later availability delays their use. Missing optional values remain NaN, column selection uses fit rows only, and prediction requires verified team identities and an exact tip. Focused tests reported 21 passed and 2 PostgreSQL skips. Whitespace and PostgreSQL query compilation checks passed. Docker socket access was denied, so the runner will verify the database path independently.
+- Next: Continue the configured task sequence; live-provider verification remains separately reported.
+
+### 2027-01-01 23:31 PST — BE-03 Ralph execution
+
+- Completed tasks: BE-03.
+- Validation: Whitespace passed; Prepare sandbox database passed; Build backend dependencies passed; Backend regression suite with disposable PostgreSQL passed.
+- Completion notes: Fixed cancellation responses to return the persisted timestamp and fixed XGBoost publication to save the version reference and completed status together. Whitespace checks passed. Focused tests reported 14 passed and 12 skipped. Docker socket access was denied, so the runner will verify the PostgreSQL paths independently.
 - Next: Continue the configured task sequence; live-provider verification remains separately reported.

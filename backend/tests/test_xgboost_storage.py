@@ -71,7 +71,10 @@ def test_upgrade_preserves_pins_and_registers_untrained_strategy(migrated_databa
         strategy = client.get(f"/api/strategies/{XGBOOST_STRATEGY_ID}")
         assert strategy.status_code == 200
         assert strategy.json()["type"] == "xgboost"
-        assert strategy.json() in client.get("/api/strategies").json()
+        listing = next(row for row in client.get("/api/strategies").json() if row["id"] == str(XGBOOST_STRATEGY_ID))
+        assert all(strategy.json()[key] == value for key, value in listing.items())
+        assert strategy.json()["latest_training_status"] == "queued"
+        assert strategy.json()["latest_artifact"] is None
         assert client.get(f"/api/strategies/{XGBOOST_STRATEGY_ID}/configurations").json() == []
 
 

@@ -127,13 +127,16 @@ class StrategyResponse(TimestampResponse):
     config: dict | None
 
 
-EloTrainingStatus = Literal["queued", "running", "completed", "failed"]
+EloTrainingStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 
 
-class EloTrainingCreate(BaseModel):
+class XGBoostTrainingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     league: Literal["ncaab"]
     request_id: UUID
+
+
+class EloTrainingCreate(XGBoostTrainingCreate):
     start_season: int = Field(ge=1, le=9999)
     k: float = Field(default=20, gt=0)
     home_advantage: float = Field(default=60, ge=0)

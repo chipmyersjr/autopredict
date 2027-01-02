@@ -17,22 +17,34 @@ class ModelArtifactError(RuntimeError):
 
 def write_xgboost_artifact(root: Path, version_id: UUID, model: "XGBRegressor") -> str:
     """Publish the native model atomically and return its SHA-256 checksum."""
+    return _write_artifact(root, version_id, model.save_model)
+
+
+def write_xgboost_bytes(root: Path, version_id: UUID, data: bytes) -> str:
+    return _write_artifact(root, version_id, lambda pending: pending.write_bytes(data))
+
+
+def _write_artifact(root, version_id, save):
     root.mkdir(parents=True, exist_ok=True)
     destination = root / f"{version_id}.ubj"
     with TemporaryDirectory(dir=root, prefix=f".{version_id}-") as temporary:
         pending = Path(temporary) / destination.name
-        model.save_model(pending)
+        save(pending)
         with pending.open("rb+") as source:
             checksum = sha256(source.read()).hexdigest()
             os.fsync(source.fileno())
         # Link within the volume so readers only see full files and a retry
         # cannot overwrite an artifact belonging to an existing version.
         os.link(pending, destination)
-        directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
         try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+            directory = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        except OSError:
+            destination.unlink()
+            raise
     return checksum
 
 

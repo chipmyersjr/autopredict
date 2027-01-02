@@ -556,7 +556,11 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
                     stopping.cancel()
                     await asyncio.gather(stopping, return_exceptions=True)
             if claim is None and reflection_claim is None and not stop.is_set():
-                await asyncio.to_thread(elo_training.work_once, engine)
+                await asyncio.to_thread(
+                    elo_training.work_once, engine,
+                    artifact_dir=historical_settings.model_artifact_dir if historical_settings else None,
+                    stopping=stop.is_set,
+                )
             if once:
                 if historical_job is not None:
                     stopping = asyncio.create_task(stop.wait())

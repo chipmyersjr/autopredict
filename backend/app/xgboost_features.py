@@ -38,6 +38,7 @@ class FeatureRow:
     tip: datetime
     values: tuple[float, ...]
     margin: int | None = None
+    result_available_at: datetime | None = None
 
     @property
     def day(self):
@@ -110,7 +111,7 @@ def build_feature_rows(
     requested = set(prediction_ids)
     finals = {game.id: game for game in snapshot.games}
     events = []
-    labeled = set()
+    labeled = {}
     for game in candidates:
         if game.id in finals:
             played_at = finals[game.id].tip or datetime.combine(game.day, time.min, PACIFIC).astimezone(UTC)
@@ -118,7 +119,7 @@ def build_feature_rows(
             known_at = result_times.get(game.id, next_day).astimezone(UTC)
             release = max(next_day, known_at)
             if release < cutoff:
-                labeled.add(game.id)
+                labeled[game.id] = release
                 # Timestamped results at the exact prediction time stay hidden.
                 events.append((release, 2 if known_at == release and game.id in result_times else 0, game.id, game))
             events.append((played_at, 1, game.id, game))
@@ -166,8 +167,10 @@ def build_feature_rows(
                     *team_features(home, season, at, boundary),
                     *team_features(away, season, at, boundary),
                 )
+                training = game_id not in requested
                 rows.append(FeatureRow(game_id, at, values,
-                                       None if game_id in requested else finals[game_id].margin))
+                                       finals[game_id].margin if training else None,
+                                       labeled[game_id] if training else None))
             continue
 
         played_at, home_elo, away_elo, difference = pregame.pop(game_id)
