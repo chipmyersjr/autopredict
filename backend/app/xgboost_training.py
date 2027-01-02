@@ -18,6 +18,7 @@ from app.elo_training import _finish, _owned_job
 from app.historical_jobs import LEASE, db_now
 from app.model_artifacts import write_xgboost_bytes
 from app.models import StatisticalTrainingJob, StrategyVersion
+from app.monitor import Operation
 from app.strategy_versions import latest_version
 from app.xgboost_data import load_xgboost_features
 from app.xgboost_features import FeatureRow
@@ -32,7 +33,7 @@ class ClaimStopped(Exception):
     pass
 
 
-def _freeze(engine, claim):
+def _freeze(engine, claim, *, on_start=None):
     # Read the snapshot without a job lock so the API can cancel during replay.
     with Session(engine) as session:
         job = session.get(StatisticalTrainingJob, claim.job_id)
@@ -40,6 +41,8 @@ def _freeze(engine, claim):
         if (job is None or job.status != "running" or job.owner_token != claim.token
                 or now >= job.lease_expires_at):
             raise ClaimStopped
+        if on_start is not None:
+            on_start(job)
         if job.started_at is not None:
             return job.started_at, tuple(
                 FeatureRow(game_id, datetime.fromisoformat(tip),
@@ -114,6 +117,28 @@ def _bounded_fit(rows, settings, check_claim, budget):
 
 def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stopping=None):
     next_renewal = monotonic() + 30
+    observation = None
+    rows = None
+
+    def observe_start(job):
+        nonlocal observation
+        observation = Operation("xgboost_training_started", job_id=str(job.id), league=job.league,
+                                start_status="running")
+
+    def observe_result(status, **attributes):
+        if observation is not None:
+            # Count frozen inputs before column selection, even on fit failure.
+            if rows is not None:
+                try:
+                    attributes.update(
+                        eligible_games=sum(row.margin is not None for row in rows),
+                        missing_feature_values=sum(
+                            not math.isfinite(value) for row in rows for value in row.values
+                        ),
+                    )
+                except Exception:
+                    pass
+            observation.finish(status, **attributes)
 
     def check_claim():
         nonlocal next_renewal
@@ -135,7 +160,7 @@ def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stoppi
 
     error = "training_failed"
     try:
-        cutoff, rows = _freeze(engine, claim)
+        cutoff, rows = _freeze(engine, claim, on_start=observe_start)
         check_claim()
         status, result = _bounded_fit(rows, settings, check_claim, FIT_BUDGET_SECONDS)
         if status != "completed":
@@ -147,6 +172,7 @@ def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stoppi
                 job = _owned_job(session, claim)
                 now = db_now(session)
                 if job is None or now >= job.lease_expires_at:
+                    observe_result("interrupted", reason="claim_stopped")
                     return
                 latest = latest_version(session, job.strategy_id)
                 version_id = uuid4()
@@ -170,6 +196,7 @@ def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stoppi
                     # No commit was attempted, so no version can reference this file.
                     (artifact_dir / f"{version_id}.ubj").unlink(missing_ok=True)
                     raise
+            observe_result("completed", strategy_version=str(version_id))
             return
     except ClaimStopped:
         # A cancel has already finished the job. On worker shutdown allow
@@ -178,6 +205,7 @@ def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stoppi
             job = _owned_job(session, claim)
             if job is not None:
                 job.lease_expires_at = db_now(session)
+        observe_result("interrupted", reason="claim_stopped")
         return
     except TimeoutError:
         if error == "training_failed":
@@ -191,3 +219,7 @@ def process_claim(engine, claim, artifact_dir, *, settings=FitSettings(), stoppi
         job = _owned_job(session, claim)
         if job is not None:
             _finish(job, db_now(session), "failed", error=error)
+    if job is None:
+        observe_result("interrupted", reason="claim_stopped")
+    else:
+        observe_result("failed", reason=error)

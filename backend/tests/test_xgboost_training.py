@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import timedelta
+from io import StringIO
+import json
 import math
 import os
 from threading import Barrier
@@ -10,7 +12,7 @@ from fastapi.testclient import TestClient
 import pytest
 from sqlalchemy.orm import Session
 
-from app import elo_training, xgboost_training
+from app import elo_training, monitor, xgboost_training
 from app.main import app
 from app.model_artifacts import load_xgboost_artifact
 from app.models import StatisticalTrainingJob
@@ -95,8 +97,10 @@ def submit(client, request_id=None, **settings):
     return client.post(TRAIN, json={"league": "ncaab", "request_id": str(request_id or uuid4()), **settings})
 
 
-def test_insufficient_and_queued_cancel(training):
+def test_insufficient_and_queued_cancel(training, monkeypatch):
     client, engine, _ = training
+    output = StringIO()
+    monkeypatch.setattr(monitor.logger.handlers[0], "stream", output)
     assert submit(client, start_season=2020).status_code == 422
     request_id = uuid4()
     path = f"{TRAIN}/{submit(client, request_id).json()['job_id']}"
@@ -104,12 +108,30 @@ def test_insufficient_and_queued_cancel(training):
     assert result["status"] == "cancelled"
     assert submit(client, request_id).json() == result
     assert elo_training.claim_next(engine, kind="xgboost") is None
-    path = f"{TRAIN}/{submit(client).json()['job_id']}"
+    assert output.getvalue() == ""
+    job_id = submit(client).json()["job_id"]
+    path = f"{TRAIN}/{job_id}"
     worker(engine)
     failed = client.get(path).json()
     assert failed["status"] == "failed" and failed["error"] == "insufficient_data"
     assert "Import more" in failed["message"]
     assert client.get(f"{STRATEGY}/configurations").json() == []
+    start, result = training_events(output)
+    assert start["event"] == "xgboost_training_started"
+    assert result["event"] == "xgboost_training_result"
+    assert start["attributes"]["job_id"] == job_id
+    assert result["attributes"] == dict(
+        start["attributes"], status="failed", reason="insufficient_data",
+        eligible_games=0, missing_feature_values=0, duration_ms=result["attributes"]["duration_ms"],
+    )
+
+
+def training_events(output):
+    return [
+        json.loads(line.removeprefix("MONITOR "))
+        for line in output.getvalue().splitlines()
+        if line.startswith("MONITOR ") and '"event":"xgboost_training_' in line
+    ]
 
 
 def test_reclaimed_job_reuses_frozen_inputs(training):
@@ -134,6 +156,8 @@ def test_reclaimed_job_reuses_frozen_inputs(training):
 
 def test_publication_coalescing_cancel_timeout_and_write_failure(training, monkeypatch):
     client, engine, directory = training
+    output = StringIO()
+    monkeypatch.setattr(monitor.logger.handlers[0], "stream", output)
     add_finals(engine, [2, 12, -6, 18, -8, 5, 24, -3, 8, 15])
     gate = Barrier(2)
 
@@ -146,6 +170,7 @@ def test_publication_coalescing_cancel_timeout_and_write_failure(training, monke
     with ThreadPoolExecutor(max_workers=2) as pool:
         a, b = pool.map(concurrent_submit, (uuid4(), uuid4()))
     assert a == b
+    assert training_events(output) == []
     worker(engine)
     assert client.get(f"{TRAIN}/{a}").json()["status"] == "completed"
     first, = client.get(f"{STRATEGY}/configurations").json()
@@ -194,3 +219,20 @@ def test_publication_coalescing_cancel_timeout_and_write_failure(training, monke
     assert client.get(f"{STRATEGY}/configurations").json() == [second, first]
     assert sorted(p.name for p in directory.iterdir()) == sorted(f"{v['id']}.ubj" for v in (first, second))
     assert artifact.read_bytes() == original
+    events = training_events(output)
+    assert [event["event"] for event in events] == ["xgboost_training_started", "xgboost_training_result"] * 5
+    starts = [event["attributes"] for event in events[::2]]
+    results = [event["attributes"] for event in events[1::2]]
+    assert len({start["operation_id"] for start in starts}) == 5
+    for start, result in zip(starts, results, strict=True):
+        assert start["status"] == "running"
+        assert result["operation_id"] == start["operation_id"]
+        assert result["job_id"] == start["job_id"]
+        assert type(result["duration_ms"]) in (float, int) and result["duration_ms"] >= 0
+        assert result["eligible_games"] == 10
+        assert result["missing_feature_values"] == sum(config["coverage"]["missing_features"].values())
+    assert starts[0]["job_id"] == a
+    assert [result["status"] for result in results] == ["completed", "completed", "interrupted", "failed", "failed"]
+    assert [result.get("strategy_version") for result in results] == [first["id"], second["id"], None, None, None]
+    assert [result.get("reason") for result in results] == [None, None, "claim_stopped", "training_timeout", "publication_failed"]
+    assert "fixture storage failure" not in output.getvalue()

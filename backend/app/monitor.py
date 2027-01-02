@@ -105,6 +105,7 @@ class Operation:
         "web_search": ("web_search_result", "Request started", "Request completed"),
         "historical_sync_started": ("historical_sync_result", "Historical sync started", "Historical sync finished"),
         "elo_training_started": ("elo_training_result", "Elo training started", "Elo training finished"),
+        "xgboost_training_started": ("xgboost_training_result", "XGBoost training started", "XGBoost training finished"),
     }
 
     def __init__(self, event, *, start_status=None, **attributes):
@@ -120,12 +121,14 @@ class Operation:
         except Exception:
             self.started = None
 
-    def finish(self, status):
+    def finish(self, status, **result_attributes):
         try:
             if self.started is not None and not self.finished:
                 self.finished = True
-                emit(self.result_event, self.result_detail, status=status,
-                     duration_ms=max(0, (monotonic()-self.started)*1000), **self.attributes)
+                emit(self.result_event, self.result_detail, **{
+                    **result_attributes, **self.attributes, "status": status,
+                    "duration_ms": max(0, (monotonic()-self.started)*1000),
+                })
         except Exception:
             pass
 

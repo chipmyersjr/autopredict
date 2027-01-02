@@ -210,20 +210,23 @@ def test_duration_uses_monotonic_clock(output, monkeypatch):
     assert records(output)[1]['attributes']['duration_ms'] == 250
 
 
-@pytest.mark.parametrize('job, status', [('historical_sync', 'quota_paused'), ('elo_training', 'completed')])
+@pytest.mark.parametrize('job, status', [
+    ('historical_sync', 'quota_paused'), ('elo_training', 'completed'), ('xgboost_training', 'completed'),
+])
 def test_job_results_pair_by_job_and_attempt(output, monkeypatch, job, status):
     ticks = iter([10, 20, 20.25])
     monkeypatch.setattr(monitor, 'monotonic', lambda: next(ticks))
     attributes = {'job_id': '00000000-0000-0000-0000-000000000001', 'league': 'ncaab'}
     monitor.Operation(f'{job}_started', start_status='running', **attributes)
     resumed = monitor.Operation(f'{job}_started', start_status='running', **attributes)
-    resumed.finish(status)
+    result_attributes = {'eligible_games': 10, 'missing_feature_values': 20} if job == 'xgboost_training' else {}
+    resumed.finish(status, **result_attributes)
     resumed.finish(status)
     interrupted, start, result = records(output)
     assert [row['event'] for row in (interrupted, start, result)] == [f'{job}_started'] * 2 + [f'{job}_result']
     assert interrupted['attributes']['operation_id'] != start['attributes']['operation_id']
     assert start['attributes'] == dict(attributes, status='running', operation_id=resumed.attributes['operation_id'])
-    assert result['attributes'] == dict(start['attributes'], status=status, duration_ms=250)
+    assert result['attributes'] == dict(start['attributes'], status=status, duration_ms=250, **result_attributes)
 
 
 @pytest.mark.parametrize('level,name', [(logging.DEBUG, 'DEBUG'), (logging.INFO, 'INFO'),
