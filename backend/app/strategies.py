@@ -16,7 +16,8 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def resolve_candidates(game: Game, now: datetime, session=None) -> tuple[list[BetDecision], SkippedGame | None]:
+def resolve_candidates(game: Game, now: datetime, session=None, *,
+                       strategy_type=None) -> tuple[list[BetDecision], SkippedGame | None]:
     """Use the server clock even when a source still labels a game scheduled.
 
     Imported projections must match a current persisted paired observation.
@@ -26,7 +27,7 @@ def resolve_candidates(game: Game, now: datetime, session=None) -> tuple[list[Be
     if game.status != "scheduled":
         reason = "game_not_scheduled"
     elif game.start_time is None:
-        reason = "spread_unavailable"
+        reason = "xgboost_missing_inputs" if strategy_type == "xgboost" else "spread_unavailable"
     elif game.start_time <= now:
         reason = "kickoff_reached"
     if reason:

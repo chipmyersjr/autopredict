@@ -96,10 +96,11 @@ class Strategy(Timestamps, Base):
     brave_daily_usage: Mapped[dict] = mapped_column(JSONB, server_default="{}")
     __tablename__ = "strategies"
     __table_args__ = (
-        CheckConstraint("type IN ('random', 'agent', 'elo')", name="ck_strategies_type"),
+        CheckConstraint("type IN ('random', 'agent', 'elo', 'xgboost')", name="ck_strategies_type"),
         CheckConstraint("length(trim(name)) > 0", name="ck_strategies_name"),
-        CheckConstraint("(type IN ('random', 'elo') AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
+        CheckConstraint("(type IN ('random', 'elo', 'xgboost') AND (config IS NULL OR config = '{}'::jsonb)) OR (type = 'agent' AND config IS NOT NULL AND config IN ('{\"profile\":\"FootballAnalysisExpert\"}'::jsonb, '{\"profile\":\"BasketballExpert\"}'::jsonb))", name="ck_strategies_config"),
         Index("uq_strategies_elo", "type", unique=True, postgresql_where=text("type = 'elo'")),
+        Index("uq_strategies_xgboost", "type", unique=True, postgresql_where=text("type = 'xgboost'")),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
@@ -138,7 +139,8 @@ class StrategyVersion(Timestamps, Base):
     reflection_id: Mapped[UUID | None] = mapped_column(Uuid)
 
 
-class EloTrainingJob(Timestamps, Base):
+class StatisticalTrainingJob(Timestamps, Base):
+    # Preserve the original Elo table and constraint names in PostgreSQL.
     __tablename__ = "elo_training_jobs"
     __table_args__ = (
         UniqueConstraint("strategy_id", "id", name="uq_elo_training_jobs_pair"),
@@ -147,7 +149,8 @@ class EloTrainingJob(Timestamps, Base):
         Index("uq_elo_training_active", "strategy_id", unique=True,
               postgresql_where=text("status IN ('queued', 'running')")),
         CheckConstraint("league = 'ncaab'", name="ck_elo_training_league"),
-        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed')", name="ck_elo_training_status"),
+        CheckConstraint("status IN ('queued', 'running', 'completed', 'failed', 'cancelled')",
+                        name="ck_elo_training_status"),
         CheckConstraint("(status = 'running') = (owner_token IS NOT NULL AND lease_expires_at IS NOT NULL)",
                         name="ck_elo_training_owner"),
         CheckConstraint("(status = 'completed') = (version_id IS NOT NULL)", name="ck_elo_training_version"),
@@ -167,7 +170,7 @@ class EloTrainingJob(Timestamps, Base):
     error: Mapped[str | None] = mapped_column(String(64))
 
 
-class EloTrainingRequest(Base):
+class StatisticalTrainingRequest(Base):
     __tablename__ = "elo_training_requests"
     __table_args__ = (
         ForeignKeyConstraint(["strategy_id", "job_id"], ["elo_training_jobs.strategy_id", "elo_training_jobs.id"],
@@ -177,6 +180,10 @@ class EloTrainingRequest(Base):
     strategy_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     request_id: Mapped[UUID] = mapped_column(Uuid, primary_key=True)
     job_id: Mapped[UUID] = mapped_column(Uuid)
+
+
+EloTrainingJob = StatisticalTrainingJob
+EloTrainingRequest = StatisticalTrainingRequest
 
 
 class Reflection(Timestamps, Base):
@@ -304,7 +311,9 @@ class RunGame(Timestamps, Base):
         CheckConstraint("position >= 0", name="ck_run_games_position"),
         CheckConstraint("skip_reason IN ('game_not_scheduled', 'kickoff_reached', 'spread_unavailable', "
                         "'agent_unavailable', 'research_failed', 'invalid_agent_decision', 'quote_changed', "
-                        "'elo_missing_rating')", name="ck_run_games_skip"),
+                        "'elo_missing_rating', 'xgboost_missing_inputs', 'xgboost_missing_artifact', "
+                        "'xgboost_invalid_artifact', 'xgboost_exact_tie', 'xgboost_insufficient_calibration')",
+                        name="ck_run_games_skip"),
         CheckConstraint("state IN ('queued', 'analysing', 'retrying', 'predicted', 'bet_created', 'abstained', 'skipped')", name="ck_run_games_state"),
         CheckConstraint("attempts BETWEEN 0 AND 2", name="ck_run_games_attempts"),
         CheckConstraint("(state = 'skipped' AND skip_reason IS NOT NULL) OR (state <> 'skipped' AND skip_reason IS NULL)", name="ck_run_games_state_skip"),

@@ -34,10 +34,12 @@ def test_empty_and_nested_game_contract(api):
     assert len(games) == 5
     assert [(g["start_time"], g["id"]) for g in games] == sorted(((g["start_time"], g["id"]) for g in games), key=lambda item: (-datetime.fromisoformat(item[0]).timestamp(), item[1]))
     assert set(games[0]) == {"id", "league", "result_available", "season", "week", "home_team", "away_team",
+                             "home_team_id", "away_team_id",
                              "start_time", "game_date", "date_precision", "status", "home_score", "away_score",
                              "venue", "notes", "created_at", "updated_at", "markets"}
     for game in games:
         assert client.get(f'/api/games/{game["id"]}').json() == game
+        assert game["home_team_id"] is None and game["away_team_id"] is None
         assert game["home_score"] is None and game["away_score"] is None
         assert game["date_precision"] == "exact" and game["game_date"] is None
         assert "Demo data" in game["notes"]

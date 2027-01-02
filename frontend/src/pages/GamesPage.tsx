@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { loadPending } from '../api/runs'
 import { getGames, refreshGames } from '../api/games'
 import type { League } from '../api/league'
-import { getStrategies, getConfigurations, isTrainedElo } from '../api/strategies'
+import { getStrategies, getConfigurations, isTrainedElo, isTrainedXGBoost } from '../api/strategies'
 import type { Strategy, StrategyVersion } from '../api/strategies'
 import type { Game, GamesWindow, Market, RefreshResult, RefreshStage } from '../api/games'
 import DryRunForm from '../components/DryRunForm'
@@ -156,6 +156,7 @@ const strategyTypes = {
   random: { label: 'Random baseline', icon: '⚄' },
   agent: { label: 'Research agent', icon: '✦' },
   elo: { label: 'Statistical model', icon: '↗' },
+  xgboost: { label: 'Statistical model', icon: '↗' },
 }
 
 export default function GamesPage({ league, autoSelect, startCreating }: { league: League; autoSelect: boolean; startCreating: boolean }) {
@@ -188,19 +189,22 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
   const [versionAttempt, setVersionAttempt] = useState(0)
   const strategy = strategies?.find(item => item.id === strategyId && item.is_active)
   const isElo = strategy?.type === 'elo'
-  const unsupported = isElo && league !== 'ncaab'
-  const version = versions?.find(item => item.id === versionId && item.strategy_id === strategyId)
+  const isXGBoost = strategy?.type === 'xgboost'
+  const statistical = isElo || isXGBoost
+  const unsupported = statistical && league !== 'ncaab'
+  const version = unsupported ? undefined : versions?.find(item => item.id === versionId && item.strategy_id === strategyId)
   useEffect(() => {
     const controller = new AbortController()
     setVersions(null); setVersionId(undefined); setVersionError(false)
     if (strategyId && !unsupported) getConfigurations(strategyId, controller.signal).then(items => {
       if (controller.signal.aborted) return
-      const compatible = items.filter(item => item.strategy_id === strategyId && (!isElo || isTrainedElo(item.config)))
+      const compatible = items.filter(item => item.strategy_id === strategyId &&
+        (!isElo || isTrainedElo(item.config)) && (!isXGBoost || isTrainedXGBoost(item.config)))
         .sort((a, b) => b.version_number - a.version_number)
       setVersions(compatible); setVersionId(compatible[0]?.id)
     }).catch(() => { if (!controller.signal.aborted) setVersionError(true) })
     return () => controller.abort()
-  }, [strategyId, isElo, unsupported, versionAttempt])
+  }, [strategyId, isElo, isXGBoost, unsupported, versionAttempt])
   const [step, setStep] = useState<'strategy' | 'games' | 'finalize'>('strategy')
   const previousStep = useRef(step)
   const heading = useRef<HTMLHeadingElement>(null)
@@ -258,7 +262,9 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
   useEffect(() => {
     const controller = new AbortController()
     setStrategies(null); setStrategyError(false)
-    getStrategies(controller.signal).then(items => { if (!controller.signal.aborted) setStrategies(items) }).catch(() => { if (!controller.signal.aborted) setStrategyError(true) })
+    getStrategies(controller.signal).then(items => {
+      if (!controller.signal.aborted) setStrategies(items)
+    }).catch(() => { if (!controller.signal.aborted) setStrategyError(true) })
     return () => controller.abort()
   }, [strategyAttempt])
   function toggle(id: string) {
@@ -357,10 +363,10 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
             </label>)}
           </div>
         </>}
-        {strategy && (unsupported ? <p role="status">Elo Rating is only available for NCAA Basketball. Select that league to use a trained model.</p> :
+        {strategy && (unsupported ? <p role="status">{strategy.name} is only available for NCAA Basketball. Select that league to use a trained model.</p> :
           versionError ? <div role="alert"><p>Versions couldn’t be loaded.</p><button onClick={() => setVersionAttempt(n => n + 1)}>Retry versions</button></div> :
           versions === null ? <p role="status">Loading versions…</p> :
-          !versions.length ? (isElo ? <p role="status">Not trained — train a model in <a href="#/strategies">Strategy Manager</a>.</p> : <p>No saved versions available.</p>) : <>
+          !versions.length ? (statistical ? <p role="status">Not trained — train a model in <a href="#/strategies">Strategy Manager</a>.</p> : <p>No saved versions available.</p>) : <>
           <label>Strategy version<select value={version?.id ?? ''} onChange={event => setVersionId(event.target.value)}>{versions.map((item, index) => <option key={item.id} value={item.id}>{versionLabel(item)}{index === 0 ? ' · Latest' : ''}</option>)}</select></label>
           {version && <VersionSettings version={version} gameCount={eligibleSelected.length} />}
         </>)}

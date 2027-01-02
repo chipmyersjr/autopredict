@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     postgres_host: str = Field(default="127.0.0.1", min_length=1)
     postgres_port: int = Field(default=5432, ge=1, le=65535)
     db_connect_timeout: int = Field(default=3, ge=2, le=10)
+    model_artifact_dir: Path = Path("/var/lib/autopredict/models")
 
     cors_origins: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]
 

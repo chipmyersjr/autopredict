@@ -232,6 +232,21 @@ def elo_run_version(session, strategy_id, version_id, league):
     raise HTTPException(422, "Elo is not trained. Train a model in Strategy Manager.")
 
 
+def xgboost_run_version(session, strategy_id, version_id, league):
+    if league != "ncaab":
+        raise HTTPException(422, "XGBoost version is only compatible with NCAA Basketball")
+    version = (session.scalar(select(StrategyVersion).where(
+        StrategyVersion.strategy_id == strategy_id, StrategyVersion.id == version_id))
+        if version_id is not None else latest_version(session, strategy_id))
+    if version is None:
+        if version_id is not None:
+            raise HTTPException(422, "Version does not belong to strategy")
+        raise HTTPException(422, "XGBoost is not trained. Train a model in Strategy Manager.")
+    if version.config.get("league") != league or version.config.get("artifact_format") != "ubj":
+        raise HTTPException(422, "Version is not a compatible trained XGBoost model")
+    return version
+
+
 def create_run(session: Session, body: RunCreate, key: UUID):
     owner = local_user(session)
     payload = body.model_dump(mode="json", exclude={"strategy_version_id"} if body.strategy_version_id is None else set())
@@ -253,7 +268,7 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         return result(prior), False
     if not strategy.is_active:
         raise HTTPException(409, "Strategy inactive")
-    if strategy.type != "elo":
+    if strategy.type not in {"elo", "xgboost"}:
         StrategyCreate(name=strategy.name, type=strategy.type, config=strategy.config)
         version = (session.scalar(select(StrategyVersion).where(
             StrategyVersion.id == body.strategy_version_id, StrategyVersion.strategy_id == strategy.id))
@@ -268,6 +283,8 @@ def create_run(session: Session, body: RunCreate, key: UUID):
         raise HTTPException(422, "A run must contain games from one league")
     if strategy.type == "elo":
         run.strategy_version_id = elo_run_version(session, strategy.id, body.strategy_version_id, games[0].league).id
+    elif strategy.type == "xgboost":
+        run.strategy_version_id = xgboost_run_version(session, strategy.id, body.strategy_version_id, games[0].league).id
     session.add(run)
     try:
         session.flush()
@@ -290,7 +307,7 @@ def create_run(session: Session, body: RunCreate, key: UUID):
     now = utc_now()
     groups, skips = [], {}
     for game_id in body.game_ids:
-        candidates, skip = resolve_candidates(by_id[game_id], now, session)
+        candidates, skip = resolve_candidates(by_id[game_id], now, session, strategy_type=strategy.type)
         groups.append(candidates)
         if skip:
             skips[game_id] = skip.reason

@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import sys
 import multiprocessing
+from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -24,16 +25,27 @@ from app.strategy_versions import baseline_config
 from app.ingress import current_week
 from app.seed import demo_games, seed_demo
 from app.seed_strategy import seed_strategy, seed_agent_strategy, seed_basketball_strategy, seed_elo_strategy
+from app.seed_strategy import seed_xgboost_strategy
 from app.seed_user import seed_user
 from app.settings import Settings
 
 
-def fixture_worker(database, ready, control_path):
+def fixture_worker(database, ready, control_path, xgboost_history=False):
     """Production execution loop; only external transports are test doubles."""
     import httpx
     from app.agent_services import BraveSearch, local_model_client
     from app.predictors import get_predictor
     from app.run_worker import SearchRecorder, serve
+
+    if xgboost_history:
+        from functools import partial
+        from app import xgboost_training
+        from app.xgboost_fit import FitSettings
+
+        xgboost_training.process_claim = partial(
+            xgboost_training.process_claim,
+            settings=FitSettings(candidates=2, max_trees=8, threads=1, patience=2),
+        )
 
     def controls():
         return json.loads(control_path.read_text()) if control_path.exists() else {}
@@ -116,7 +128,8 @@ def fixture_worker(database, ready, control_path):
                 ready.close()
                 await serve(engine, lambda kind, config, claim: get_predictor(
                     kind, config, client=client, search=BraveSearch(http, settings.brave_search_api_key, None,
-                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model),
+                        recorder=SearchRecorder(engine, claim)), model=settings.ollama_model,
+                    engine=engine, artifact_dir=settings.model_artifact_dir),
                     reflection_client=client, reflection_model=settings.ollama_model)
     try:
         asyncio.run(run())
@@ -158,8 +171,8 @@ def seed_saved_quotes(engine):
                     fetched_at=now, content_hash=sha256(str(market.id).encode()).hexdigest(), is_current=True))
 
 
-def seed_elo_history(engine, upcoming_id):
-    """Canonical fictional finals and one rated matchup for the live Elo flow."""
+def seed_elo_history(engine, upcoming_id, *, xgboost_history=False):
+    """Canonical fictional finals and one verified upcoming matchup."""
     from app.models import Team, TeamSeason
 
     with Session(engine) as session, session.begin():
@@ -173,8 +186,11 @@ def seed_elo_history(engine, upcoming_id):
         season = 2020
         for team in (home, away):
             session.add(TeamSeason(team_id=team.id, league='ncaab', season=season, division='Division I'))
+            if xgboost_history and upcoming.season != season:
+                session.add(TeamSeason(team_id=team.id, league='ncaab', season=upcoming.season, division='Division I'))
         tip = datetime(2020, 2, 1, 19, tzinfo=timezone.utc)
-        for day, margin in enumerate((2, 12, -6, 18, -8, 5, 24, -3, 8, 15)):
+        margins = (2, 12, -6, 18, -8, 5, 24, -3, 8, 15)
+        for day, margin in enumerate(margins * (3 if xgboost_history else 1)):
             session.add(Game(
                 league='ncaab', season=season, status='completed',
                 home_team=home.name, away_team=away.name, home_team_id=home.id, away_team_id=away.id,
@@ -194,7 +210,7 @@ async def serve_fixture(args, database):
         nonlocal worker
         receiver, sender = context.Pipe(duplex=False)
         worker = context.Process(target=fixture_worker, args=(database, sender,
-            args.metadata.with_suffix('.control.json')))
+            args.metadata.with_suffix('.control.json'), args.xgboost_history))
         worker.start()
         sender.close()
         try:
@@ -353,6 +369,8 @@ def main():
                         help='Seed paired fictional quote provenance for comparable populations')
     parser.add_argument('--elo-history', action='store_true',
                         help='Seed fictional NCAA basketball finals for real Elo training')
+    parser.add_argument('--xgboost-history', action='store_true',
+                        help='Seed fictional NCAA basketball history for bounded CPU XGBoost training')
     parser.add_argument('--mutate-run')
     parser.add_argument('--restore-run')
     parser.add_argument('--inspect-run')
@@ -364,6 +382,8 @@ def main():
     args = parser.parse_args()
     if args.elo_history and args.league != 'ncaab':
         parser.error('--elo-history requires --league ncaab')
+    if args.xgboost_history and args.league != 'ncaab':
+        parser.error('--xgboost-history requires --league ncaab')
     if args.control is not None or args.quote_run or args.restart_worker:
         engine = guarded_engine(args.metadata)
         try:
@@ -427,7 +447,11 @@ def main():
     with admin.connect() as connection:
         connection.execute(text(f'CREATE DATABASE "{database}"'))
     engine = None
+    artifacts = None
     try:
+        if args.xgboost_history:
+            artifacts = TemporaryDirectory(prefix='autopredict-browser-models-')
+            os.environ['MODEL_ARTIFACT_DIR'] = artifacts.name
         os.environ['POSTGRES_DB'] = database
         os.environ['CORS_ORIGINS'] = json.dumps([args.origin])
         # Immutable baselines must name the same local model as the injected
@@ -452,9 +476,12 @@ def main():
         seed_demo(engine, games)
         if args.saved_quotes:
             seed_saved_quotes(engine)
+        if args.elo_history or args.xgboost_history:
+            seed_elo_history(engine, games[0].id, xgboost_history=args.xgboost_history)
         if args.elo_history:
-            seed_elo_history(engine, games[0].id)
             seed_elo_strategy(engine)
+        if args.xgboost_history:
+            seed_xgboost_strategy(engine)
         seed_strategy(engine)
         seed_agent_strategy(engine)
         seed_basketball_strategy(engine)
@@ -470,6 +497,8 @@ def main():
     finally:
         if engine:
             engine.dispose()
+        if artifacts:
+            artifacts.cleanup()
         args.metadata.unlink(missing_ok=True)
         args.metadata.with_suffix('.control.json').unlink(missing_ok=True)
         with admin.connect() as connection:

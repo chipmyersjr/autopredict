@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { League } from '../api/league'
-import { getEloDetail, getEloTraining, getEloVersions, startEloTraining } from '../api/strategies'
+import { getTrainingDetail, getEloTraining, getEloVersions, startEloTraining } from '../api/strategies'
 import type { EloTrainingJob, EloTrainingSettings, EloVersion, Strategy } from '../api/strategies'
 
 const defaultSettings = { start_season: 2014, k: 20, home_advantage: 60, carry: 0.75 }
@@ -121,7 +121,7 @@ export default function EloManager({ strategy, league, showHistory }: {
     const signal = controller.signal
     async function restoreJob() {
       try {
-        const detail = await getEloDetail(id, signal)
+        const detail = await getTrainingDetail(id, signal)
         const restored = detail.latest_training_job_id
           ? await getEloTraining(id, detail.latest_training_job_id, signal)
           : null

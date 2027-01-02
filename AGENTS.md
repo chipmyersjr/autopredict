@@ -85,10 +85,12 @@ panels:
     columns: [timestamp, level, event, detail]
 ```
 
-## Local worker updates
+## Local rollout and migrations
 
 - When a change affects the running AutoPredict worker, refresh the local worker before calling the work complete. Use the same Compose project and environment file as the running stack. Changes to bind-mounted Python modules require a worker restart because the worker does not reload them automatically. Rebuild and recreate the worker when its image, dependencies or Compose settings change.
-- If the change includes a database migration, stop the worker before applying it and start the worker after the migration succeeds. Reuse the existing initialization workflow. Check that the worker starts against the expected schema and that `GET /api/ready` succeeds. Report any rollout or verification blocker in chat.
+- When a change adds a migration or requires seed data, apply it to the running local AutoPredict stack before reporting the feature complete. Use the existing initialization workflow with the stack's Compose project and runtime environment file. The standard `make build ENV_FILE=<runtime-env-path>` stops the application services before running migrations and seeds, then restarts them after initialization succeeds.
+- For a Ralph loop, the agent responsible for delivery owns this rollout after the relevant tasks pass. Use a rollout step that targets the local stack when the runner has access. If Ralph runs in an isolated environment, perform the rollout from the local workspace after the loop finishes. Disposable database checks and completed task commits verify implementation only.
+- Confirm the live database is at the expected migration head, the worker is running, and `GET /api/ready` succeeds. For seed-dependent features such as strategy registration, verify the new entry through the live API that serves the UI. Report any rollout or verification blocker explicitly before handing off the feature.
 
 ## Change visibility
 

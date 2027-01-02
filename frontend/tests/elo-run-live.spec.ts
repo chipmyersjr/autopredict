@@ -93,6 +93,9 @@ test('train Elo locally and execute the older pinned version through the durable
     }
 
     await page.getByRole('button', { name: 'Continue to Games' }).click()
+    // Elo eligibility depends on the pinned ratings arriving after the game list.
+    // Establish a selection explicitly before testing the deselect action.
+    await page.getByRole('button', { name: 'Select All eligible games', exact: true }).click({ timeout: 10000 })
     await page.getByRole('button', { name: 'Deselect All' }).click()
     await page.getByRole('checkbox', { name: 'Select UCLA at USC', exact: true }).check()
     await page.getByRole('button', { name: 'Back to Strategy' }).click()

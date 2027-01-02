@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "configs": [
+    "ralph/xgboost-backend.json",
+    "ralph/xgboost-frontend.json"
+  ]
+}

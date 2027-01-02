@@ -121,19 +121,22 @@ class StrategyCreate(BaseModel):
 class StrategyResponse(TimestampResponse):
     id: UUID
     name: str
-    type: Literal["random", "agent", "elo"]
+    type: Literal["random", "agent", "elo", "xgboost"]
     description: str | None
     is_active: bool
     config: dict | None
 
 
-EloTrainingStatus = Literal["queued", "running", "completed", "failed"]
+EloTrainingStatus = Literal["queued", "running", "completed", "failed", "cancelled"]
 
 
-class EloTrainingCreate(BaseModel):
+class XGBoostTrainingCreate(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     league: Literal["ncaab"]
     request_id: UUID
+
+
+class EloTrainingCreate(XGBoostTrainingCreate):
     start_season: int = Field(ge=1, le=9999)
     k: float = Field(default=20, gt=0)
     home_advantage: float = Field(default=60, ge=0)
@@ -195,7 +198,8 @@ ExecutionStatus = Literal["queued", "running", "completed", "failed"]
 GameExecutionState = Literal["queued", "analysing", "retrying", "predicted", "bet_created", "abstained", "skipped"]
 SkipReason = Literal["game_not_scheduled", "kickoff_reached", "spread_unavailable",
                      "agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed",
-                     "elo_missing_rating"]
+                     "elo_missing_rating", "xgboost_missing_inputs", "xgboost_missing_artifact",
+                     "xgboost_invalid_artifact", "xgboost_exact_tie", "xgboost_insufficient_calibration"]
 
 
 class SkippedGame(BaseModel):

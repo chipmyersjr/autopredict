@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { League } from '../api/league'
 import { executionStateLabels, getRun, getRunBets, getRunExecution, getRuns, isUuid, RunApiError, settleRun, skipReasonLabels } from '../api/runs'
 import type { Bet, Run, RunExecution, SkipReason } from '../api/runs'
-import { getStrategies, isTrainedElo } from '../api/strategies'
+import { getStrategies, isTrainedElo, isTrainedXGBoost } from '../api/strategies'
 import { formatLine } from './GamesPage'
 import { formatRatio, formatWinPercentage } from '../format'
 import SavedBetScore from '../components/SavedBetScore'
@@ -166,7 +166,8 @@ export function RunDetail({ id }: { id: string }) {
       <section className="state-panel" aria-label="Run summary">
         <h2>Run summary <span className="badge" data-status={run.status}>{run.status}</span></h2>
         <p>Run ID: <a href={`#/runs/${run.id}`}>{run.id}</a></p><p>Strategy: {names[run.strategy_id] ?? run.strategy_id}</p>
-        {run.strategy_version && run.strategy_version.id === run.strategy_version_id && isTrainedElo(run.strategy_version.config)
+        {run.strategy_version && run.strategy_version.id === run.strategy_version_id &&
+          (isTrainedElo(run.strategy_version.config) || isTrainedXGBoost(run.strategy_version.config))
           ? <VersionSettings version={run.strategy_version} gameCount={0} saved />
           : <p>Version: {runVersionLabel(run)}</p>}
         <p>{leagueLabel(run)}</p>

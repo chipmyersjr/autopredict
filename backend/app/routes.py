@@ -214,7 +214,8 @@ def create_strategy(body: StrategyCreate, session: DatabaseSession):
             tags=["Strategies"], responses={404: {"description": "Strategy not found"}})
 def strategy_detail(strategy_id: UUID, session: DatabaseSession):
     strategy = find_strategy(session, strategy_id)
-    training = strategy_training_detail(session, strategy_id) if strategy.type == "elo" else {}
+    training = (strategy_training_detail(session, strategy_id, strategy.type)
+                if strategy.type in {"elo", "xgboost"} else {})
     return StrategyDetailResponse(**StrategyResponse.model_validate(strategy).model_dump(), **training)
 
 

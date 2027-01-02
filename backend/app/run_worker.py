@@ -29,12 +29,14 @@ from app.predictors import (AgentDecision, EloGameContext, Prediction, Predictio
 from app.seed_strategy import AGENT_STRATEGY_ID
 from app.schemas import BetDecision
 from app.strategies import resolve_candidates
+from app.xgboost_predictor import XGBOOST_SKIPS
 
 LEASE_SECONDS = 240
 HEARTBEAT_SECONDS = 15
 GAME_SEARCH_LIMIT = 3
 BRAVE_MONTHLY_SEARCH_LIMIT = 1000
-FAILURES = {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed", "elo_missing_rating"}
+TERMINAL_FAILURES = XGBOOST_SKIPS | {"elo_missing_rating"}
+FAILURES = TERMINAL_FAILURES | {"agent_unavailable", "research_failed", "invalid_agent_decision", "quote_changed"}
 
 
 class LostClaim(Exception):
@@ -97,28 +99,32 @@ def encode_input(value):
     result = dict(game_id=str(value.game_id), home_team=value.home_team,
                   away_team=value.away_team, kickoff=value.kickoff.isoformat(),
                   selections=[s.model_dump(mode="json") for s in value.selections])
-    if value.elo is not None:
-        game = value.elo
-        result["elo"] = dict(home_id=str(game.home_id) if game.home_id else None,
-                             away_id=str(game.away_id) if game.away_id else None,
-                             season=game.season, neutral_site=game.neutral_site)
+    for kind in ("elo", "xgboost"):
+        game = getattr(value, kind)
+        if game is not None:
+            result[kind] = dict(home_id=str(game.home_id) if game.home_id else None,
+                                away_id=str(game.away_id) if game.away_id else None,
+                                season=game.season, neutral_site=game.neutral_site)
     return result
 
 
 def decode_input(value):
-    game = value.get("elo")
-    elo = EloGameContext(UUID(game["home_id"]) if game["home_id"] else None,
-                         UUID(game["away_id"]) if game["away_id"] else None,
-                         game["season"], game["neutral_site"]) if game is not None else None
+    contexts = {
+        kind: EloGameContext(UUID(game["home_id"]) if game["home_id"] else None,
+                             UUID(game["away_id"]) if game["away_id"] else None,
+                             game["season"], game["neutral_site"])
+        for kind in ("elo", "xgboost") if (game := value.get(kind)) is not None
+    }
     return PredictionInput(UUID(value["game_id"]), value["home_team"], value["away_team"],
                            datetime.fromisoformat(value["kickoff"]),
-                           tuple(BetDecision.model_validate(s) for s in value["selections"]), elo)
+                           tuple(BetDecision.model_validate(s) for s in value["selections"]), **contexts)
 
 
 def prediction_input(game, candidates, kind):
-    elo = (EloGameContext(game.home_team_id, game.away_team_id, game.season, game.neutral_site)
-           if kind == "elo" else None)
-    return PredictionInput(game.id, game.home_team, game.away_team, game.start_time, tuple(candidates), elo)
+    contexts = {}
+    if kind in {"elo", "xgboost"}:
+        contexts[kind] = EloGameContext(game.home_team_id, game.away_team_id, game.season, game.neutral_site)
+    return PredictionInput(game.id, game.home_team, game.away_team, game.start_time, tuple(candidates), **contexts)
 
 
 def reserve_monthly_search(daily_usage, today):
@@ -243,14 +249,17 @@ def stop_research(engine, claim, message):
 
 def execution_config(session, run):
     """Resolve only the immutable creation pin; null pins keep legacy semantics."""
+    strategy = session.get(Strategy, run.strategy_id)
     if run.strategy_version_id is None:
-        return session.get(Strategy, run.strategy_id).config or {}
+        return strategy.config or {}
     version = session.get(StrategyVersion, run.strategy_version_id)
     if version is None or version.strategy_id != run.strategy_id:
         raise ValueError("Invalid Run version pin")
-    if session.get(Strategy, run.strategy_id).type == "agent":
+    if strategy.type == "agent":
         from app.schemas import AgentVersionConfig
         return AgentVersionConfig.model_validate(version.config).model_dump()
+    if strategy.type == "xgboost":
+        return {**version.config, "version_id": str(version.id)}
     return version.config
 
 
@@ -269,11 +278,11 @@ def begin_attempt(engine, claim, *, monitor_attributes=None):
                 row.state, row.skip_reason = "skipped", "agent_unavailable"
                 continue
             game = session.get(Game, row.game_id)
-            candidates, skip = resolve_candidates(game, now, session)
+            strategy = session.get(Strategy, run.strategy_id)
+            candidates, skip = resolve_candidates(game, now, session, strategy_type=strategy.type)
             if skip:
                 row.state, row.skip_reason = "skipped", skip.reason
                 continue
-            strategy = session.get(Strategy, run.strategy_id)
             value = prediction_input(game, candidates, strategy.type)
             row.attempts += 1
             if row.attempts > 1:
@@ -300,7 +309,7 @@ def save_attempt(engine, claim, row_id, *, prediction=None, failure=None, detail
             raise LostClaim()
         if failure is not None:
             reason = failure if failure in FAILURES else "agent_unavailable"
-            row.state = "retrying" if row.attempts < 2 and reason != "elo_missing_rating" else "skipped"
+            row.state = "retrying" if row.attempts < 2 and reason not in TERMINAL_FAILURES else "skipped"
             row.skip_reason = reason if row.state == "skipped" else None
             emit("prediction_failed", "Prediction attempt failed", run_id=str(claim.run_id),
                  game_id=str(row.game_id), attempt=row.attempts, reason=reason, next_state=row.state,
@@ -351,7 +360,7 @@ def finalize(engine, claim):
             if row.state == "skipped":
                 continue
             game = by_id[row.game_id]
-            candidates, skip = resolve_candidates(game, now, session)
+            candidates, skip = resolve_candidates(game, now, session, strategy_type=kind)
             if skip:
                 row.state, row.skip_reason = "skipped", skip.reason
                 continue
@@ -391,9 +400,9 @@ def finalize(engine, claim):
             forecast = SavedPrediction(id=uuid4(), run_game_id=row.id,
                 execution_attempt_id=uuid5(row.id, str(row.attempts)),
                 disposition="accepted" if accepted else "abstained",
-                effective_model=config.get("code_version") if kind == "elo" else config.get("model"),
+                effective_model=config.get("code_version") if kind in {"elo", "xgboost"} else config.get("model"),
                 prompt_assembly_revision=config.get("prompt_assembly_revision"),
-                probability_contract_revision=("decisive-spread-v1" if kind == "elo"
+                probability_contract_revision=("decisive-spread-v1" if kind in {"elo", "xgboost"}
                     else config.get("probability_contract_revision",
                                     "legacy-spread-v1" if decision.confidence is not None else None)),
                 selection_id=decision.selection_id, market_id=decision.market_id,
@@ -556,7 +565,11 @@ async def serve(engine, predictor_factory, *, once=False, reflection_client=None
                     stopping.cancel()
                     await asyncio.gather(stopping, return_exceptions=True)
             if claim is None and reflection_claim is None and not stop.is_set():
-                await asyncio.to_thread(elo_training.work_once, engine)
+                await asyncio.to_thread(
+                    elo_training.work_once, engine,
+                    artifact_dir=historical_settings.model_artifact_dir if historical_settings else None,
+                    stopping=stop.is_set,
+                )
             if once:
                 if historical_job is not None:
                     stopping = asyncio.create_task(stop.wait())
@@ -592,8 +605,8 @@ def main():
     async def run():
         async with httpx.AsyncClient(timeout=10, trust_env=False) as http, local_model_client(settings) as client:
             def predictor(kind, config, claim):
-                if kind == "elo":
-                    return get_predictor(kind, config)
+                if kind in {"elo", "xgboost"}:
+                    return get_predictor(kind, config, engine=engine, artifact_dir=settings.model_artifact_dir)
                 search = BraveSearch(http, settings.brave_search_api_key, None, recorder=SearchRecorder(engine, claim))
                 return get_predictor(kind, config, client=client, search=search, model=settings.ollama_model)
 

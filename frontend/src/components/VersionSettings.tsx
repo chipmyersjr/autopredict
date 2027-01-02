@@ -1,4 +1,4 @@
-import { isTrainedElo, promptSections } from '../api/strategies'
+import { isTrainedElo, isTrainedXGBoost, promptSections } from '../api/strategies'
 import type { AgentConfig, StrategyVersion } from '../api/strategies'
 
 export const versionLabel = (version: StrategyVersion) => `v${version.version_number} — ${version.description}`
@@ -9,13 +9,23 @@ const carryFormat = new Intl.NumberFormat(undefined, { style: 'percent', maximum
 export default function VersionSettings({ version, gameCount, saved = false }: { version: StrategyVersion; gameCount: number; saved?: boolean }) {
   if (isTrainedElo(version.config)) {
     const { cutoff, parameters } = version.config
-    return <section className="version-settings elo-version-settings" aria-label={saved ? 'Saved Elo version settings' : 'Selected version settings'}>
+    return <section className="version-settings statistical-version-settings" aria-label={saved ? 'Saved Elo version settings' : 'Selected version settings'}>
       <p>Version: <strong>{versionLabel(version)}</strong> <span className="badge">Trained</span></p>
       <dl>
         <div><dt>Data cutoff</dt><dd><time dateTime={cutoff}>{cutoffFormat.format(new Date(cutoff))} UTC</time></dd></div>
         <div><dt>Rating adjustment</dt><dd>Margin of victory</dd></div>
         <div><dt>K-factor / home advantage</dt><dd>{parameters.k} / {parameters.home_advantage} Elo points</dd></div>
         <div><dt>Season carryover</dt><dd>{carryFormat.format(parameters.carry)}</dd></div>
+      </dl>
+    </section>
+  }
+  if (isTrainedXGBoost(version.config)) {
+    const { cutoff, metrics } = version.config
+    return <section className="version-settings statistical-version-settings" aria-label={saved ? 'Saved XGBoost version settings' : 'Selected version settings'}>
+      <p>Version: <strong>{versionLabel(version)}</strong> <span className="badge">Trained</span></p>
+      <dl>
+        <div><dt>Data cutoff</dt><dd><time dateTime={cutoff}>{cutoffFormat.format(new Date(cutoff))} UTC</time></dd></div>
+        <div><dt>Test MAE</dt><dd>{metrics.test_mae.toFixed(2)} pts</dd></div>
       </dl>
     </section>
   }
