@@ -6,7 +6,8 @@ interface StrategyFields {
 export type Strategy = StrategyFields & (
   { type: 'random'; config: Record<string, never> | null } |
   { type: 'agent'; config: { profile: 'FootballAnalysisExpert' | 'BasketballExpert' } } |
-  { type: 'elo'; config: null }
+  { type: 'elo'; config: null } |
+  { type: 'xgboost'; config: null }
 )
 export interface Decision {
   game_id: string; market_id: string; selection_id: string; side: string
@@ -14,8 +15,9 @@ export interface Decision {
   quote_provenance: { observation_id: string; bookmaker: string; source_timestamp: string | null; fetched_at: string } | null
 }
 const base = (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000').replace(/\/$/, '')
-async function read<T>(path: string, signal: AbortSignal): Promise<T> {
+async function read<T>(path: string, signal: AbortSignal, options?: RequestInit): Promise<T> {
   const response = await fetch(`${base}/api${path}`, {
+    ...options,
     signal,
   })
   if (!response.ok) {
@@ -94,17 +96,17 @@ export interface EloVersion extends Omit<StrategyVersion, 'config' | 'evaluation
 }
 const strategyPath = (id: string) => `/strategies/${encodeURIComponent(id)}`
 const trainingPath = (id: string) => `${strategyPath(id)}/training`
-const eloSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(15_000)])
-export const getEloDetail = (id: string, signal: AbortSignal) =>
-  read<{ latest_training_job_id: string | null }>(strategyPath(id), eloSignal(signal))
+const trainingSignal = (signal: AbortSignal) => AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+export const getTrainingDetail = (id: string, signal: AbortSignal) =>
+  read<{ latest_training_job_id: string | null }>(strategyPath(id), trainingSignal(signal))
 export const getEloVersions = (id: string, signal: AbortSignal) =>
-  read<EloVersion[]>(`${strategyPath(id)}/configurations`, eloSignal(signal))
+  read<EloVersion[]>(`${strategyPath(id)}/configurations`, trainingSignal(signal))
 export const getEloTraining = (id: string, jobId: string, signal: AbortSignal) =>
-  read<EloTrainingJob>(`${trainingPath(id)}/${encodeURIComponent(jobId)}`, eloSignal(signal))
+  read<EloTrainingJob>(`${trainingPath(id)}/${encodeURIComponent(jobId)}`, trainingSignal(signal))
 export async function startEloTraining(id: string, settings: EloTrainingSettings, requestId: string, signal: AbortSignal): Promise<EloTrainingJob> {
   const unconfirmed = 'Training start could not be confirmed. Retry with the same settings or refresh training status.'
   const response = await fetch(`${base}/api${trainingPath(id)}`, {
-    method: 'POST', signal: eloSignal(signal), headers: { 'Content-Type': 'application/json' },
+    method: 'POST', signal: trainingSignal(signal), headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ league: 'ncaab', request_id: requestId, ...settings }),
   }).catch(() => {
     throw new Error(unconfirmed)
@@ -114,6 +116,33 @@ export async function startEloTraining(id: string, settings: EloTrainingSettings
   if (!response.ok) throw new Error(unconfirmed)
   return response.json().catch(() => { throw new Error(unconfirmed) })
 }
+
+export interface XGBoostTrainingJob extends Omit<EloTrainingJob, 'settings' | 'status'> {
+  status: EloTrainingJob['status'] | 'cancelled'
+}
+
+interface XGBoostConfig {
+  cutoff: string
+  splits: Record<'training' | 'validation' | 'test', { games: number }>
+  metrics: { validation_mae: number; test_mae: number }
+}
+
+export interface XGBoostVersion extends Omit<StrategyVersion, 'config'> {
+  config: XGBoostConfig
+}
+
+const trainingJobPath = (id: string, jobId: string) => `${trainingPath(id)}/${encodeURIComponent(jobId)}`
+export const getXGBoostVersions = (id: string, signal: AbortSignal) =>
+  read<XGBoostVersion[]>(`${strategyPath(id)}/configurations`, trainingSignal(signal))
+export const getXGBoostTraining = (id: string, jobId: string, signal: AbortSignal) =>
+  read<XGBoostTrainingJob>(trainingJobPath(id, jobId), trainingSignal(signal))
+export const startXGBoostTraining = (id: string, requestId: string, signal: AbortSignal) =>
+  read<XGBoostTrainingJob>(trainingPath(id), trainingSignal(signal), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ league: 'ncaab', request_id: requestId }),
+  })
+export const cancelXGBoostTraining = (id: string, jobId: string, signal: AbortSignal) =>
+  read<XGBoostTrainingJob>(`${trainingJobPath(id, jobId)}/cancel`, trainingSignal(signal), { method: 'POST' })
 
 export const promptSections = ['role', 'research', 'evidence', 'prediction', 'confidence', 'reasoning'] as const
 export interface AgentConfig {

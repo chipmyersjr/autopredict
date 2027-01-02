@@ -5,6 +5,7 @@ import type { League } from '../api/league'
 import VersionComparison from '../components/VersionComparison'
 import Reflections from '../components/Reflections'
 import EloManager from '../components/EloManager'
+import XGBoostManager from '../components/XGBoostManager'
 
 function QualityCards({ evaluation }: { evaluation?: StrategyVersion['evaluation'] }) {
   const forecasts = evaluation?.all_forecasts
@@ -42,6 +43,7 @@ export default function StrategiesPage({ league }: { league: League }) {
     </>}
     {strategy && <>{strategy.description && <p>{strategy.description}</p>}<nav className="workspace-tabs" aria-label="Strategy views">{['configuration', 'history', ...(strategy.type === 'agent' ? ['reflections'] : [])].map(tab => <button key={tab} aria-pressed={view === tab} onClick={() => setView(tab)}>{{configuration:'Configuration',history:'Version History',reflections:'Reflections'}[tab]}</button>)}</nav>
       {strategy.type === 'elo' ? <EloManager key={strategy.id} strategy={strategy} league={league} showHistory={view === 'history'} />
+        : strategy.type === 'xgboost' ? <XGBoostManager key={strategy.id} strategy={strategy} league={league} showHistory={view === 'history'} />
         : <div hidden={view === 'reflections'}><VersionEditor key={strategy.id} strategy={strategy} publication={publication} view={view} openDraft={() => setView('configuration')} dirty={dirty} /></div>}
       {view === 'reflections' && <Reflections key={strategy.id} strategy={strategy} onPublished={() => setPublication(n => n + 1)} />}</>}
   </main>

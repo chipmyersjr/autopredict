@@ -177,7 +177,7 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
     setHistory(value)
     reloadGames()
   }
-  const [strategies, setStrategies] = useState<Strategy[] | null>(null)
+  const [strategies, setStrategies] = useState<Exclude<Strategy, { type: 'xgboost' }>[] | null>(null)
   const [strategyError, setStrategyError] = useState(false)
   const [strategyAttempt, setStrategyAttempt] = useState(0)
   const [selected, setSelected] = useState<string[]>([])
@@ -258,7 +258,9 @@ export default function GamesPage({ league, autoSelect, startCreating }: { leagu
   useEffect(() => {
     const controller = new AbortController()
     setStrategies(null); setStrategyError(false)
-    getStrategies(controller.signal).then(items => { if (!controller.signal.aborted) setStrategies(items) }).catch(() => { if (!controller.signal.aborted) setStrategyError(true) })
+    getStrategies(controller.signal).then(items => {
+      if (!controller.signal.aborted) setStrategies(items.filter(item => item.type !== 'xgboost'))
+    }).catch(() => { if (!controller.signal.aborted) setStrategyError(true) })
     return () => controller.abort()
   }, [strategyAttempt])
   function toggle(id: string) {

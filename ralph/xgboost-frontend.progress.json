@@ -1,11 +1,29 @@
 {
   "version": 1,
   "plan": "progress/14_1_xgboost_strategy/front_end/plan.md",
-  "area_status": "not_started",
+  "area_status": "in_progress",
   "tasks": {
     "FE-01": {
       "title": "Show training and version history",
-      "status": "not_started"
+      "status": "complete",
+      "summary": "Strategy Manager now supports XGBoost training and cancellation, preserves the latest published version after failure, and shows cutoff, MAE, and game counts for current and older versions. Added browser coverage for the job lifecycle and mobile history. TypeScript, production build, and whitespace checks passed. The sandbox blocked the local Playwright server, so browser verification remains with the runner. Run-picker support remains scoped to FE-02.",
+      "checks": [
+        "Whitespace passed",
+        "Prepare sandbox database passed",
+        "Build backend dependencies passed",
+        "Build browser image passed",
+        "Frontend build and controlled Playwright suite passed"
+      ],
+      "files": [
+        "frontend/src/api/strategies.ts",
+        "frontend/src/components/EloManager.tsx",
+        "frontend/src/components/XGBoostManager.tsx",
+        "frontend/src/pages/GamesPage.tsx",
+        "frontend/src/pages/StrategiesPage.tsx",
+        "frontend/tests/xgboost-manager.spec.ts",
+        "progress/14_1_xgboost_strategy/front_end/plan.md",
+        "ralph/xgboost-frontend.progress.json"
+      ]
     },
     "FE-02": {
       "title": "Pin XGBoost in the run picker",
